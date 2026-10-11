@@ -36,7 +36,10 @@ public final class ApotheosisSalvageBridge {
             List<ItemStack> result = new ArrayList<>();
             for (Object entry : list) {
                 if (entry instanceof ItemStack out && !out.isEmpty()) {
-                    result.add(out.copy());
+                    // SalvagingMenu#salvageItem creates fresh output stacks for this call.
+                    // Do not copy them again; BossSimulationChamberRuntime will make the
+                    // final GT recipe copy once when building recipeOutputs.
+                    result.add(out);
                 }
             }
             return result;

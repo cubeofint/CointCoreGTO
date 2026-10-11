@@ -76,8 +76,6 @@ public final class BossSimulationGTRegistration {
                         .build(definition))
                 .renderer(BossSimulationChamberRenderer::new)
                 .register();
-
-        System.out.println("[CointCoreGTO] Boss Simulation Chamber v5.12.35 registered during GTO GTOMachines.init; texture-pack controller proxy + GTO fullscreen + terminal preview patches enabled");
     }
 
     public static MultiblockMachineDefinition getBossSimulationChamber() {

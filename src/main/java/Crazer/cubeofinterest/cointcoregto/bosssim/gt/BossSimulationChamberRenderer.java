@@ -19,16 +19,6 @@ import java.util.List;
 
 public final class BossSimulationChamberRenderer extends WorkableCasingMachineRenderer {
 
-    private static final ResourceLocation ANCHOR_BLOCKSTATE =
-            new ResourceLocation(BossSimulationMode.MOD_ID, "blockstates/boss_simulation_render_anchor.json");
-    private static final ResourceLocation FORMED_MODEL_JSON =
-            new ResourceLocation(BossSimulationMode.MOD_ID, "models/block/boss_simulation_chamber_formed.json");
-    private static final ResourceLocation FORMED_TEXTURE =
-            new ResourceLocation(BossSimulationMode.MOD_ID,
-                    "textures/block/boss_simulation_chamber/texturebaked.png");
-
-    private static boolean missingModelWarningPrinted;
-
     public BossSimulationChamberRenderer() {
         super(
                 new ResourceLocation(BossSimulationMode.MOD_ID, "block/boss_simulation_chamber/texture_controller_base"),
@@ -77,20 +67,6 @@ public final class BossSimulationChamberRenderer extends WorkableCasingMachineRe
                 return;
             }
 
-            if (!missingModelWarningPrinted) {
-                missingModelWarningPrinted = true;
-                boolean anchorBlockstatePresent = minecraft.getResourceManager().getResource(ANCHOR_BLOCKSTATE).isPresent();
-                boolean formedJsonPresent = minecraft.getResourceManager().getResource(FORMED_MODEL_JSON).isPresent();
-                boolean formedTexturePresent = minecraft.getResourceManager().getResource(FORMED_TEXTURE).isPresent();
-
-                System.err.println(
-                        "[CointCoreGTO] Boss Simulation Chamber v5.12.35 render anchor resolved to missing model. "
-                                + "facing=" + facing
-                                + ", anchorBlockstatePresent=" + anchorBlockstatePresent
-                                + ", formedJsonPresent=" + formedJsonPresent
-                                + ", formedTexturePresent=" + formedTexturePresent
-                );
-            }
         }
 
         super.renderMachine(quads, definition, machine, frontFacing, side, random, modelFacing, rotation);

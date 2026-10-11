@@ -6,6 +6,7 @@ import com.gregtechceu.gtceu.api.gui.GuiTextures;
 import com.gregtechceu.gtceu.api.gui.fancy.ConfiguratorPanel;
 import com.gregtechceu.gtceu.api.gui.fancy.IFancyConfiguratorButton;
 import com.gregtechceu.gtceu.api.machine.multiblock.WorkableElectricMultiblockMachine;
+import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.recipe.GTRecipeDefinition;
 import com.gregtechceu.gtceu.api.recipe.handler.ICustomRecipeLogicHolder;
 import com.gregtechceu.gtceu.api.recipe.handler.RecipeHandlerUnit;
@@ -37,7 +38,14 @@ public final class BossSimulationChamberMachine extends WorkableElectricMultiblo
 
     @Override
     public boolean alwaysSearchRecipe() {
-        return true;
+        return false;
+    }
+
+    @Override
+    protected GTRecipe getRealRecipe(RecipeHandlerUnit unit, GTRecipe recipe) {
+        GTRecipe prepared = BossSimulationChamberRuntime.prepareRuntimeRecipe(this, recipe);
+        if (prepared == null) return null;
+        return super.getRealRecipe(unit, prepared);
     }
 
     @Override
@@ -101,12 +109,6 @@ public final class BossSimulationChamberMachine extends WorkableElectricMultiblo
     public void loadCustomPersistedData(CompoundTag tag) {
         super.loadCustomPersistedData(tag);
         autoSalvage = tag.getBoolean(NBT_AUTO_SALVAGE);
-    }
-
-    @Override
-    public void afterWorking() {
-        super.afterWorking();
-        BossSimulationChamberRuntime.onAfterWorking(this);
     }
 
     @Override

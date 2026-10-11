@@ -17,9 +17,6 @@ import net.minecraft.world.level.block.state.BlockState;
 
 public final class BossSimulationPreviewHooks {
 
-    private static boolean terminalPreviewLogPrinted;
-    private static boolean fullscreenPreviewLogPrinted;
-
     private BossSimulationPreviewHooks() {}
 
     public static void showPreview(
@@ -52,12 +49,7 @@ public final class BossSimulationPreviewHooks {
         if (controllerInfo.getBlockState().getBlock() != definition.get()) return;
 
         Direction depth = findDepthDirection(controllerPos, blockMap);
-        if (depth == null) {
-            System.err.println(
-                    "[CointCoreGTO] Boss Simulation Chamber v5.12.34 GTO fullscreen preview: "
-                            + "could not resolve structure depth from controller at " + controllerPos);
-            return;
-        }
+        if (depth == null) return;
 
         Direction controllerOutward = depth.getOpposite();
         Direction inputOutward = controllerOutward.getClockWise();
@@ -71,13 +63,6 @@ public final class BossSimulationPreviewHooks {
         if (!blockMap.containsKey(inputPos.asLong())
                 || !blockMap.containsKey(outputPos.asLong())
                 || !blockMap.containsKey(energyPos.asLong())) {
-            System.err.println(
-                    "[CointCoreGTO] Boss Simulation Chamber v5.12.34 GTO fullscreen preview: "
-                            + "resolved hatch positions are outside block map; controller=" + controllerPos
-                            + ", depth=" + depth
-                            + ", input=" + inputPos
-                            + ", output=" + outputPos
-                            + ", energy=" + energyPos);
             return;
         }
 
@@ -91,15 +76,6 @@ public final class BossSimulationPreviewHooks {
                 energyPos.asLong(),
                 machineInfo(GTMachines.ENERGY_INPUT_HATCH[GTValues.LV], energyOutward));
 
-        if (!fullscreenPreviewLogPrinted) {
-            fullscreenPreviewLogPrinted = true;
-            System.err.println(
-                    "[CointCoreGTO] Boss Simulation Chamber v5.12.34 GTO fullscreen PatternPreview patched; "
-                            + "input=" + inputPos
-                            + ", output=" + outputPos
-                            + ", energy=" + energyPos
-                            + ", depth=" + depth);
-        }
     }
 
     private static Direction findDepthDirection(
@@ -189,10 +165,6 @@ public final class BossSimulationPreviewHooks {
         result[energyX][energyY][energyZ] = BlockInfo.fromBlockState(
                 BossSimulationBlocks.BOSS_SIMULATION_PREVIEW_ENERGY_HATCH.get().defaultBlockState());
 
-        if (!terminalPreviewLogPrinted) {
-            terminalPreviewLogPrinted = true;
-            System.err.println("[CointCoreGTO] Boss Simulation Chamber v5.12.34 terminal preview intercepted; proxies=3");
-        }
 
         return result;
     }
