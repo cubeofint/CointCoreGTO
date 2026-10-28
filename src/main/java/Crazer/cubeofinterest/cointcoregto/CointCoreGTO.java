@@ -169,6 +169,10 @@ public class CointCoreGTO {
     private static final ForgeConfigSpec.BooleanValue DISCORD_SEND_GLOBAL_CHAT;
     private static final ForgeConfigSpec.BooleanValue DISCORD_SEND_LOCAL_CHAT;
     private static final ForgeConfigSpec.BooleanValue DISCORD_SEND_PRIVATE_CHAT;
+    private static final ForgeConfigSpec.BooleanValue DISCORD_DROP_LOG_ENABLED;
+    private static final ForgeConfigSpec.ConfigValue<String> DISCORD_DROP_LOG_WEBHOOK_URL;
+    private static final ForgeConfigSpec.ConfigValue<String> DISCORD_DROP_LOG_WEBHOOK_NAME;
+    private static final ForgeConfigSpec.ConfigValue<List<? extends String>> DISCORD_DROP_LOG_IGNORED_ITEMS;
     public static ForgeConfigSpec.IntValue RESERVED_PUBLIC_SLOTS;
     public static ForgeConfigSpec.IntValue RESERVED_TOTAL_SLOTS;
     public static ForgeConfigSpec.ConfigValue<String> RESERVED_PERMISSION;
@@ -388,6 +392,22 @@ public class CointCoreGTO {
                 .comment("Send private Minecraft messages to Discord.")
                 .define("send_private_chat", false);
 
+        DISCORD_DROP_LOG_ENABLED = builder
+                .comment("Log items thrown out by players to a separate Discord channel via drop_log_webhook_url.")
+                .define("drop_log_enabled", false);
+
+        DISCORD_DROP_LOG_WEBHOOK_URL = builder
+                .comment("Discord webhook URL for the item drop log channel. Works independently of the bot token.")
+                .define("drop_log_webhook_url", "");
+
+        DISCORD_DROP_LOG_WEBHOOK_NAME = builder
+                .comment("Webhook username shown for drop log messages. Put the server name here if several servers share one channel.")
+                .define("drop_log_webhook_name", "Drop Log");
+
+        DISCORD_DROP_LOG_IGNORED_ITEMS = builder
+                .comment("Items not logged on drop and pickup. \"@modid\" ignores the whole mod (\"@minecraft\" ignores vanilla), \"modid:item\" ignores one item (\"minecraft:iron_ingot\"), \"#namespace:tag\" ignores an item tag (\"#forge:ingots\").")
+                .defineList("drop_log_ignored_items", List.of(), value -> value instanceof String);
+
         builder.pop();
 
         builder.push("restart");
@@ -561,6 +581,45 @@ public class CointCoreGTO {
             return HIDE_JOIN_LEAVE_MESSAGES.get();
         } catch (Throwable ignored) {
             return true;
+        }
+    }
+
+    public static boolean isDropLogEnabled() {
+        try {
+            return DISCORD_DROP_LOG_ENABLED.get() && !dropLogWebhookUrl().isBlank();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static String dropLogWebhookUrl() {
+        try {
+            String url = DISCORD_DROP_LOG_WEBHOOK_URL.get();
+            return url == null ? "" : url.trim();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static List<? extends String> dropLogIgnoredItems() {
+        try {
+            List<? extends String> items = DISCORD_DROP_LOG_IGNORED_ITEMS.get();
+            return items == null ? List.of() : items;
+        } catch (Throwable ignored) {
+            return List.of();
+        }
+    }
+
+    public static String dropLogWebhookName() {
+        try {
+            String name = DISCORD_DROP_LOG_WEBHOOK_NAME.get();
+            if (name == null || name.isBlank()) {
+                return "Drop Log";
+            }
+            name = name.trim();
+            return name.length() > 80 ? name.substring(0, 80) : name;
+        } catch (Throwable ignored) {
+            return "Drop Log";
         }
     }
 
