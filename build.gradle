@@ -115,6 +115,8 @@ configurations {
 }
 
 dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.12.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     minecraft 'net.minecraftforge:forge:1.20.1-47.4.20'
 
     compileOnly 'net.luckperms:api:5.4'
@@ -165,6 +167,8 @@ dependencies {
     }
     runtimeOnly 'net.dv8tion:JDA:5.0.0'
 }
+
+tasks.named('test') { useJUnitPlatform() }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
