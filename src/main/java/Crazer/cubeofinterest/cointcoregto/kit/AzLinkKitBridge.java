@@ -5,8 +5,11 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import dev.ftb.mods.ftbessentials.kit.Kit;
 import dev.ftb.mods.ftbessentials.kit.KitManager;
+import dev.ftb.mods.ftbessentials.util.BlockUtil;
+import dev.ftb.mods.ftbessentials.util.InventoryUtil;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -64,6 +67,13 @@ public final class AzLinkKitBridge {
             for (var grandchild : child.getChildren()) builder.then(grandchild);
             root.then(builder);
         }
+        root.then(Commands.literal("update_from_block_inv")
+            .requires(source -> source.getEntity() instanceof ServerPlayer && admin.canUse(source))
+            .then(Commands.argument("name", StringArgumentType.word())
+                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
+                    KitManager.getInstance().allKits().stream().map(Kit::getKitName), builder))
+                .executes(context -> updateFromBlock(
+                    context.getSource(), StringArgumentType.getString(context, "name")))));
         root.then(Commands.literal("balance").executes(c -> balance(c.getSource())));
         root.then(Commands.argument("purchasedKit", StringArgumentType.word())
             .suggests((c, b) -> {
@@ -74,6 +84,34 @@ public final class AzLinkKitBridge {
             }).executes(c -> claim(c.getSource(), StringArgumentType.getString(c, "purchasedKit"))));
         return root;
     }
+
+    private static int updateFromBlock(CommandSourceStack source, String name) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        KitManager manager = KitManager.getInstance();
+        Kit existing = manager.get(name).orElse(null);
+        if (existing == null) {
+            source.sendFailure(Component.literal("Набор не найден: " + name));
+            return 0;
+        }
+
+        var hit = BlockUtil.getFocusedBlock(player, 5.5D).orElse(null);
+        if (hit == null || player.level().getBlockEntity(hit.getBlockPos()) == null) {
+            source.sendFailure(Component.literal("Наведи прицел на сундук или другой контейнер."));
+            return 0;
+        }
+
+        var items = InventoryUtil.getItemsInInventory(player.level(), hit.getBlockPos(), hit.getDirection());
+        if (items.isEmpty()) {
+            source.sendFailure(Component.literal("В контейнере нет доступных предметов."));
+            return 0;
+        }
+
+        // Keep the same kit name for cooldowns, paid claims and the AzLink manifest save hook.
+        manager.addKit(Kit.deepCopy(existing.getKitName(), items, existing.getCooldown(), existing.isAutoGrant()), true);
+        source.sendSuccess(() -> Component.literal("Набор обновлён: " + existing.getKitName()), true);
+        return 1;
+    }
+
     private static int balance(CommandSourceStack source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         var balances = ledger(source.getServer()).balances(source.getPlayerOrException().getUUID());
         source.sendSuccess(() -> Component.literal(balances.isEmpty() ? "Нет купленных наборов." : "Купленные наборы: " + balances), false);
