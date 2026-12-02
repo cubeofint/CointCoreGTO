@@ -38,5 +38,10 @@
   "gui.cointcoregto.supply_buffer.provider_online": "PROVIDER - ME ONLINE",
   "gui.cointcoregto.supply_buffer.provider_offline": "PROVIDER - ME OFFLINE",
   "gui.cointcoregto.supply_buffer.remote_online": "REMOTE - LINK ONLINE",
-  "gui.cointcoregto.supply_buffer.remote_offline": "REMOTE - LINK OFFLINE"
+  "gui.cointcoregto.supply_buffer.remote_offline": "REMOTE - LINK OFFLINE",
+  "cointcoregto.poll.saved": "Thank you! Your vote has been saved.",
+  "cointcoregto.poll.saving": "Saving your vote…",
+  "cointcoregto.poll.retry": "Could not confirm your vote. Please try again.",
+  "cointcoregto.poll.scroll": "Scroll: mouse wheel or arrow keys",
+  "cointcoregto.poll.time": "Time left: %s"
 }

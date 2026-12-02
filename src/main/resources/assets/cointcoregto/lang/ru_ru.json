@@ -38,5 +38,10 @@
   "gui.cointcoregto.supply_buffer.provider_online": "PROVIDER — ME ОНЛАЙН",
   "gui.cointcoregto.supply_buffer.provider_offline": "PROVIDER — ME ОФФЛАЙН",
   "gui.cointcoregto.supply_buffer.remote_online": "REMOTE — СВЯЗЬ ОНЛАЙН",
-  "gui.cointcoregto.supply_buffer.remote_offline": "REMOTE — СВЯЗЬ ОФФЛАЙН"
+  "gui.cointcoregto.supply_buffer.remote_offline": "REMOTE — СВЯЗЬ ОФФЛАЙН",
+  "cointcoregto.poll.saved": "Спасибо! Ваш голос сохранён.",
+  "cointcoregto.poll.saving": "Сохраняем голос…",
+  "cointcoregto.poll.retry": "Не удалось подтвердить запись. Повторите выбор.",
+  "cointcoregto.poll.scroll": "Прокрутка: колёсико или стрелки",
+  "cointcoregto.poll.time": "Осталось: %s"
 }

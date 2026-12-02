@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.battlepass.network.BattlePassNetwork;
+import Crazer.cubeofinterest.cointcoregto.poll.PollConfig;
 import Crazer.cubeofinterest.cointcoregto.bosssim.gt.BossSimulationGTAddon;
 import Crazer.cubeofinterest.cointcoregto.compat.radio.CointRadioBlocks;
 import Crazer.cubeofinterest.cointcoregto.compat.radio.CointRadioNetwork;
@@ -559,6 +560,7 @@ public class CointCoreGTO {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, BlockedBlockPlacementConfig.SPEC, BlockedBlockPlacementConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, BlockedItemUseConfig.SPEC, BlockedItemUseConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, CurrencyConfig.SPEC, CurrencyConfig.FILE_NAME);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, PollConfig.SPEC, PollConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, TradeConfig.SPEC, TradeConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, DimensionQuestLockConfig.SPEC, "CointCoreGTO-FTBQuest-Dimension-Locking.toml");
         MinecraftForge.EVENT_BUS.register(this);
