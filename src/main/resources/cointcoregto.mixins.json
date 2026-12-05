@@ -9,6 +9,7 @@
     "AdAstraLandPacketMixin",
     "FtbEssentialsTeleportPosMixin",
     "FtbDonorCommandsMixin",
+    "KubeJsDonorCommandsMixin",
     "FtbKitCommandsMixin",
     "FtbKitPublicationMixin",
     "ClusterTransferPacketGuardMixin",

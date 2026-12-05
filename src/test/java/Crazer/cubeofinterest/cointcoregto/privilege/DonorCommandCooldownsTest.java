@@ -45,6 +45,28 @@ class DonorCommandCooldownsTest {
     }
 
     @Test
+    void wrapsRepairAllWhileKeepingItsOwnActionAndPermission() throws Exception {
+        Command<CommandSourceStack> repairHeld = context -> 1;
+        Command<CommandSourceStack> repairAll = context -> 2;
+        var root = LiteralArgumentBuilder.<CommandSourceStack>literal("repair")
+                .requires(source -> source.hasPermission(1))
+                .executes(repairHeld)
+                .then(LiteralArgumentBuilder.<CommandSourceStack>literal("all")
+                        .requires(source -> source.hasPermission(2))
+                        .executes(repairAll));
+
+        var dispatcher = new CommandDispatcher<CommandSourceStack>();
+        var registered = dispatcher.register(DonorCommandCooldowns.wrap(root));
+
+        assertNotSame(repairHeld, registered.getCommand());
+        assertNotSame(repairAll, registered.getChild("all").getCommand());
+        assertEquals(1, dispatcher.execute("repair", console(1)));
+        assertEquals(2, dispatcher.execute("repair all", console(2)));
+        assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("repair", console(0)));
+        assertThrows(CommandSyntaxException.class, () -> dispatcher.execute("repair all", console(1)));
+    }
+
+    @Test
     void leavesUnrelatedFtbEssentialsActionsAlone() {
         Command<CommandSourceStack> action = context -> 1;
         var root = LiteralArgumentBuilder.<CommandSourceStack>literal("fly").executes(action);

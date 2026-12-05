@@ -139,8 +139,10 @@ public class CointCoreGTO {
     private static final ForgeConfigSpec.BooleanValue USE_EXCLAMATION_FOR_GLOBAL;
     private static final ForgeConfigSpec.BooleanValue USE_DOLLAR_FOR_TRADE;
     private static final ForgeConfigSpec.IntValue TRADE_COOLDOWN_SECONDS;
+    private static final int DEFAULT_DONOR_COOLDOWN_SECONDS = 300;
     private static final ForgeConfigSpec.IntValue FEED_COOLDOWN_SECONDS;
     private static final ForgeConfigSpec.IntValue HEAL_COOLDOWN_SECONDS;
+    private static final ForgeConfigSpec.IntValue REPAIR_COOLDOWN_SECONDS;
     private static final ForgeConfigSpec.BooleanValue CAPS_FILTER_ENABLED;
     private static final ForgeConfigSpec.IntValue CAPS_FILTER_PERCENT;
     private static final ForgeConfigSpec.IntValue CAPS_FILTER_MIN_LETTERS;
@@ -530,9 +532,11 @@ public class CointCoreGTO {
 
         builder.push("donor_cooldowns");
         FEED_COOLDOWN_SECONDS = builder.comment("Cooldown for /feed in seconds. Zero disables it.")
-                .defineInRange("feed_seconds", 60, 0, 86400);
+                .defineInRange("feed_seconds", DEFAULT_DONOR_COOLDOWN_SECONDS, 0, 86400);
         HEAL_COOLDOWN_SECONDS = builder.comment("Cooldown for /heal in seconds. Zero disables it.")
-                .defineInRange("heal_seconds", 60, 0, 86400);
+                .defineInRange("heal_seconds", DEFAULT_DONOR_COOLDOWN_SECONDS, 0, 86400);
+        REPAIR_COOLDOWN_SECONDS = builder.comment("Shared cooldown for /repair and /repair all in seconds. Zero disables it.")
+                .defineInRange("repair_seconds", DEFAULT_DONOR_COOLDOWN_SECONDS, 0, 86400);
         builder.pop();
 
         CONFIG_SPEC = builder.build();
@@ -4819,6 +4823,7 @@ public class CointCoreGTO {
         return switch (command) {
             case "feed" -> FEED_COOLDOWN_SECONDS.get();
             case "heal" -> HEAL_COOLDOWN_SECONDS.get();
+            case "repair" -> REPAIR_COOLDOWN_SECONDS.get();
             default -> 0;
         };
     }

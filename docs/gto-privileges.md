@@ -225,11 +225,11 @@ FTB-назначения и его маркированный hook; другие
 
 | Возможность | Источник и право | Что важно |
 | --- | --- | --- |
-| `/feed`, `/heal` | FTB Essentials; FTB `command.feed`, `command.heal` | КД CointCoreGTO в `config/cubechat-common.toml`, секция `[donor_cooldowns]`. По умолчанию 60 секунд на каждую команду. OP и `cointcoregto.cooldown.bypass` обходят таймер |
-| `/repair`, `/repair all` | предоставленный `repair.js`; оба проверяют `command.repair` | Cooldown отсутствует; `command.repair.all` дополнительно открывает literal Brigadier |
-| `/charge` | подготовленная копия `tools/gto-privileges/kubejs/charge_command.js`; `command.charge` | Исходный Downloads-скрипт не проверял LP, имел 60 сек и OP-only bypass; одного LP true недостаточно для исправления |
+| `/feed`, `/heal` | FTB Essentials, FTB `command.feed`, `command.heal` | Отдельный КД по 300 секунд. Настраивается в `[donor_cooldowns]` файла `config/cubechat-common.toml` |
+| `/repair`, `/repair all` | `repair.js`, оба проверяют `command.repair`. Для `all` есть узел `command.repair.all` | Общий КД 300 секунд после успешного ремонта. Настройка `repair_seconds` в `[donor_cooldowns]` |
+| `/charge` | `tools/gto-privileges/kubejs/charge_command.js`, `command.charge` | КД 300 секунд в `CHARGE_COOLDOWN_MS` |
 | `/maxcharge` | обновлённая копия того же скрипта; `command.maxcharge` | В двух исходных файлах команды не было; требует установки и отдельного теста подготовленной копии |
-| Без cooldown | Quantum: `cointcoregto.cooldown.bypass` для `/feed`, `/heal`, `/charge` и 7 числовых настроек `ftbessentials.*.cooldown: 0` в FTB Ranks | Телепортации берут значения из FTB Ranks |
+| Обход КД | `cointcoregto.cooldown.bypass` для Quantum и старших рангов. OP также обходит таймер | Действует на `/feed`, `/heal`, `/repair` и `/charge`. Телепортации берут значения из FTB Ranks |
 | KeepInventory | `cointcoregto.keepinv` | Существующий модовый permission; проверять на не-OP |
 | `/fly`, `/god` | FTB Essentials; FTB `command.fly`, `command.god` | Без LP true; проверить запрет управления другим игроком в FTB-обёртке |
 | `/tpl` | существующий CointCoreGTO; `cointcoregto.tpl` | Есть одноимённая команда FTB Essentials; проверять фактический обработчик и LP/FTB verbose |
@@ -321,8 +321,9 @@ literal `reset`. Ограничения поля/цветов сверяются
    истечение временного доната. Сохраните epoch primary group и prefix.
 2. Проверьте base homes эпохи + ровно 1–6, верхний technical home rank 28,
    chunks 25/25/50/100/150/150 и force-load 0/10/25/50/75/75.
-3. Проверьте `/repair all`, Plutonium `/charge` повторно за 60 сек,
-   Quantum без cooldown, Fusion `/maxcharge`; убедитесь в отказе нижним рангам.
+3. Проверьте повтор `/feed` и `/heal` на Thorium, `/repair all` после `/repair`
+   на Uranium и повтор `/charge` на Plutonium. Для каждой команды КД 300 секунд.
+   Проверьте обход таймера с Quantum и доступность `/maxcharge` с Fusion.
 4. Проверьте FTB numeric cooldown и прежний warmup отдельно, а также запрет
    `/feed <other>`, `/heal <other>`, `/fly <other>`, `/god <other>`.
 5. Проверьте `//dset` и undo на небольшом пустом участке своего привата,

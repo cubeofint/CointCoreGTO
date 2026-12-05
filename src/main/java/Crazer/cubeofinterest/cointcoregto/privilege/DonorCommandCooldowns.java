@@ -18,7 +18,12 @@ public final class DonorCommandCooldowns {
 
     public static LiteralArgumentBuilder<CommandSourceStack> wrap(LiteralArgumentBuilder<CommandSourceStack> root) {
         String command = root.getLiteral();
-        if (!command.equals("feed") && !command.equals("heal")) {
+        String sharedCooldownChild = switch (command) {
+            case "feed", "heal" -> "player";
+            case "repair" -> "all";
+            default -> null;
+        };
+        if (sharedCooldownChild == null) {
             return root;
         }
 
@@ -27,12 +32,11 @@ public final class DonorCommandCooldowns {
             root.executes(context -> run(context, command, self));
         }
 
-        // FTBE registers a player argument on both commands. Apply the same timer to
-        // its action while keeping the permission predicate for that argument.
+        // The alternate form shares the root command's timer and keeps its own permission predicate.
         for (var child : root.getArguments()) {
-            Command<CommandSourceStack> targeted = child.getCommand();
-            if (child.getName().equals("player") && targeted != null) {
-                root.then(child.createBuilder().executes(context -> run(context, command, targeted)));
+            Command<CommandSourceStack> alternate = child.getCommand();
+            if (child.getName().equals(sharedCooldownChild) && alternate != null) {
+                root.then(child.createBuilder().executes(context -> run(context, command, alternate)));
             }
         }
         return root;
