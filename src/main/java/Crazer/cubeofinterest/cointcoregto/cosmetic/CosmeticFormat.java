@@ -14,15 +14,28 @@ public final class CosmeticFormat {
         String base = rankPrefix;
         // Only remove the configured donor label, never a staff/epoch prefix.
         if (!donor.isEmpty()) base = base.replace(donor, "");
-        boolean custom = rights.prefix && !selected.prefix().isEmpty();
-        if (custom) {
-            String color = rights.prefixColor && !selected.prefixColor().isEmpty() ? selected.prefixColor() : "f";
-            donor = "§" + color + "[" + selected.prefix() + "]§r ";
-        } else if (rights.prefixColor && !selected.prefixColor().isEmpty() && !donor.isEmpty()) {
-            donor = "§" + selected.prefixColor() + strip(donor) + "§r ";
-        }
+        donor = donorLabel(donor, rights.prefix ? selected.prefix() : "", rights.prefixColor ? selected.prefixColor() : "");
         String nameColor = rights.nameColor && !selected.nameColor().isEmpty() ? selected.nameColor() : "f";
         return base + staffTag + donor + "§" + nameColor + name + "§r";
+    }
+
+    static String tabPrefix(String donorPrefix, CosmeticSelection selected, Rights rights) {
+        String prefix = rights.prefix && CosmeticSelection.isTabLiteral(selected.prefix()) ? selected.prefix() : "";
+        String donor = donorLabel(donorPrefix, prefix, rights.prefixColor ? selected.prefixColor() : "");
+        String nameColor = rights.nameColor && !selected.nameColor().isEmpty() ? "&" + selected.nameColor() : "";
+        if (donor.isBlank()) return nameColor;
+
+        // TAB Forge also picks the scoreboard team's name color from the last style of tagprefix.
+        String label = donor.stripTrailing().replace('§', '&');
+        if (!label.endsWith("&r")) label += "&r";
+        return label + nameColor + " ";
+    }
+
+    private static String donorLabel(String fallback, String prefix, String color) {
+        if (!prefix.isEmpty()) {
+            return "§" + (color.isEmpty() ? "f" : color) + "[" + prefix + "]§r ";
+        }
+        return color.isEmpty() || fallback.isEmpty() ? fallback : "§" + color + strip(fallback) + "§r ";
     }
 
     private static String strip(String text) {

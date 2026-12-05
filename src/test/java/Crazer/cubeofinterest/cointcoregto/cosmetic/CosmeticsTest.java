@@ -94,4 +94,15 @@ class CosmeticsTest {
                 CosmeticSelection.EMPTY.with("prefix_color", "b"), new CosmeticFormat.Rights(false, true, false, false));
         assertEquals("§6[HV] §c[Админ] §b[Thorium]§r §fSteve§r", name);
     }
+
+    @Test
+    void tabAppliesDonorAndNameColorsSeparatelyAndUsesRankLabelOnReset() {
+        var selected = new CosmeticSelection("Мастер", "c", "d", "3");
+        var rights = new CosmeticFormat.Rights(true, true, true, true);
+        assertEquals("&c[Мастер]&r&d ", CosmeticFormat.tabPrefix("§b[Singularity]§r ", selected, rights));
+        assertEquals("&c[Singularity]&r&d ", CosmeticFormat.tabPrefix("§b[Singularity]§r ", selected.with("prefix", "reset"), rights));
+        assertEquals("&b[Singularity]&r ", CosmeticFormat.tabPrefix("§b[Singularity]§r ", selected, CosmeticFormat.Rights.NONE));
+        assertEquals("", CosmeticFormat.tabPrefix("", selected, CosmeticFormat.Rights.NONE));
+        assertEquals("&c[Singularity]&r&d ", CosmeticFormat.tabPrefix("§b[Singularity]§r ", selected.with("prefix", "A&B"), rights));
+    }
 }

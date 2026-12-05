@@ -7,6 +7,13 @@ public record CosmeticSelection(String prefix, String prefixColor, String nameCo
     public static final CosmeticSelection EMPTY = new CosmeticSelection("", "", "", "");
 
     public CosmeticSelection {
+        validatePrefix(prefix);
+        validateColor(prefixColor);
+        validateColor(nameColor);
+        validateColor(chatColor);
+    }
+
+    static void validatePrefix(String prefix) {
         if (prefix == null || prefix.codePointCount(0, prefix.length()) > 8) {
             throw new IllegalArgumentException("Префикс: до 8 печатных символов.");
         }
@@ -18,9 +25,11 @@ public record CosmeticSelection(String prefix, String prefixColor, String nameCo
                 throw new IllegalArgumentException("Префикс не может содержать коды форматирования или управляющие символы.");
             }
         });
-        validateColor(prefixColor);
-        validateColor(nameColor);
-        validateColor(chatColor);
+    }
+
+    /** TAB can parse these characters as placeholders, legacy colors or markup. */
+    static boolean isTabLiteral(String prefix) {
+        return prefix.chars().noneMatch(ch -> ch == '%' || ch == '&' || ch == '#' || ch == '<' || ch == '>');
     }
 
     public static void validateField(String field) {

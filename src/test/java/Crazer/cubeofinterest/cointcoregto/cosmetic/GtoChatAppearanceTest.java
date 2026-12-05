@@ -29,7 +29,7 @@ class GtoChatAppearanceTest {
     @Test
     void websiteColorsUseDonorRanksAndPreserveLocalSettings() {
         CosmeticSelection local = new CosmeticSelection("Custom", "e", "9", "f");
-        var saved = GtoChatAppearance.readColors(RESPONSE, Set.of(PLAYER, OTHER));
+        var saved = GtoChatAppearance.readChoices(RESPONSE, Set.of(PLAYER, OTHER));
 
         var singularity = saved.get(PLAYER).forGroups(List.of("epoch_5", "singularity")).applyTo(local);
         assertEquals(new CosmeticSelection("Custom", "a", "b", "0"), singularity);
@@ -41,6 +41,24 @@ class GtoChatAppearanceTest {
                 saved.get(PLAYER).forGroups(List.of("fusion")).applyTo(local));
         assertEquals(local, saved.get(PLAYER).forGroups(List.of("epoch_5")).applyTo(local));
         assertEquals(local, saved.get(OTHER).forGroups(List.of("singularity")).applyTo(local));
+    }
+
+    @Test
+    void customWebsitePrefixIsSingularityOnlyAndCanRestoreRankLabel() {
+        var local = new CosmeticSelection("Local", "e", "9", "f");
+        String payload = """
+                {"colors":[{"player_uuid":"%s","prefix":"Мастер","prefix_color":"c","name_color":"d","chat_color":"3"}]}
+                """.formatted(PLAYER);
+        var choices = GtoChatAppearance.readChoices(payload, Set.of(PLAYER)).get(PLAYER);
+        var singularity = choices.forGroups(List.of("singularity")).applyTo(local);
+        assertEquals(new CosmeticSelection("Мастер", "c", "d", "3"), singularity);
+        assertEquals(new CosmeticSelection("Local", "e", "9", "3"), choices.forGroups(List.of("fusion")).applyTo(local));
+
+        var cleared = GtoChatAppearance.readChoices(payload.replace("Мастер", ""), Set.of(PLAYER)).get(PLAYER);
+        assertEquals("", cleared.forGroups(List.of("singularity")).applyTo(local).prefix());
+
+        var invalid = GtoChatAppearance.readChoices(payload.replace("Мастер", "A&B"), Set.of(PLAYER)).get(PLAYER);
+        assertEquals(new CosmeticSelection("Local", "c", "d", "3"), invalid.applyTo(local));
     }
 
     @Test
@@ -69,7 +87,7 @@ class GtoChatAppearanceTest {
             load.setAccessible(true);
             var result = (Map<?, ?>) ((CompletableFuture<?>) load.invoke(null, site, List.of(PLAYER))).get(8, TimeUnit.SECONDS);
             assertTrue(requestMatched.get());
-            assertEquals(Map.of(PLAYER, new GtoChatAppearance.Colors("a", "b", "0")), result);
+            assertEquals(Map.of(PLAYER, new GtoChatAppearance.Choices(null, "a", "b", "0")), result);
         } finally {
             server.stop(0);
         }

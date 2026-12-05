@@ -33,10 +33,9 @@ final class GtoChatAppearance {
     private static final Gson JSON = new Gson();
     private static final Logger LOGGER = LogManager.getLogger("CuBe:GTOAppearance");
 
-    private Map<UUID, Colors> selections = Map.of();
-    private long refreshedAt;
+    private volatile Snapshot snapshot = Snapshot.EMPTY;
     private long nextRefresh;
-    private CompletableFuture<Map<UUID, Colors>> pending;
+    private CompletableFuture<Map<UUID, Choices>> pending;
     private boolean reportedFailure;
 
     void tick(MinecraftServer server) {
@@ -55,13 +54,12 @@ final class GtoChatAppearance {
                 return;
             }
             try {
-                selections = pending.join();
-                refreshedAt = now;
+                snapshot = new Snapshot(pending.join(), now);
                 reportedFailure = false;
             } catch (CompletionException failure) {
                 if (!reportedFailure) {
                     Throwable reason = failure.getCause();
-                    LOGGER.warn("Could not load GTO chat colors from Azuriom ({})", reason.getClass().getSimpleName());
+                    LOGGER.warn("Could not load GTO chat appearance from Azuriom ({})", reason.getClass().getSimpleName());
                     reportedFailure = true;
                 }
             }
@@ -78,12 +76,12 @@ final class GtoChatAppearance {
         }
 
         List<UUID> players = server.getPlayerList().getPlayers().stream().map(ServerPlayer::getUUID).toList();
-        List<CompletableFuture<Map<UUID, Colors>>> batches = new ArrayList<>();
+        List<CompletableFuture<Map<UUID, Choices>>> batches = new ArrayList<>();
         for (int start = 0; start < players.size(); start += BATCH_SIZE) {
             batches.add(load(site, players.subList(start, Math.min(start + BATCH_SIZE, players.size()))));
         }
         pending = CompletableFuture.allOf(batches.toArray(CompletableFuture[]::new)).thenApply(unused -> {
-            Map<UUID, Colors> result = new HashMap<>();
+            Map<UUID, Choices> result = new HashMap<>();
             for (var batch : batches) {
                 result.putAll(batch.join());
             }
@@ -93,19 +91,23 @@ final class GtoChatAppearance {
 
     void clear() {
         pending = null;
-        selections = Map.of();
+        snapshot = Snapshot.EMPTY;
         nextRefresh = 0;
-        refreshedAt = 0;
     }
 
-    Colors colors(UUID player) {
-        if (System.nanoTime() - refreshedAt >= CACHE_NANOS) {
-            return Colors.EMPTY;
+    Choices choices(UUID player) {
+        Snapshot current = snapshot;
+        if (System.nanoTime() - current.refreshedAt() >= CACHE_NANOS) {
+            return Choices.EMPTY;
         }
-        return selections.getOrDefault(player, Colors.EMPTY);
+        return current.selections().getOrDefault(player, Choices.EMPTY);
     }
 
-    private static CompletableFuture<Map<UUID, Colors>> load(Site site, List<UUID> players) {
+    private record Snapshot(Map<UUID, Choices> selections, long refreshedAt) {
+        static final Snapshot EMPTY = new Snapshot(Map.of(), 0);
+    }
+
+    private static CompletableFuture<Map<UUID, Choices>> load(Site site, List<UUID> players) {
         HttpRequest request = HttpRequest.newBuilder(site.url())
                 .header("Azuriom-Link-Token", site.key())
                 .header("Accept", "application/json")
@@ -119,7 +121,7 @@ final class GtoChatAppearance {
                     if (reply.statusCode() != 200 || reply.body().length() > 32768) {
                         throw new IllegalStateException("GTO appearance response is unavailable");
                     }
-                    return readColors(reply.body(), requested);
+                    return readChoices(reply.body(), requested);
                 });
     }
 
@@ -128,16 +130,31 @@ final class GtoChatAppearance {
                 .connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
-    static Map<UUID, Colors> readColors(String json, Set<UUID> requested) {
-        Map<UUID, Colors> result = new HashMap<>();
+    static Map<UUID, Choices> readChoices(String json, Set<UUID> requested) {
+        Map<UUID, Choices> result = new HashMap<>();
         for (JsonElement entry : JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("colors")) {
             JsonObject row = entry.getAsJsonObject();
             UUID uuid = UUID.fromString(row.get("player_uuid").getAsString());
             if (requested.contains(uuid)) {
-                result.put(uuid, new Colors(color(row, "prefix_color"), color(row, "name_color"), color(row, "chat_color")));
+                result.put(uuid, new Choices(prefix(row), color(row, "prefix_color"), color(row, "name_color"),
+                        color(row, "chat_color")));
             }
         }
         return result;
+    }
+
+    private static String prefix(JsonObject row) {
+        JsonElement element = row.get("prefix");
+        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+            return null;
+        }
+        String value = element.getAsString();
+        try {
+            CosmeticSelection.validatePrefix(value);
+            return CosmeticSelection.isTabLiteral(value) ? value : null;
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
     }
 
     private static String color(JsonObject row, String field) {
@@ -149,24 +166,25 @@ final class GtoChatAppearance {
         return MINECRAFT_COLOR.matcher(value).matches() ? value : "";
     }
 
-    record Colors(String prefix, String name, String chat) {
-        static final Colors EMPTY = new Colors("", "", "");
+    record Choices(String customPrefix, String prefixColor, String nameColor, String chatColor) {
+        static final Choices EMPTY = new Choices(null, "", "", "");
 
-        Colors forGroups(List<String> groups) {
+        Choices forGroups(List<String> groups) {
             if (groups.contains("singularity") || groups.contains("singularity-gto")) {
                 return this;
             }
-            return groups.contains("fusion") || groups.contains("fusion-gto") ? new Colors("", "", chat) : EMPTY;
+            return groups.contains("fusion") || groups.contains("fusion-gto") ? new Choices(null, "", "", chatColor) : EMPTY;
         }
 
         CosmeticSelection applyTo(CosmeticSelection local) {
             if (equals(EMPTY)) {
                 return local;
             }
-            return new CosmeticSelection(local.prefix(),
-                    prefix.isEmpty() ? local.prefixColor() : prefix,
-                    name.isEmpty() ? local.nameColor() : name,
-                    chat.isEmpty() ? local.chatColor() : chat);
+            // Null means the website has no preference. The empty string restores the rank label.
+            return new CosmeticSelection(customPrefix == null ? local.prefix() : customPrefix,
+                    prefixColor.isEmpty() ? local.prefixColor() : prefixColor,
+                    nameColor.isEmpty() ? local.nameColor() : nameColor,
+                    chatColor.isEmpty() ? local.chatColor() : chatColor);
         }
     }
 

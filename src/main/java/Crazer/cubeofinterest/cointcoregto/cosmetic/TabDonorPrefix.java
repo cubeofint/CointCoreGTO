@@ -63,8 +63,7 @@ final class TabDonorPrefix {
 
     private static String formatPrefix(Object player, Method getPlayerId) {
         try {
-            String prefix = Cosmetics.donorPrefix((UUID) getPlayerId.invoke(player)).stripTrailing();
-            return prefix.isEmpty() ? "" : prefix.replace('§', '&') + "&r ";
+            return Cosmetics.tabPrefix((UUID) getPlayerId.invoke(player));
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Could not read the TAB player's UUID", error);
         }

@@ -2,9 +2,11 @@ package Crazer.cubeofinterest.cointcoregto.cosmetic;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import net.luckperms.api.LuckPermsProvider;
+import net.luckperms.api.cacheddata.CachedPermissionData;
 import net.luckperms.api.model.group.Group;
 import net.luckperms.api.model.user.User;
 import net.luckperms.api.node.NodeType;
+import net.luckperms.api.query.QueryOptions;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
@@ -14,12 +16,13 @@ import net.minecraftforge.fml.common.Mod;
 import org.apache.logging.log4j.LogManager;
 
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class Cosmetics {
-    private static final GtoChatAppearance WEB_COLORS = new GtoChatAppearance();
+    private static final GtoChatAppearance WEB_APPEARANCE = new GtoChatAppearance();
     private static volatile CosmeticStore store;
 
     private Cosmetics() {}
@@ -38,14 +41,14 @@ public final class Cosmetics {
 
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent event) {
-        WEB_COLORS.clear();
+        WEB_APPEARANCE.clear();
         store = null;
     }
 
     @SubscribeEvent
     public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
-            WEB_COLORS.tick(event.getServer());
+            WEB_APPEARANCE.tick(event.getServer());
         }
     }
 
@@ -63,12 +66,12 @@ public final class Cosmetics {
     private static CosmeticSelection displaySelection(ServerPlayer player) {
         UUID uuid = player.getUUID();
         CosmeticSelection local = selection(uuid);
-        GtoChatAppearance.Colors colors = WEB_COLORS.colors(uuid);
-        if (colors.equals(GtoChatAppearance.Colors.EMPTY)) {
+        GtoChatAppearance.Choices choices = WEB_APPEARANCE.choices(uuid);
+        if (choices.equals(GtoChatAppearance.Choices.EMPTY)) {
             return local;
         }
         try {
-            return LuckPermsAccess.websiteColors(player, colors).applyTo(local);
+            return LuckPermsAccess.websiteChoices(player, choices).applyTo(local);
         } catch (IllegalStateException | IllegalArgumentException | LinkageError unavailable) {
             return local;
         }
@@ -98,6 +101,14 @@ public final class Cosmetics {
         }
     }
 
+    static String tabPrefix(UUID player) {
+        try {
+            return LuckPermsAccess.tabPrefix(player, selection(player), WEB_APPEARANCE.choices(player));
+        } catch (IllegalStateException | IllegalArgumentException | LinkageError unavailable) {
+            return "";
+        }
+    }
+
     // Forge loads event subscribers on the client too. Keep every optional LP
     // type in this lazy class, including User return types and ContextSet calls.
     private static final class LuckPermsAccess {
@@ -107,29 +118,50 @@ public final class Cosmetics {
 
         static boolean allowed(ServerPlayer player, String field) {
             User user = user(player);
-            return user != null && user.getCachedData().getPermissionData()
-                    .checkPermission("cointcoregto.cosmetic." + field).asBoolean();
+            return user != null && allowed(user.getCachedData().getPermissionData(), field);
         }
 
-        static GtoChatAppearance.Colors websiteColors(ServerPlayer player, GtoChatAppearance.Colors colors) {
+        private static boolean allowed(CachedPermissionData permissions, String field) {
+            return permissions.checkPermission("cointcoregto.cosmetic." + field).asBoolean();
+        }
+
+        static GtoChatAppearance.Choices websiteChoices(ServerPlayer player, GtoChatAppearance.Choices choices) {
             var adapter = LuckPermsProvider.get().getPlayerAdapter(ServerPlayer.class);
             User user = adapter.getUser(player);
-            if (user == null) {
-                return GtoChatAppearance.Colors.EMPTY;
-            }
-            List<String> groups = user.getInheritedGroups(adapter.getQueryOptions(player)).stream().map(Group::getName).toList();
-            return colors.forGroups(groups);
+            return user == null ? GtoChatAppearance.Choices.EMPTY
+                    : forGroups(choices, user.getInheritedGroups(adapter.getQueryOptions(player)));
+        }
+
+        private static GtoChatAppearance.Choices forGroups(GtoChatAppearance.Choices choices, Collection<Group> groups) {
+            return choices.equals(GtoChatAppearance.Choices.EMPTY) ? choices
+                    : choices.forGroups(groups.stream().map(Group::getName).toList());
+        }
+
+        static String tabPrefix(UUID player, CosmeticSelection local, GtoChatAppearance.Choices choices) {
+            // The TAB callback can run off the game thread. Use the same UUID-based LP lookup as donor labels.
+            User user = LuckPermsProvider.get().getUserManager().getUser(player);
+            if (user == null) return "";
+            QueryOptions options = user.getQueryOptions();
+            var groups = user.getInheritedGroups(options);
+            var permissions = user.getCachedData().getPermissionData(options);
+            var rights = new CosmeticFormat.Rights(allowed(permissions, "prefix"), allowed(permissions, "prefix_color"),
+                    allowed(permissions, "name_color"), false);
+            return CosmeticFormat.tabPrefix(donorPrefix(groups, options), forGroups(choices, groups).applyTo(local), rights);
         }
 
         static String donorPrefix(UUID player) {
             User user = LuckPermsProvider.get().getUserManager().getUser(player);
             if (user == null) return "";
+            QueryOptions options = user.getQueryOptions();
+            return donorPrefix(user.getInheritedGroups(options), options);
+        }
+
+        private static String donorPrefix(Collection<Group> groups, QueryOptions options) {
             List<String> order = List.of("thorium", "uranium", "plutonium", "quantum", "fusion", "singularity");
-            var options = user.getQueryOptions();
             int best = -1;
             String selected = "";
             // Donor labels have their own ordering. No LP group weights/primary group need to change.
-            for (var group : user.getInheritedGroups(options)) {
+            for (var group : groups) {
                 int tier = order.indexOf(group.getName());
                 if (tier < best || tier < 0) continue;
                 String label = "";
