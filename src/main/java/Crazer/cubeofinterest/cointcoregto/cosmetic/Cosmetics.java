@@ -48,56 +48,69 @@ public final class Cosmetics {
         return current == null ? CosmeticSelection.EMPTY : current.selection(player);
     }
 
-    private static User user(ServerPlayer player) {
+    public static boolean allowed(ServerPlayer player, String field) {
+        CosmeticSelection.validateField(field);
         try {
-            return LuckPermsProvider.get().getPlayerAdapter(ServerPlayer.class).getUser(player);
+            return LuckPermsAccess.allowed(player, field);
         } catch (IllegalStateException | LinkageError unavailable) {
-            return null;
+            return false;
         }
     }
 
-    public static boolean allowed(ServerPlayer player, String field) {
-        CosmeticSelection.validateField(field);
-        User user = user(player);
-        return user != null && user.getCachedData().getPermissionData()
-                .checkPermission("cointcoregto.cosmetic." + field).asBoolean();
-    }
-
     public static String identity(ServerPlayer player, String rankPrefix, String staffTag) {
-        User user = user(player);
-        String donor = donorPrefix(user);
+        String donor;
+        try {
+            donor = LuckPermsAccess.donorPrefix(player);
+        } catch (IllegalStateException | LinkageError unavailable) {
+            donor = "";
+        }
         CosmeticFormat.Rights rights = new CosmeticFormat.Rights(allowed(player, "prefix"), allowed(player, "prefix_color"),
                 allowed(player, "name_color"), allowed(player, "chat_color"));
         return CosmeticFormat.identity(rankPrefix, staffTag, player.getGameProfile().getName(), donor,
                 selection(player.getUUID()), rights);
     }
 
-    private static String donorPrefix(User user) {
-        if (user == null) return "";
-        List<String> order = List.of("thorium", "uranium", "plutonium", "quantum", "fusion", "singularity");
-        var options = user.getQueryOptions();
-        int best = -1;
-        String selected = "";
-        // Donor labels have their own ordering. No LP group weights/primary group need to change.
-        for (var group : user.getInheritedGroups(options)) {
-            int tier = order.indexOf(group.getName());
-            if (tier < best || tier < 0) continue;
-            String label = "";
-            int specificity = -1;
-            for (var meta : group.getNodes(NodeType.META)) {
-                if (!meta.getMetaKey().equals("cointcoregto.donor_prefix") || meta.hasExpired()
-                        || !options.satisfies(meta.getContexts())) continue;
-                if (meta.getContexts().size() > specificity) {
-                    specificity = meta.getContexts().size();
-                    label = meta.getMetaValue();
+    // Forge loads event subscribers on the client too. Keep every optional LP
+    // type in this lazy class, including User return types and ContextSet calls.
+    private static final class LuckPermsAccess {
+        private static User user(ServerPlayer player) {
+            return LuckPermsProvider.get().getPlayerAdapter(ServerPlayer.class).getUser(player);
+        }
+
+        static boolean allowed(ServerPlayer player, String field) {
+            User user = user(player);
+            return user != null && user.getCachedData().getPermissionData()
+                    .checkPermission("cointcoregto.cosmetic." + field).asBoolean();
+        }
+
+        static String donorPrefix(ServerPlayer player) {
+            User user = user(player);
+            if (user == null) return "";
+            List<String> order = List.of("thorium", "uranium", "plutonium", "quantum", "fusion", "singularity");
+            var options = user.getQueryOptions();
+            int best = -1;
+            String selected = "";
+            // Donor labels have their own ordering. No LP group weights/primary group need to change.
+            for (var group : user.getInheritedGroups(options)) {
+                int tier = order.indexOf(group.getName());
+                if (tier < best || tier < 0) continue;
+                String label = "";
+                int specificity = -1;
+                for (var meta : group.getNodes(NodeType.META)) {
+                    if (!meta.getMetaKey().equals("cointcoregto.donor_prefix") || meta.hasExpired()
+                            || !options.satisfies(meta.getContexts())) continue;
+                    if (meta.getContexts().size() > specificity) {
+                        specificity = meta.getContexts().size();
+                        label = meta.getMetaValue();
+                    }
+                }
+                if (!label.isEmpty()) {
+                    best = tier;
+                    selected = label;
                 }
             }
-            if (!label.isEmpty()) {
-                best = tier;
-                selected = label;
-            }
+            return selected.replace('&', '§');
         }
-        return selected.replace('&', '§');
     }
 
     public static String chatColor(ServerPlayer player) {
