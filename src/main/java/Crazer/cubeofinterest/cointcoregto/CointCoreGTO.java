@@ -2,6 +2,8 @@ package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.battlepass.network.BattlePassNetwork;
 import Crazer.cubeofinterest.cointcoregto.poll.PollConfig;
+import Crazer.cubeofinterest.cointcoregto.cosmetic.Cosmetics;
+import Crazer.cubeofinterest.cointcoregto.building.BuildingConfig;
 import Crazer.cubeofinterest.cointcoregto.bosssim.gt.BossSimulationGTAddon;
 import Crazer.cubeofinterest.cointcoregto.compat.radio.CointRadioBlocks;
 import Crazer.cubeofinterest.cointcoregto.compat.radio.CointRadioNetwork;
@@ -561,6 +563,7 @@ public class CointCoreGTO {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, BlockedItemUseConfig.SPEC, BlockedItemUseConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, CurrencyConfig.SPEC, CurrencyConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, PollConfig.SPEC, PollConfig.FILE_NAME);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, BuildingConfig.SPEC, BuildingConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, TradeConfig.SPEC, TradeConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, DimensionQuestLockConfig.SPEC, "CointCoreGTO-FTBQuest-Dimension-Locking.toml");
         MinecraftForge.EVENT_BUS.register(this);
@@ -2707,10 +2710,8 @@ public class CointCoreGTO {
 
         String plainMessage = CointCoreGTOItemPreview.toPlainMessage(player, message);
         String withoutTimePrefix = color(LOCAL_PREFIX.get())
-                + getLuckPermsPrefix(player)
-                + getStaffTag(player)
-                + "§f" + player.getGameProfile().getName()
-                + "§7: §f";
+                + chatIdentity(player)
+                + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + plainMessage;
 
         String discordFormatted = stripColor(withoutTime);
@@ -2763,10 +2764,8 @@ public class CointCoreGTO {
         String plainMessage = CointCoreGTOItemPreview.toPlainMessage(player, message);
         String withoutTimePrefix = networkSourcePrefix(player)
                 + color(GLOBAL_PREFIX.get())
-                + getLuckPermsPrefix(player)
-                + getStaffTag(player)
-                + "§f" + player.getGameProfile().getName()
-                + "§7: §f";
+                + chatIdentity(player)
+                + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + plainMessage;
         Component bodyMessage = CointCoreGTOItemPreview.buildMessage(player, withoutTimePrefix, message);
 
@@ -2821,10 +2820,8 @@ public class CointCoreGTO {
         String plainMessage = CointCoreGTOItemPreview.toPlainMessage(player, message);
         String withoutTimePrefix = networkSourcePrefix(player)
                 + color(TRADE_PREFIX.get())
-                + getLuckPermsPrefix(player)
-                + getStaffTag(player)
-                + "§f" + player.getGameProfile().getName()
-                + "§7: §f";
+                + chatIdentity(player)
+                + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + plainMessage;
         Component bodyMessage = CointCoreGTOItemPreview.buildMessage(player, withoutTimePrefix, message);
 
@@ -2994,10 +2991,8 @@ public class CointCoreGTO {
         String iconItemText = cleanItemText;
 
         String withoutTimePrefix = color(LOCAL_PREFIX.get())
-                + getLuckPermsPrefix(player)
-                + getStaffTag(player)
-                + "§f" + player.getGameProfile().getName()
-                + "§7: §f";
+                + chatIdentity(player)
+                + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + plainItemText;
         String discordFormatted = stripColor(withoutTime);
 
@@ -3053,10 +3048,8 @@ public class CointCoreGTO {
 
         String withoutTimePrefix = networkSourcePrefix(player)
                 + color(GLOBAL_PREFIX.get())
-                + getLuckPermsPrefix(player)
-                + getStaffTag(player)
-                + "§f" + player.getGameProfile().getName()
-                + "§7: §f";
+                + chatIdentity(player)
+                + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + plainItemText;
         Component bodyMessage = Component.literal(withoutTimePrefix + "    ")
                 .append(CointCoreGTOItemPreview.buildItemComponent(stack, cleanItemText));
@@ -3089,10 +3082,8 @@ public class CointCoreGTO {
         String plainItemText = "    " + cleanItemText;
         String withoutTimePrefix = networkSourcePrefix(player)
                 + color(TRADE_PREFIX.get())
-                + getLuckPermsPrefix(player)
-                + getStaffTag(player)
-                + "§f" + player.getGameProfile().getName()
-                + "§7: §f";
+                + chatIdentity(player)
+                + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + plainItemText;
         Component bodyMessage = Component.literal(withoutTimePrefix + "    ")
                 .append(CointCoreGTOItemPreview.buildItemComponent(stack, cleanItemText));
@@ -3239,10 +3230,8 @@ public class CointCoreGTO {
     private static void sendLocalQuestShare(ServerPlayer player, String questCode, String questTitle) {
         String questText = getQuestPlainText(questTitle);
         String withoutTimePrefix = color(LOCAL_PREFIX.get())
-                + getLuckPermsPrefix(player)
-                + getStaffTag(player)
-                + "§f" + player.getGameProfile().getName()
-                + "§7: §f";
+                + chatIdentity(player)
+                + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + "    " + questText;
 
         int receivers = 0;
@@ -3289,10 +3278,8 @@ public class CointCoreGTO {
         String questText = getQuestPlainText(questTitle);
         String withoutTimePrefix = networkSourcePrefix(player)
                 + color(GLOBAL_PREFIX.get())
-                + getLuckPermsPrefix(player)
-                + getStaffTag(player)
-                + "§f" + player.getGameProfile().getName()
-                + "§7: §f";
+                + chatIdentity(player)
+                + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + "    " + questText;
         Component bodyMessage = Component.literal(withoutTimePrefix + "    ")
                 .append(buildQuestComponent(questCode, questTitle));
@@ -4738,9 +4725,7 @@ public class CointCoreGTO {
     public static String getDiscordDisplayName(ServerPlayer player, String channelPrefix) {
         String displayName = networkSourcePrefix(player)
                 + color(channelPrefix == null ? "" : channelPrefix)
-                + getLuckPermsPrefix(player)
-                + getStaffTag(player)
-                + player.getGameProfile().getName();
+                + chatIdentity(player);
 
         displayName = stripColor(displayName).trim().replaceAll("\\s+", " ");
 
@@ -4749,6 +4734,10 @@ public class CointCoreGTO {
         }
 
         return displayName;
+    }
+
+    private static String chatIdentity(ServerPlayer player) {
+        return Cosmetics.identity(player, getLuckPermsPrefix(player), getStaffTag(player));
     }
 
     private static String getLuckPermsPrefix(ServerPlayer player) {
