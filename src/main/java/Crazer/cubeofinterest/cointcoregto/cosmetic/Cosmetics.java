@@ -2,9 +2,11 @@ package Crazer.cubeofinterest.cointcoregto.cosmetic;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import net.luckperms.api.LuckPermsProvider;
+import net.luckperms.api.model.group.Group;
 import net.luckperms.api.model.user.User;
 import net.luckperms.api.node.NodeType;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -17,6 +19,7 @@ import java.util.UUID;
 
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class Cosmetics {
+    private static final GtoChatAppearance WEB_COLORS = new GtoChatAppearance();
     private static volatile CosmeticStore store;
 
     private Cosmetics() {}
@@ -34,7 +37,15 @@ public final class Cosmetics {
 
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent event) {
+        WEB_COLORS.clear();
         store = null;
+    }
+
+    @SubscribeEvent
+    public static void tick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            WEB_COLORS.tick(event.getServer());
+        }
     }
 
     public static void set(UUID player, String field, String value) throws IOException {
@@ -46,6 +57,20 @@ public final class Cosmetics {
     public static CosmeticSelection selection(UUID player) {
         CosmeticStore current = store;
         return current == null ? CosmeticSelection.EMPTY : current.selection(player);
+    }
+
+    private static CosmeticSelection displaySelection(ServerPlayer player) {
+        UUID uuid = player.getUUID();
+        CosmeticSelection local = selection(uuid);
+        GtoChatAppearance.Colors colors = WEB_COLORS.colors(uuid);
+        if (colors.equals(GtoChatAppearance.Colors.EMPTY)) {
+            return local;
+        }
+        try {
+            return LuckPermsAccess.websiteColors(player, colors).applyTo(local);
+        } catch (IllegalStateException | IllegalArgumentException | LinkageError unavailable) {
+            return local;
+        }
     }
 
     public static boolean allowed(ServerPlayer player, String field) {
@@ -67,7 +92,7 @@ public final class Cosmetics {
         CosmeticFormat.Rights rights = new CosmeticFormat.Rights(allowed(player, "prefix"), allowed(player, "prefix_color"),
                 allowed(player, "name_color"), allowed(player, "chat_color"));
         return CosmeticFormat.identity(rankPrefix, staffTag, player.getGameProfile().getName(), donor,
-                selection(player.getUUID()), rights);
+                displaySelection(player), rights);
     }
 
     // Forge loads event subscribers on the client too. Keep every optional LP
@@ -81,6 +106,16 @@ public final class Cosmetics {
             User user = user(player);
             return user != null && user.getCachedData().getPermissionData()
                     .checkPermission("cointcoregto.cosmetic." + field).asBoolean();
+        }
+
+        static GtoChatAppearance.Colors websiteColors(ServerPlayer player, GtoChatAppearance.Colors colors) {
+            var adapter = LuckPermsProvider.get().getPlayerAdapter(ServerPlayer.class);
+            User user = adapter.getUser(player);
+            if (user == null) {
+                return GtoChatAppearance.Colors.EMPTY;
+            }
+            List<String> groups = user.getInheritedGroups(adapter.getQueryOptions(player)).stream().map(Group::getName).toList();
+            return colors.forGroups(groups);
         }
 
         static String donorPrefix(ServerPlayer player) {
@@ -114,7 +149,7 @@ public final class Cosmetics {
     }
 
     public static String chatColor(ServerPlayer player) {
-        String color = selection(player.getUUID()).chatColor();
+        String color = displaySelection(player).chatColor();
         return !color.isEmpty() && allowed(player, "chat_color") ? "§" + color : "§f";
     }
 }
