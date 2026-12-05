@@ -15,6 +15,7 @@
     "BlockedBlockLevelSetMixin",
     "BlockedBlockPlacementMixin",
     "Ae2SpatialStorageBlockGuardMixin",
+    "Ae2CraftingLinkNexusMixin",
     "BotaniaBoreLensBlockedItemMixin",
     "BotaniaEntropicLensBlockedItemMixin",
     "BotaniaForceLensBlockedItemMixin"
