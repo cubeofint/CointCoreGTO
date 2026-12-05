@@ -139,6 +139,8 @@ public class CointCoreGTO {
     private static final ForgeConfigSpec.BooleanValue USE_EXCLAMATION_FOR_GLOBAL;
     private static final ForgeConfigSpec.BooleanValue USE_DOLLAR_FOR_TRADE;
     private static final ForgeConfigSpec.IntValue TRADE_COOLDOWN_SECONDS;
+    private static final ForgeConfigSpec.IntValue FEED_COOLDOWN_SECONDS;
+    private static final ForgeConfigSpec.IntValue HEAL_COOLDOWN_SECONDS;
     private static final ForgeConfigSpec.BooleanValue CAPS_FILTER_ENABLED;
     private static final ForgeConfigSpec.IntValue CAPS_FILTER_PERCENT;
     private static final ForgeConfigSpec.IntValue CAPS_FILTER_MIN_LETTERS;
@@ -524,6 +526,13 @@ public class CointCoreGTO {
                 .comment("Actionbar message when radio stops.")
                 .define("off_message", "§c[CointMusic] Радио выключено.");
 
+        builder.pop();
+
+        builder.push("donor_cooldowns");
+        FEED_COOLDOWN_SECONDS = builder.comment("Cooldown for /feed in seconds. Zero disables it.")
+                .defineInRange("feed_seconds", 60, 0, 86400);
+        HEAL_COOLDOWN_SECONDS = builder.comment("Cooldown for /heal in seconds. Zero disables it.")
+                .defineInRange("heal_seconds", 60, 0, 86400);
         builder.pop();
 
         CONFIG_SPEC = builder.build();
@@ -4804,6 +4813,14 @@ public class CointCoreGTO {
         }
 
         return false;
+    }
+
+    public static int donorCooldownSeconds(String command) {
+        return switch (command) {
+            case "feed" -> FEED_COOLDOWN_SECONDS.get();
+            case "heal" -> HEAL_COOLDOWN_SECONDS.get();
+            default -> 0;
+        };
     }
 
     public static boolean hasPermissionNode(ServerPlayer player, String permission) {

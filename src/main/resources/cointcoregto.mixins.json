@@ -8,6 +8,7 @@
     "ServerStatusDescriptionMixin",
     "AdAstraLandPacketMixin",
     "FtbEssentialsTeleportPosMixin",
+    "FtbDonorCommandsMixin",
     "FtbKitCommandsMixin",
     "FtbKitPublicationMixin",
     "ClusterTransferPacketGuardMixin",

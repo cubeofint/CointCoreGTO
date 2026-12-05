@@ -33,6 +33,7 @@ public final class Cosmetics {
         } catch (IOException error) {
             LogManager.getLogger("CointCoreGTO:Cosmetics").error("Cannot load cosmetics; keeping rank formatting", error);
         }
+        TabDonorPrefix.register();
     }
 
     @SubscribeEvent
@@ -83,16 +84,18 @@ public final class Cosmetics {
     }
 
     public static String identity(ServerPlayer player, String rankPrefix, String staffTag) {
-        String donor;
-        try {
-            donor = LuckPermsAccess.donorPrefix(player);
-        } catch (IllegalStateException | LinkageError unavailable) {
-            donor = "";
-        }
         CosmeticFormat.Rights rights = new CosmeticFormat.Rights(allowed(player, "prefix"), allowed(player, "prefix_color"),
                 allowed(player, "name_color"), allowed(player, "chat_color"));
-        return CosmeticFormat.identity(rankPrefix, staffTag, player.getGameProfile().getName(), donor,
+        return CosmeticFormat.identity(rankPrefix, staffTag, player.getGameProfile().getName(), donorPrefix(player.getUUID()),
                 displaySelection(player), rights);
+    }
+
+    static String donorPrefix(UUID player) {
+        try {
+            return LuckPermsAccess.donorPrefix(player);
+        } catch (IllegalStateException | LinkageError unavailable) {
+            return "";
+        }
     }
 
     // Forge loads event subscribers on the client too. Keep every optional LP
@@ -118,8 +121,8 @@ public final class Cosmetics {
             return colors.forGroups(groups);
         }
 
-        static String donorPrefix(ServerPlayer player) {
-            User user = user(player);
+        static String donorPrefix(UUID player) {
+            User user = LuckPermsProvider.get().getUserManager().getUser(player);
             if (user == null) return "";
             List<String> order = List.of("thorium", "uranium", "plutonium", "quantum", "fusion", "singularity");
             var options = user.getQueryOptions();

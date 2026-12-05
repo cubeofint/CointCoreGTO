@@ -55,6 +55,14 @@ LP-grants команд FTB Essentials/Vanishmod, чтобы доступ выд�
 сохраняется независимо от этой метки. Весовой шаблон не входит в установку.
 Родителя `default`/ранг эпохи к Thorium добавлять не требуется.
 
+Чтобы показывать донат в списке игроков, добавьте `%cointcoregto-donor-prefix%`
+в конец значения `tabprefix` в `config/tab/groups.yml`. Если у служебных групп
+свои строки `tabprefix`, добавьте плейсхолдер и в них. Пример для `_DEFAULT_`
+
+```yaml
+tabprefix: "%luckperms-prefix%%cointcoregto-donor-prefix%"
+```
+
 `me.lucko.luckperms.forge.util.BrigadierInjector.buildPermissionNode` из
 проверенного вложенного JAR действительно строит **`command.` + literal path**,
 в нижнем регистре. Примеры: `command.feed`, `command.repair.all`.
@@ -217,18 +225,18 @@ FTB-назначения и его маркированный hook; другие
 
 | Возможность | Источник и право | Что важно |
 | --- | --- | --- |
-| `/feed`, `/heal` | FTB Essentials; FTB `command.feed`, `command.heal` | Без LP true для этих команд; в этой версии нет их timed cooldown |
+| `/feed`, `/heal` | FTB Essentials; FTB `command.feed`, `command.heal` | КД CointCoreGTO в `config/cubechat-common.toml`, секция `[donor_cooldowns]`. По умолчанию 60 секунд на каждую команду. OP и `cointcoregto.cooldown.bypass` обходят таймер |
 | `/repair`, `/repair all` | предоставленный `repair.js`; оба проверяют `command.repair` | Cooldown отсутствует; `command.repair.all` дополнительно открывает literal Brigadier |
 | `/charge` | подготовленная копия `tools/gto-privileges/kubejs/charge_command.js`; `command.charge` | Исходный Downloads-скрипт не проверял LP, имел 60 сек и OP-only bypass; одного LP true недостаточно для исправления |
 | `/maxcharge` | обновлённая копия того же скрипта; `command.maxcharge` | В двух исходных файлах команды не было; требует установки и отдельного теста подготовленной копии |
-| Без cooldown | Quantum: `cointcoregto.cooldown.bypass` в обновлённом KubeJS и 7 чисел `ftbessentials.*.cooldown: 0` в FTB Ranks | Это два разных механизма; неизвестные cooldown других скриптов не меняются |
+| Без cooldown | Quantum: `cointcoregto.cooldown.bypass` для `/feed`, `/heal`, `/charge` и 7 числовых настроек `ftbessentials.*.cooldown: 0` в FTB Ranks | Телепортации берут значения из FTB Ranks |
 | KeepInventory | `cointcoregto.keepinv` | Существующий модовый permission; проверять на не-OP |
 | `/fly`, `/god` | FTB Essentials; FTB `command.fly`, `command.god` | Без LP true; проверить запрет управления другим игроком в FTB-обёртке |
 | `/tpl` | существующий CointCoreGTO; `cointcoregto.tpl` | Есть одноимённая команда FTB Essentials; проверять фактический обработчик и LP/FTB verbose |
 | `//dset` | отдельный порт; `cointcoregto.command.dset` | Никаких прав WorldEdit; только безопасный обработчик мода, проверки территории и блоков |
 | `/vanish`, `/v` | предоставленный Vanishmod 1.20.1–1.1.21; FTB `command.vanish`, `command.v` и `.toggle` | Без LP true; FTB запрещает `.toggle.player`, `.get`, `.queue`, `.trace`. Установка провайдера на сервере отдельно проверяется |
 
-Quantum обнуляет cooldown только `home`, `back`, `rtp`, `tpa`, `spawn`,
+Числовые настройки Quantum обнуляют cooldown для `home`, `back`, `rtp`, `tpa`, `spawn`,
 `playerspawn`, `warp`, а Fusion/Singularity повторяют эти числа явно.
 Warmup — отдельная настройка; здесь он сохранён. Другие команды и их права
 эти числовые настройки не открывают. FTB Essentials-команда с `enabled: false`
