@@ -18,6 +18,7 @@ import org.apache.logging.log4j.Logger;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -90,7 +91,8 @@ public final class PollService {
             if (PollNetwork.supports(player)) online.add(player.getUUID());
         }
         if (online.isEmpty()) {
-            current.current = null;
+            current.current = List.of();
+            current.checked = Set.of();
             current.offered.clear();
             return;
         }
@@ -123,12 +125,17 @@ public final class PollService {
         Session current = session;
         if (current == null || !PollNetwork.supports(player)) return;
         Connection connection = player.connection.connection;
+        // A refresh or a duplicate packet must not replace a window while its answer is being saved.
+        if (current.writing.contains(player.getUUID())) return;
         long now = System.nanoTime();
-        PollStore.Poll poll = current.current;
-        if (poll == null || now - current.confirmedAt >= MAX_AGE_NS
-                || !id.equals(poll.definition().id()) || !id.equals(current.offered.get(connection))
+        PollStore.Poll poll = current.find(id);
+        if (poll == null || !current.fresh(now) || poll.timeLeftMillis() <= current.elapsed(now)
+                || !id.equals(current.offered.get(connection))
                 || !PollEligibility.eligible(player, poll.tier())) {
             PollNetwork.reply(player, id, PollNetwork.Outcome.CLOSED);
+            current.offered.remove(connection, id);
+            current.nextRefresh = 0;
+            current.offer(player, now);
             return;
         }
         if (choice < 0 || choice >= poll.definition().answers().size()) {
@@ -143,7 +150,7 @@ public final class PollService {
                 () -> current.finish(player, connection, id, PollNetwork.Outcome.RETRY));
     }
 
-    private record Refresh(PollStore.Snapshot snapshot, long startedAt) {}
+    private record Refresh(List<PollStore.Snapshot> snapshots, long startedAt) {}
 
     private static final class Session {
         final MinecraftServer server;
@@ -158,8 +165,11 @@ public final class PollService {
         final Map<Connection, String> offered = new HashMap<>();
         final Map<Connection, Long> nextVote = new HashMap<>();
         final Set<UUID> writing = new HashSet<>();
+        // A refresh may have started before the durable vote was acknowledged. Do not offer it again.
+        final Map<UUID, Set<String>> acknowledged = new HashMap<>();
         PollStore store; // Accessed only by the storage executor.
-        PollStore.Poll current;
+        List<PollStore.Snapshot> current = List.of();
+        Set<UUID> checked = Set.of();
         long nextRefresh, confirmedAt, nextErrorLog;
         boolean refreshing;
 
@@ -211,36 +221,83 @@ public final class PollService {
         }
 
         void apply(Refresh refresh, Set<UUID> checked) {
-            long age = System.nanoTime() - refresh.startedAt;
-            long remaining = refresh.snapshot.poll() == null ? 0
-                    : refresh.snapshot.poll().timeLeftMillis() - TimeUnit.NANOSECONDS.toMillis(age);
-            current = remaining > 0 && age < MAX_AGE_NS ? refresh.snapshot.poll() : null;
+            long now = System.nanoTime();
             confirmedAt = refresh.startedAt;
-            Map<Connection, String> next = new HashMap<>();
+            this.checked = Set.copyOf(checked);
+            current = fresh(now) ? refresh.snapshots.stream()
+                    .filter(snapshot -> snapshot.poll().timeLeftMillis() > elapsed(now)).toList() : List.of();
+            acknowledged.entrySet().removeIf(entry -> {
+                if (server.getPlayerList().getPlayer(entry.getKey()) == null && !writing.contains(entry.getKey())) return true;
+                entry.getValue().removeIf(id -> current.stream().noneMatch(snapshot ->
+                        snapshot.poll().definition().id().equals(id) && !snapshot.voted().contains(entry.getKey())));
+                return entry.getValue().isEmpty();
+            });
+            Set<Connection> connected = new HashSet<>();
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 if (!PollNetwork.supports(player)) continue;
-                Connection connection = player.connection.connection;
-                String previous = offered.get(connection);
-                if (current != null && checked.contains(player.getUUID())
-                        && !refresh.snapshot.voted().contains(player.getUUID())
-                        && PollEligibility.eligible(player, current.tier())) {
-                    PollNetwork.prompt(player, current.definition(), remaining);
-                    next.put(connection, current.definition().id());
-                } else if (previous != null) {
-                    // Don't close a saving screen before the write acknowledgement has arrived.
-                    if (writing.contains(player.getUUID()) && current != null) next.put(connection, previous);
-                    else PollNetwork.reply(player, previous, PollNetwork.Outcome.CLOSED);
-                }
+                connected.add(player.connection.connection);
+                offer(player, now);
             }
-            offered.clear();
-            offered.putAll(next);
+            offered.keySet().retainAll(connected);
+            nextVote.keySet().retainAll(connected);
+        }
+
+        boolean fresh(long now) {
+            return now - confirmedAt < MAX_AGE_NS;
+        }
+
+        long elapsed(long now) {
+            return Math.max(0, TimeUnit.NANOSECONDS.toMillis(now - confirmedAt));
+        }
+
+        PollStore.Poll find(String id) {
+            if (id == null) return null;
+            for (PollStore.Snapshot snapshot : current)
+                if (id.equals(snapshot.poll().definition().id())) return snapshot.poll();
+            return null;
+        }
+
+        void offer(ServerPlayer player, long now) {
+            Connection connection = player.connection.connection;
+            String previous = offered.get(connection);
+            if (writing.contains(player.getUUID())) {
+                // Keep the saving screen until the write acknowledgement; never jump to another poll.
+                PollStore.Poll pending = find(previous);
+                if (pending != null && fresh(now) && pending.timeLeftMillis() > elapsed(now))
+                    PollNetwork.prompt(player, pending.definition(), pending.timeLeftMillis() - elapsed(now));
+                return;
+            }
+            PollStore.Poll next = fresh(now) && checked.contains(player.getUUID())
+                    ? PollQueue.next(current, player.getUUID(), previous,
+                            acknowledged.getOrDefault(player.getUUID(), Set.of()), elapsed(now),
+                            poll -> PollEligibility.eligible(player, poll.tier())) : null;
+            if (previous != null && (next == null || !previous.equals(next.definition().id()))) {
+                offered.remove(connection);
+                nextVote.remove(connection);
+                PollNetwork.reply(player, previous, PollNetwork.Outcome.CLOSED);
+            }
+            if (next != null) {
+                PollNetwork.prompt(player, next.definition(), next.timeLeftMillis() - elapsed(now));
+                offered.put(connection, next.definition().id());
+            }
         }
 
         void finish(ServerPlayer player, Connection connection, String id, PollNetwork.Outcome outcome) {
             writing.remove(player.getUUID());
-            if (outcome != PollNetwork.Outcome.RETRY) offered.remove(connection, id);
-            if (player.connection.connection == connection && PollNetwork.supports(player)) {
+            if (outcome == PollNetwork.Outcome.SAVED)
+                acknowledged.computeIfAbsent(player.getUUID(), ignored -> new HashSet<>()).add(id);
+            else if (outcome == PollNetwork.Outcome.CLOSED)
+                current = current.stream().filter(snapshot -> !id.equals(snapshot.poll().definition().id())).toList();
+            nextRefresh = 0;
+            if (outcome != PollNetwork.Outcome.RETRY) {
+                offered.remove(connection, id);
+                // The next question can be answered immediately, without throttling a legitimate fast vote.
+                nextVote.remove(connection);
+            }
+            if (server.getPlayerList().getPlayer(player.getUUID()) == player
+                    && player.connection.connection == connection && PollNetwork.supports(player)) {
                 PollNetwork.reply(player, id, outcome);
+                if (outcome != PollNetwork.Outcome.RETRY) offer(player, System.nanoTime());
             }
         }
     }

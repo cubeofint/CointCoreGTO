@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
@@ -38,14 +39,22 @@ public final class PollCommands {
                                 .then(Commands.argument("duration", StringArgumentType.word())
                                         .executes(context -> start(context.getSource(),
                                                 StringArgumentType.getString(context, "tier"),
-                                                StringArgumentType.getString(context, "duration"))))))
-                .then(Commands.literal("stop").executes(context -> stop(context.getSource())))
+                                                StringArgumentType.getString(context, "duration"), null))
+                                        .then(Commands.argument("draft", StringArgumentType.word())
+                                                .executes(context -> start(context.getSource(),
+                                                        StringArgumentType.getString(context, "tier"),
+                                                        StringArgumentType.getString(context, "duration"),
+                                                        StringArgumentType.getString(context, "draft")))))))
+                .then(Commands.literal("list").executes(context -> list(context.getSource())))
+                .then(Commands.literal("stop").executes(context -> stop(context.getSource(), null))
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .executes(context -> stop(context.getSource(), StringArgumentType.getString(context, "id")))))
                 .then(Commands.literal("results").executes(context -> results(context.getSource(), null))
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .executes(context -> results(context.getSource(), StringArgumentType.getString(context, "id"))))));
     }
 
-    private static int start(CommandSourceStack source, String rawTier, String duration) {
+    private static int start(CommandSourceStack source, String rawTier, String duration, String draftName) {
         String tier = rawTier.toLowerCase(Locale.ROOT);
         if (!"all".equals(tier) && !PollEligibility.tiers().contains(tier)) {
             source.sendFailure(Component.literal("Неизвестная эпоха. Выберите ID с Tab или all для всех игроков."));
@@ -56,13 +65,14 @@ public final class PollCommands {
             return 0;
         }
         long millis;
+        Path draftFile;
         try {
             millis = parseDuration(duration);
+            draftFile = draftFile(source.getServer().getServerDirectory().toPath(), draftName);
         } catch (IllegalArgumentException error) {
             source.sendFailure(Component.literal(error.getMessage()));
             return 0;
         }
-        Path draftFile = source.getServer().getServerDirectory().toPath().resolve("cointcore/poll.json");
         PollService.query(store -> {
             PollDefinition draft = readDraft(draftFile);
             return new Started(draft.id(), store.start(draft, tier, millis));
@@ -70,12 +80,20 @@ public final class PollCommands {
             PollService.refreshSoon();
             String message = switch (result.result) {
                 case STARTED -> "Начался опрос " + result.id + ". Допуск: " + tier + "; срок: " + duration + ".";
-                case ALREADY_OPEN -> "Уже идёт опрос. Дождитесь окончания или выполните /poll stop.";
-                case ID_USED -> "ID " + result.id + " уже использовался. Укажите новый ID в cointcore/poll.json.";
+                case ACTIVE_LIMIT -> "Уже идут " + PollStore.MAX_ACTIVE + " опросов. Завершите один: /poll stop <id>.";
+                case ID_USED -> "ID " + result.id + " уже использовался. Укажите новый id в черновике " + draftFile + ".";
             };
-            source.sendSuccess(() -> Component.literal(message), false);
+            if (result.result == PollStore.Start.STARTED) source.sendSuccess(() -> Component.literal(message), false);
+            else source.sendFailure(Component.literal(message));
         }, () -> unavailable(source));
         return 1;
+    }
+
+    static Path draftFile(Path serverRoot, String name) {
+        if (name == null) return serverRoot.resolve("cointcore/poll.json");
+        if (!PollDefinition.validId(name))
+            throw new IllegalArgumentException("Имя черновика: 1–48 символов a-z, 0-9, '.', '_' или '-', без пути и расширения .json.");
+        return serverRoot.resolve("cointcore/polls").resolve(name + ".json");
     }
 
     static long parseDuration(String text) {
@@ -95,11 +113,29 @@ public final class PollCommands {
         return PollDefinition.parse(Files.readString(file));
     }
 
-    private static int stop(CommandSourceStack source) {
-        PollService.query(PollStore::stop, stopped -> {
+    private static int list(CommandSourceStack source) {
+        PollService.query(store -> store.snapshot(Set.of()), snapshots -> {
+            source.sendSuccess(() -> Component.literal("Активных опросов: " + snapshots.size() + ". Порядок показа:"), false);
+            for (PollStore.Snapshot snapshot : snapshots) {
+                PollStore.Poll poll = snapshot.poll();
+                long minutes = Math.max(1, (poll.timeLeftMillis() + 59_999) / 60_000);
+                source.sendSuccess(() -> Component.literal("§e" + poll.definition().id() + " §7— "
+                        + poll.definition().question() + " Допуск: " + poll.tier() + "; осталось " + minutes + " мин."), false);
+            }
+        }, () -> unavailable(source));
+        return 1;
+    }
+
+    private static int stop(CommandSourceStack source, String id) {
+        if (id != null && !PollDefinition.validId(id)) {
+            source.sendFailure(Component.literal("Некорректный ID опроса."));
+            return 0;
+        }
+        PollService.query(store -> store.stop(id), stopped -> {
             PollService.refreshSoon();
             source.sendSuccess(() -> Component.literal(stopped
-                    ? "Опрос завершён досрочно. Голоса сохранены." : "Активного опроса нет."), false);
+                    ? (id == null ? "Последний активный опрос" : "Опрос " + id) + " завершён досрочно. Голоса сохранены."
+                    : id == null ? "Активного опроса нет." : "Активного опроса с ID " + id + " нет."), false);
         }, () -> unavailable(source));
         return 1;
     }
