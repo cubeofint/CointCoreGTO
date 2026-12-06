@@ -26,11 +26,12 @@ public final class BuildingCommands {
         return Commands.literal(name)
                 .requires(source -> source.getEntity() instanceof ServerPlayer player
                         && BuildingConfig.enabled() && BuildingAccess.hasPermission(player))
-                .executes(context -> {
-                    context.getSource().sendSuccess(() -> Component.literal(
-                            "//dset pos1 | pos2 | <block[state]> | undo | cancel. Только ваши FTB-приваты."), false);
-                    return 1;
-                })
+                .executes(context -> run(context.getSource(), player -> {
+                    if (!BuildingNetwork.open(player)) {
+                        context.getSource().sendSuccess(() -> Component.literal(
+                                "//dset pos1 | pos2 | <block[state]> | undo | cancel. Только ваши FTB-приваты."), false);
+                    }
+                }))
                 .then(Commands.literal("pos1").executes(context -> run(context.getSource(), player -> BuildingService.select(player, true))))
                 .then(Commands.literal("pos2").executes(context -> run(context.getSource(), player -> BuildingService.select(player, false))))
                 .then(Commands.literal("undo").executes(context -> run(context.getSource(), BuildingService::undo)))

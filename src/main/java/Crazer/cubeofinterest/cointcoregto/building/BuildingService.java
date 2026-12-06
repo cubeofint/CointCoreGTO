@@ -61,8 +61,7 @@ public final class BuildingService {
         Selection selection = SELECTIONS.get(player.getUUID());
         BuildingAccess.require(selection != null && selection.first != null && selection.second != null
                 && selection.dimension.equals(player.level().dimension()), "Задайте //dset pos1 и //dset pos2 в этом измерении");
-        BuildingRegion region = BuildingRegion.between(selection.first.getX(), selection.first.getY(), selection.first.getZ(),
-                selection.second.getX(), selection.second.getY(), selection.second.getZ(), BuildingConfig.maxSelectedBlocks());
+        BuildingRegion region = region(selection.first, selection.second, BuildingConfig.maxSelectedBlocks());
         BuildingAccess.require(region.minY() >= player.level().getMinBuildHeight() && region.maxY() < player.level().getMaxBuildHeight(),
                 "Выделение выходит за высоту мира");
         enqueue(new Job(player.getUUID(), selection.dimension, region, target, new ArrayList<>()));
@@ -86,6 +85,33 @@ public final class BuildingService {
         QUEUE.remove(player.getUUID());
         if (job != null) finish(player.getServer(), job, "Отменено");
         else say(player, "Нет активной операции //dset");
+    }
+
+    static BuildingNetwork.View view(ServerPlayer player) {
+        UUID id = player.getUUID();
+        ResourceKey<Level> dimension = player.level().dimension();
+        Selection selection = SELECTIONS.get(id);
+        if (selection != null && !selection.dimension.equals(dimension)) selection = null;
+        BlockPos first = selection == null ? null : selection.first;
+        BlockPos second = selection == null ? null : selection.second;
+        int limit = BuildingConfig.maxSelectedBlocks();
+        int volume = 0;
+        if (first != null && second != null) {
+            try {
+                volume = region(first, second, limit).volume();
+            } catch (IllegalArgumentException tooLarge) {
+                volume = limit + 1;
+            }
+        }
+        Undo previous = UNDO.get(id);
+        boolean canUndo = previous != null && previous.dimension.equals(dimension) && previous.expires > tick
+                && !previous.changes.isEmpty() && previous.changes.size() <= limit;
+        return new BuildingNetwork.View(first, second, volume, limit, JOBS.containsKey(id), canUndo);
+    }
+
+    private static BuildingRegion region(BlockPos first, BlockPos second, int limit) {
+        return BuildingRegion.between(first.getX(), first.getY(), first.getZ(),
+                second.getX(), second.getY(), second.getZ(), limit);
     }
 
     private static void available(ServerPlayer player) {
@@ -219,7 +245,10 @@ public final class BuildingService {
         tick = 0;
     }
 
-    private static void say(ServerPlayer player, String text) { player.sendSystemMessage(Component.literal("[Dset] " + text)); }
+    private static void say(ServerPlayer player, String text) {
+        player.sendSystemMessage(Component.literal("[Dset] " + text));
+        BuildingNetwork.update(player, text);
+    }
 
     private record Selection(ResourceKey<Level> dimension, BlockPos first, BlockPos second) {}
     private record Undo(ResourceKey<Level> dimension, List<BuildingChange> changes, long expires) {}
