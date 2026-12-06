@@ -235,7 +235,30 @@ public final class BuildingScreen extends Screen {
     }
 
     private static Component label(String key, Object... args) {
-        return Component.translatable("gui.cointcoregto.dset." + key, args);
+        // Keep this screen readable even when the pack does not load our language keys.
+        String text = switch (key) {
+            case "title" -> "Стройка";
+            case "close" -> "Закрыть";
+            case "search" -> "Поиск";
+            case "previous" -> "Предыдущая страница";
+            case "next" -> "Следующая страница";
+            case "empty" -> "Блоки не найдены";
+            case "choose_block" -> "Выберите блок";
+            case "air" -> "Воздух (очистка)";
+            case "point_one" -> "Точка 1";
+            case "point_two" -> "Точка 2";
+            case "point_tip" -> "Сохранить текущие координаты игрока";
+            case "point_unset" -> "Не задана";
+            case "volume" -> "%s / %s блоков";
+            case "too_large" -> "Выделение превышает лимит в %s блоков";
+            case "fill" -> "Заполнить";
+            case "stop" -> "Остановить";
+            case "undo" -> "Отменить";
+            case "waiting" -> "Ждём ответ сервера…";
+            case "no_reply" -> "Сервер пока не ответил";
+            default -> key;
+        };
+        return Component.literal(args.length == 0 ? text : String.format(Locale.ROOT, text, args));
     }
 
     private static List<Choice> choices(List<ResourceLocation> palette) {
