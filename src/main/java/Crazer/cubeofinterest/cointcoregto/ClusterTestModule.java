@@ -208,6 +208,11 @@ public final class ClusterTestModule {
         DIMENSION_TICK_GUARD_ACTIVE.set(true);
     }
 
+    public static boolean canEditLocalOfflinePlayerData() {
+        ClusterConfig current = INSTANCE.config;
+        return current != null && !current.enabled();
+    }
+
     public static boolean shouldSkipDimensionTick(
             ServerLevel level
     ) {
