@@ -22,6 +22,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.rcon.RconConsoleSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraftforge.server.ServerLifecycleHooks;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -38,6 +39,9 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class SpawnTeleportCommand {
@@ -46,6 +50,39 @@ public final class SpawnTeleportCommand {
     private static final String GAME = "gto";
 
     private SpawnTeleportCommand() {}
+
+    public static String azLinkSpawnEndpoint() {
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        return server != null && server.isDedicatedServer() && server.isRunning() && ClusterTestModule.canEditLocalOfflinePlayerData()
+                ? GAME + ".main" : null;
+    }
+
+    public static String azLinkSpawnTeleport(UUID player, UUID request, long expires) {
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null || azLinkSpawnEndpoint() == null) {
+            return "busy";
+        }
+        try {
+            Result result = server.isSameThread()
+                    ? apply(server, player, request, expires)
+                    : server.submit(() -> apply(server, player, request, expires)).get(4, TimeUnit.SECONDS);
+            return result.savedAt() > 0 ? result.state() + ":" + result.savedAt() : result.state();
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return "unknown";
+        } catch (ExecutionException | TimeoutException error) {
+            return "unknown";
+        }
+    }
+
+    private static Result apply(MinecraftServer server, UUID player, UUID request, long expires) {
+        try {
+            return execute(server, player, request, expires, true);
+        } catch (IOException | RuntimeException error) {
+            LOGGER.warn("Spawn teleport could not confirm request {}", request, error);
+            return Result.of("unknown");
+        }
+    }
 
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
