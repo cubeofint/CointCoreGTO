@@ -10414,7 +10414,7 @@ public final class ClusterDatabase {
         }
     }
 
-    private static void ensureDriverLoaded()
+    static void ensureDriverLoaded()
             throws SQLException {
         if (driverLoaded) {
             return;

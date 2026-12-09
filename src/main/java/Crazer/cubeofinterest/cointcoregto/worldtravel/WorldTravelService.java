@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.worldtravel;
 
 import Crazer.cubeofinterest.cointcoregto.DimensionQuestAccessHandler;
+import Crazer.cubeofinterest.cointcoregto.HubService;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Entry;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Status;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelSavedData.Destination;
@@ -19,6 +20,7 @@ final class WorldTravelService {
     private WorldTravelService() {}
 
     static int open(ServerPlayer player) {
+        if (HubService.isLobby(player.server)) return HubService.open(player);
         if (!WorldTravelNetwork.supports(player.connection.connection)) {
             reject(player, "Для меню путешествий нужна новая версия CointCoreGTO на клиенте.");
             return 0;
@@ -38,7 +40,7 @@ final class WorldTravelService {
     }
 
     static void travel(ServerPlayer player, String id, ResourceLocation expectedDimension) {
-        if (!player.isAlive() || player.isSleeping()) return;
+        if (!player.isAlive() || player.isSleeping() || HubService.isLobby(player.server)) return;
 
         Destination destination = WorldTravelSavedData.get(player.server).destination(id);
         if (destination == null || !destination.dimension().equals(expectedDimension)) {

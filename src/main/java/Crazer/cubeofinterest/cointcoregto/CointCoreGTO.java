@@ -551,6 +551,7 @@ public class CointCoreGTO {
         CointExchangerRegistry.register(modEventBus);
         SupplyBufferRegistry.register(modEventBus);
         ClusterMonitorRegistry.register(modEventBus);
+        Crazer.cubeofinterest.cointcoregto.cards.CardTableRegistry.register(modEventBus);
         CointRecipeEditorRegistry.register(modEventBus);
         TradeRegistry.register(modEventBus);
         Crazer.cubeofinterest.cointcoregto.invview.InvViewRegistry.register(modEventBus);
@@ -578,6 +579,7 @@ public class CointCoreGTO {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, PollConfig.SPEC, PollConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, BuildingConfig.SPEC, BuildingConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, TradeConfig.SPEC, TradeConfig.FILE_NAME);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, HubConfig.SPEC, HubConfig.FILE);
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, DimensionQuestLockConfig.SPEC, "CointCoreGTO-FTBQuest-Dimension-Locking.toml");
         MinecraftForge.EVENT_BUS.register(this);
     }
@@ -1999,6 +2001,8 @@ public class CointCoreGTO {
     }
 
     private static void handleRestartTick(MinecraftServer server) {
+        int kickSecondsBeforeStop = RESTART_KICK_SECONDS_BEFORE_STOP.get();
+        boolean preparingHub = !RESTARTING_NOW && HubService.prepareRestart(server, NEXT_RESTART_MILLIS, kickSecondsBeforeStop);
         if (NEXT_RESTART_MILLIS <= 0L) {
             if (RESTART_ENABLED.get()) {
                 NEXT_RESTART_MILLIS = calculateNextRestartMillis();
@@ -2020,11 +2024,11 @@ public class CointCoreGTO {
 
         int secondsLeft = (int) secondsLeftLong;
 
-        int kickSecondsBeforeStop = RESTART_KICK_SECONDS_BEFORE_STOP.get();
         if (RESTART_KICK_PLAYERS.get()
                 && kickSecondsBeforeStop > 0
                 && secondsLeft <= kickSecondsBeforeStop
-                && !RESTART_PLAYERS_KICKED) {
+                && !RESTART_PLAYERS_KICKED
+                && (!preparingHub || secondsLeft <= 2)) {
             kickPlayersBeforeRestart(server);
         }
 

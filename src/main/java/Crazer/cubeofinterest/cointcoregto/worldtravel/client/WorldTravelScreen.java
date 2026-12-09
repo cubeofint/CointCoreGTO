@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.worldtravel.client;
 
+import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Entry;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Status;
@@ -65,6 +66,9 @@ final class WorldTravelScreen extends Screen {
 
         addRenderableWidget(Button.builder(Component.literal("Закрыть"), button -> onClose())
                 .bounds(right - 70, top + 6, 60, 18).build());
+        if (ClientHub.available())
+            addRenderableWidget(Button.builder(Component.literal("Серверы"), button -> ClientHub.request())
+                    .bounds(right - 136, top + 6, 60, 18).build());
 
         cards.clear();
         for (int i = 0; i < columns * rows; i++) {

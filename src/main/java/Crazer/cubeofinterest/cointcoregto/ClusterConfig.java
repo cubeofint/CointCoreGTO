@@ -244,9 +244,10 @@ public final class ClusterConfig {
             properties.load(input);
         }
 
+        String node = nodeId(properties);
         return new ClusterConfig(
-                Boolean.parseBoolean(properties.getProperty("enabled", "false").trim()),
-                nodeId(properties),
+                Boolean.parseBoolean(properties.getProperty("enabled", "false").trim()) && !HubConfig.isLobby(node),
+                node,
                 redirectAddress(properties),
                 databaseProperty(properties, "jdbc_url"),
                 databaseProperty(properties, "username"),
