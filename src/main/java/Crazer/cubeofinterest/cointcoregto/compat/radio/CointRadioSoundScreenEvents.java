@@ -8,6 +8,8 @@ import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 @Mod.EventBusSubscriber(value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class CointRadioSoundScreenEvents {
 
@@ -209,6 +211,6 @@ public final class CointRadioSoundScreenEvents {
     }
 
     private static Component getRadioText() {
-        return Component.literal("Радио: " + CointRadioPlayer.getVolumePercent() + "%");
+        return label("radio.sound_volume", CointRadioPlayer.getVolumePercent());
     }
 }

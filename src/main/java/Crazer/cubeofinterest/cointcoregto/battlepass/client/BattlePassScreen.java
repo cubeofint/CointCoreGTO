@@ -12,6 +12,9 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 public final class BattlePassScreen extends Screen {
     private static final int PANEL = 0xE51B2330;
     private static final int CARD = 0xFF293446;
@@ -71,7 +74,7 @@ public final class BattlePassScreen extends Screen {
                         ignored -> moveWindow(1)
                 ).bounds(this.panelLeft + this.panelWidth - 28, navY, 20, 40).build());
         this.claimButton = addRenderableWidget(Button.builder(
-                        Component.literal("Забрать награду"),
+                        label("battlepass.claim"),
                         ignored -> BattlePassNetwork.CHANNEL.sendToServer(new BattlePassClaimPacket())
                 ).bounds(this.panelLeft + this.panelWidth / 2 - 76, this.panelTop + this.panelHeight - 28, 152, 22).build());
         updateButtons();
@@ -105,8 +108,7 @@ public final class BattlePassScreen extends Screen {
         drawBorder(graphics, this.panelLeft, this.panelTop, this.panelWidth, this.panelHeight, BORDER);
 
         graphics.drawCenteredString(this.font, this.state.title(), this.width / 2, this.panelTop + 13, TEXT);
-        String progress = "День серии: " + Math.max(1, this.state.streak())
-                + " из " + this.state.days().size();
+        String progress = text("battlepass.progress", Math.max(1, this.state.streak()), this.state.days().size());
         graphics.drawCenteredString(this.font, progress, this.width / 2, this.panelTop + 29, MUTED);
 
         int trackLeft = this.panelLeft + 34;
@@ -116,9 +118,8 @@ public final class BattlePassScreen extends Screen {
         int freeY = this.freeRowY;
         int premiumY = this.premiumRowY;
 
-        graphics.drawString(this.font, "Бесплатные награды", trackLeft, freeY - 13, TEXT, false);
-        String premiumTitle = this.state.premiumLabel()
-                + (this.state.premiumUnlocked() ? "" : " (закрыто)");
+        graphics.drawString(this.font, label("battlepass.free"), trackLeft, freeY - 13, TEXT, false);
+        String premiumTitle = this.state.premiumUnlocked() ? this.state.premiumLabel() : text("battlepass.premium_locked", this.state.premiumLabel());
         graphics.drawString(this.font, premiumTitle, trackLeft, premiumY - 13, this.state.premiumUnlocked() ? PREMIUM : MUTED, false);
 
         int hoveredDay = -1;
@@ -242,13 +243,13 @@ public final class BattlePassScreen extends Screen {
         String status;
         int color;
         if (!this.state.enabled()) {
-            status = "Боевой пропуск временно отключён";
+            status = text("battlepass.disabled");
             color = MUTED;
         } else if (!this.state.statusMessage().isBlank()) {
             status = this.state.statusMessage();
             color = this.state.statusMessage().contains("получена") ? SUCCESS : ACCENT;
         } else {
-            status = "Колесо мыши или стрелки — листать награды";
+            status = text("battlepass.hint");
             color = MUTED;
         }
         graphics.drawCenteredString(this.font, status, this.width / 2, this.statusY, color);
@@ -272,9 +273,7 @@ public final class BattlePassScreen extends Screen {
                         && !day.premiumRewards().isEmpty());
             }
             this.claimButton.active = canClaim;
-            this.claimButton.setMessage(Component.literal(
-                    canClaim ? "Забрать награду" : "Награда получена"
-            ));
+            this.claimButton.setMessage(label(canClaim ? "battlepass.claim" : "battlepass.claimed"));
         }
     }
 

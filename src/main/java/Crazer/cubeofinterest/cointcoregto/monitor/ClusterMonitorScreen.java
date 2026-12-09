@@ -22,6 +22,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitorMenu> {
     private static final int PANEL_COLOR = 0xEE171A1F;
     private static final int INNER_COLOR = 0xFF252A31;
@@ -103,7 +106,7 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         super.init();
 
         nodesButton = addRenderableWidget(Button.builder(
-                Component.literal("Ноды"),
+                label("cluster_monitor.nodes"),
                 button -> switchTab(Tab.NODES)
         ).bounds(leftPos + 10, topPos + 34, 80, 20).build());
 
@@ -113,12 +116,12 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         ).bounds(leftPos + 94, topPos + 34, 112, 20).build());
 
         operationsButton = addRenderableWidget(Button.builder(
-                Component.literal("Операции"),
+                label("cluster_monitor.operations"),
                 button -> switchTab(Tab.OPERATIONS)
         ).bounds(leftPos + 210, topPos + 34, 96, 20).build());
 
         addRenderableWidget(Button.builder(
-                Component.literal("Обновить"),
+                label("common.refresh"),
                 button -> requestSnapshot()
         ).bounds(leftPos + imageWidth - 92, topPos + 34, 82, 20).build());
 
@@ -340,12 +343,12 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, Component.literal("Кластерный монитор"), 10, 8, TEXT, false);
+        graphics.drawString(font, label("cluster_monitor.title"), 10, 8, TEXT, false);
 
         if (snapshot == null) {
             graphics.drawString(
                     font,
-                    Component.literal("Получение данных кластера..."),
+                    label("cluster_monitor.loading"),
                     158,
                     9,
                     YELLOW,
@@ -383,9 +386,8 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         );
         graphics.drawString(
                 font,
-                Component.literal("Ноды " + onlineNodes + "/" + snapshot.nodes().size()
-                        + "  •  Buffer " + onlineBuffers + "/" + snapshot.buffers().size()
-                        + "  •  Операции " + snapshot.activeOperations()),
+                label("cluster_monitor.summary", onlineNodes, snapshot.nodes().size(), onlineBuffers,
+                        snapshot.buffers().size(), snapshot.activeOperations()),
                 158,
                 21,
                 snapshot.activeOperations() > 0 ? YELLOW : MUTED,
@@ -416,17 +418,17 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
     private void renderOperations(GuiGraphics graphics) {
         List<ClusterMonitorSnapshot.OperationEntry> operations = sortedOperations();
 
-        graphics.drawString(font, Component.literal("Статус"), 14, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Ресурс"), 78, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Откуда"), 222, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Куда"), 278, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Кол-во"), 330, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Время"), 389, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.status"), 14, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.resource"), 78, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.from"), 222, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.to"), 278, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.quantity"), 330, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.time"), 389, 58, MUTED, false);
 
         if (operations.isEmpty()) {
             graphics.drawString(
                     font,
-                    Component.literal("Последних операций пока нет."),
+                    label("cluster_monitor.no_operations"),
                     18,
                     LIST_Y + 7,
                     MUTED,
@@ -434,7 +436,7 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
             );
             graphics.drawString(
                     font,
-                    Component.literal("История запрашивается только когда открыта эта вкладка."),
+                    label("cluster_monitor.history_tab"),
                     18,
                     OPERATION_DETAILS_Y + 12,
                     MUTED,
@@ -526,7 +528,7 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         if (operation == null) {
             graphics.drawString(
                     font,
-                    Component.literal("Выбери операцию для подробностей"),
+                    label("cluster_monitor.select_operation"),
                     18,
                     OPERATION_DETAILS_Y + 12,
                     MUTED,
@@ -579,9 +581,8 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
 
         boolean fluid = "FLUID".equalsIgnoreCase(operation.resourceType());
         long remaining = Math.max(0L, operation.requestedAmount() - operation.deliveredAmount());
-        String amounts = "Запрошено " + formatTooltipAmount(operation.requestedAmount(), fluid)
-                + "  •  Доставлено " + formatTooltipAmount(operation.deliveredAmount(), fluid)
-                + "  •  Осталось " + formatTooltipAmount(remaining, fluid);
+        String amounts = text("cluster_monitor.amounts", formatTooltipAmount(operation.requestedAmount(), fluid),
+                formatTooltipAmount(operation.deliveredAmount(), fluid), formatTooltipAmount(remaining, fluid));
         graphics.drawString(
                 font,
                 Component.literal(cropPixels(amounts, imageWidth - 36)),
@@ -610,9 +611,8 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
                 false
         );
 
-        String timing = "Создано " + formatAge(operation.createdAgeSeconds())
-                + "  •  Обновлено " + formatAge(operation.updatedAgeSeconds())
-                + "  •  link " + (operation.linkId().isBlank() ? "?" : operation.linkId());
+        String timing = text("cluster_monitor.timing", formatAge(operation.createdAgeSeconds()), formatAge(operation.updatedAgeSeconds()),
+                operation.linkId().isBlank() ? "?" : operation.linkId());
         graphics.drawString(
                 font,
                 Component.literal(cropPixels(timing, imageWidth - 36)),
@@ -625,7 +625,7 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         if (!operation.errorText().isBlank()) {
             graphics.drawString(
                     font,
-                    Component.literal("Ошибка: " + cropPixels(operation.errorText(), imageWidth - 82)),
+                    label("cluster_monitor.error", cropPixels(operation.errorText(), imageWidth - 82)),
                     18,
                     OPERATION_DETAILS_Y + 113,
                     RED,
@@ -637,11 +637,11 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
     private void renderNodes(GuiGraphics graphics) {
         List<ClusterMonitorSnapshot.NodeEntry> nodes = sortedNodes();
 
-        graphics.drawString(font, Component.literal("Статус"), 14, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Нода"), 58, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Роль"), 216, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Игроки"), 314, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Миры"), 378, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.status"), 14, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.node"), 58, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.role"), 216, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.players"), 314, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.worlds"), 378, 58, MUTED, false);
 
         for (int row = 0; row < VISIBLE_NODE_ROWS; row++) {
             int index = nodeScroll + row;
@@ -705,7 +705,7 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         if (selected == null) {
             graphics.drawString(
                     font,
-                    Component.literal("Выбери ноду для подробностей"),
+                    label("cluster_monitor.select_node"),
                     18,
                     DETAILS_Y + 11,
                     MUTED,
@@ -746,10 +746,8 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
             }
         }
 
-        String stats = "Игроки " + selected.playerCount()
-                + "  •  Миры " + selected.dimensionCount()
-                + "  •  Buffer " + onlineBuffers + "/" + localBuffers.size()
-                + "  •  Операции " + activeOperationsForNode(selected.nodeId());
+        String stats = text("cluster_monitor.node_summary", selected.playerCount(), selected.dimensionCount(), onlineBuffers,
+                localBuffers.size(), activeOperationsForNode(selected.nodeId()));
         graphics.drawString(
                 font,
                 Component.literal(cropPixels(stats, imageWidth - 36)),
@@ -771,22 +769,19 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         String linkState;
         int linkColor;
         if (!selected.online()) {
-            linkState = "Связь: NODE OFFLINE";
+            linkState = text("cluster_monitor.node_offline");
             linkColor = RED;
         } else if (linkedNodes.isEmpty()) {
-            linkState = "Связь: OK  •  связанных нод нет";
+            linkState = text("cluster_monitor.no_links");
             linkColor = GREEN;
         } else if (onlineLinks == linkedNodes.size()) {
-            linkState = "Связь: OK " + onlineLinks + "/" + linkedNodes.size()
-                    + "  •  " + String.join(", ", linkedNodes);
+            linkState = text("cluster_monitor.links_online", onlineLinks, linkedNodes.size(), String.join(", ", linkedNodes));
             linkColor = GREEN;
         } else if (onlineLinks == 0) {
-            linkState = "Связь: OFFLINE 0/" + linkedNodes.size()
-                    + "  •  " + String.join(", ", linkedNodes);
+            linkState = text("cluster_monitor.links_offline", linkedNodes.size(), String.join(", ", linkedNodes));
             linkColor = RED;
         } else {
-            linkState = "Связь: DEGRADED " + onlineLinks + "/" + linkedNodes.size()
-                    + "  •  " + String.join(", ", linkedNodes);
+            linkState = text("cluster_monitor.links_degraded", onlineLinks, linkedNodes.size(), String.join(", ", linkedNodes));
             linkColor = YELLOW;
         }
         graphics.drawString(
@@ -800,21 +795,21 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
 
         graphics.drawString(
                 font,
-                Component.literal("Supply Buffer на ноде"),
+                label("cluster_monitor.node_buffers"),
                 18,
                 NODE_BUFFER_HEADER_Y,
                 TEXT,
                 false
         );
-        graphics.drawString(font, Component.literal("Роль"), 32, NODE_BUFFER_COLUMNS_Y, MUTED, false);
-        graphics.drawString(font, Component.literal("Владелец"), 92, NODE_BUFFER_COLUMNS_Y, MUTED, false);
-        graphics.drawString(font, Component.literal("Связь"), 214, NODE_BUFFER_COLUMNS_Y, MUTED, false);
-        graphics.drawString(font, Component.literal("Состояние"), 330, NODE_BUFFER_COLUMNS_Y, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.role"), 32, NODE_BUFFER_COLUMNS_Y, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.owner"), 92, NODE_BUFFER_COLUMNS_Y, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.link"), 214, NODE_BUFFER_COLUMNS_Y, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.state"), 330, NODE_BUFFER_COLUMNS_Y, MUTED, false);
 
         if (localBuffers.isEmpty()) {
             graphics.drawString(
                     font,
-                    Component.literal("На этой ноде Supply Buffer не найден."),
+                    label("cluster_monitor.no_buffers"),
                     18,
                     NODE_BUFFER_START_Y + 5,
                     MUTED,
@@ -880,7 +875,7 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         if (localBuffers.size() > NODE_BUFFER_VISIBLE_ROWS) {
             graphics.drawString(
                     font,
-                    Component.literal("+ ещё " + (localBuffers.size() - NODE_BUFFER_VISIBLE_ROWS)),
+                    label("cluster_monitor.more", localBuffers.size() - NODE_BUFFER_VISIBLE_ROWS),
                     18,
                     imageHeight - 17,
                     MUTED,
@@ -892,11 +887,11 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
     private void renderBuffers(GuiGraphics graphics) {
         List<ClusterMonitorSnapshot.BufferEntry> buffers = sortedBuffers();
 
-        graphics.drawString(font, Component.literal("Статус"), 14, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Роль"), 52, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Нода"), 104, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Владелец"), 194, 58, MUTED, false);
-        graphics.drawString(font, Component.literal("Состояние"), 322, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.status"), 14, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.role"), 52, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.node"), 104, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.owner"), 194, 58, MUTED, false);
+        graphics.drawString(font, label("cluster_monitor.state"), 322, 58, MUTED, false);
 
         for (int row = 0; row < VISIBLE_BUFFER_ROWS; row++) {
             int index = bufferScroll + row;
@@ -964,7 +959,7 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         if (selected == null) {
             graphics.drawString(
                     font,
-                    Component.literal("Выбери Supply Buffer для подробностей"),
+                    label("cluster_monitor.select_buffer"),
                     18,
                     DETAILS_Y + 11,
                     MUTED,
@@ -1010,8 +1005,8 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
 
         if (selected.resources().isEmpty()) {
             String emptyText = "PROVIDER".equalsIgnoreCase(selected.role())
-                    ? "MAIN Buffer использует главную ME-сеть; локальных 9+9 фильтров у него нет."
-                    : "На этом Remote Buffer пока нет настроенных фильтров.";
+                    ? text("cluster_monitor.provider_filter")
+                    : text("cluster_monitor.remote_empty");
             graphics.drawString(
                     font,
                     Component.literal(cropPixels(emptyText, imageWidth - 36)),
@@ -1023,8 +1018,8 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
             return;
         }
 
-        graphics.drawString(font, Component.literal("Предметы"), ITEM_COL_X, RESOURCE_HEADER_Y, TEXT, false);
-        graphics.drawString(font, Component.literal("Жидкости"), FLUID_COL_X, RESOURCE_HEADER_Y, TEXT, false);
+        graphics.drawString(font, label("supply_buffer.items"), ITEM_COL_X, RESOURCE_HEADER_Y, TEXT, false);
+        graphics.drawString(font, label("supply_buffer.fluids"), FLUID_COL_X, RESOURCE_HEADER_Y, TEXT, false);
 
         renderResourceColumn(graphics, selected.resources(), "ITEM", ITEM_COL_X);
         renderResourceColumn(graphics, selected.resources(), "FLUID", FLUID_COL_X);
@@ -1269,16 +1264,16 @@ public class ClusterMonitorScreen extends AbstractContainerScreen<ClusterMonitor
         if (!resource.resourceKey().isBlank()) {
             lines.add(Component.literal(resource.resourceKey()).withStyle(ChatFormatting.DARK_GRAY));
         }
-        lines.add(Component.literal("Сейчас: " + formatTooltipAmount(resource.amount(), fluid))
+        lines.add(label("cluster_monitor.resource_current", formatTooltipAmount(resource.amount(), fluid))
                 .withStyle(ChatFormatting.GRAY));
-        lines.add(Component.literal("Цель: " + formatTooltipAmount(targetAmount(resource), fluid)
-                + " / Ёмкость: " + formatTooltipAmount(resource.capacity(), fluid))
+        lines.add(label("cluster_monitor.resource_target", formatTooltipAmount(targetAmount(resource), fluid),
+                formatTooltipAmount(resource.capacity(), fluid))
                 .withStyle(ChatFormatting.GRAY));
-        lines.add(Component.literal("Порог запроса: " + clampPercent(resource.refillBelowPercent()) + "%")
+        lines.add(label("cluster_monitor.resource_threshold", clampPercent(resource.refillBelowPercent()))
                 .withStyle(ChatFormatting.GRAY));
-        lines.add(Component.literal("Целевое заполнение: " + clampPercent(resource.refillToPercent()) + "%")
+        lines.add(label("cluster_monitor.resource_refill", clampPercent(resource.refillToPercent()))
                 .withStyle(ChatFormatting.GRAY));
-        lines.add(Component.literal("Статус: " + resourceStatusText(resource))
+        lines.add(label("cluster_monitor.resource_status", resourceStatusText(resource))
                 .withStyle(resourceStatusFormatting(resource)));
 
         graphics.renderComponentTooltip(font, lines, mouseX, mouseY);

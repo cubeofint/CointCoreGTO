@@ -19,6 +19,9 @@ import org.lwjgl.glfw.GLFW;
 
 import java.util.Locale;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu> {
     private static final int GUI_WIDTH = 232;
     private static final int GUI_HEIGHT = 322;
@@ -41,7 +44,7 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
             Inventory playerInventory,
             Component title
     ) {
-        super(menu, playerInventory, Component.literal("Межсерверный буфер снабжения"));
+        super(menu, playerInventory, label("supply_buffer.title"));
         this.imageWidth = GUI_WIDTH;
         this.imageHeight = GUI_HEIGHT;
         this.inventoryLabelX = SupplyBufferMenu.FILTER_ROW_X;
@@ -65,10 +68,10 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
                 topPos + 31,
                 68,
                 20,
-                Component.literal("Цель предметов")
+                label("supply_buffer.item_target")
         ));
         itemTargetBox.setMaxLength(24);
-        itemTargetBox.setHint(Component.literal("кол-во"));
+        itemTargetBox.setHint(label("supply_buffer.amount_hint"));
 
         fluidBelowButton = addRenderableWidget(Button.builder(
                 Component.empty(),
@@ -81,7 +84,7 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
                 topPos + 72,
                 68,
                 20,
-                Component.literal("Цель жидкости")
+                label("supply_buffer.fluid_target")
         ));
         fluidTargetBox.setMaxLength(24);
         fluidTargetBox.setHint(Component.literal("mB"));
@@ -92,7 +95,7 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
                 topPos + 15,
                 51,
                 16,
-                Component.literal("Приоритет")
+                label("supply_buffer.priority")
         ));
         priorityBox.setMaxLength(7);
         priorityBox.setHint(Component.literal("0"));
@@ -266,11 +269,11 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
         boolean thresholdActive = menu.canEdit() && menu.getRole() == SupplyBufferRole.REMOTE;
         if (itemBelowButton != null) {
             itemBelowButton.active = thresholdActive;
-            itemBelowButton.setMessage(Component.literal(menu.getRole() == SupplyBufferRole.PROVIDER ? "РЕЗЕРВ" : "< " + menu.getItemRefillBelowPercent() + "%"));
+            itemBelowButton.setMessage(menu.getRole() == SupplyBufferRole.PROVIDER ? label("supply_buffer.reserve") : label("supply_buffer.below", menu.getItemRefillBelowPercent()));
         }
         if (fluidBelowButton != null) {
             fluidBelowButton.active = thresholdActive;
-            fluidBelowButton.setMessage(Component.literal(menu.getRole() == SupplyBufferRole.PROVIDER ? "РЕЗЕРВ" : "< " + menu.getFluidRefillBelowPercent() + "%"));
+            fluidBelowButton.setMessage(menu.getRole() == SupplyBufferRole.PROVIDER ? label("supply_buffer.reserve") : label("supply_buffer.below", menu.getFluidRefillBelowPercent()));
         }
 
         boolean itemConfigured = validFilterIndex(selectedItemFilter)
@@ -666,25 +669,25 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
             graphics.drawString(font, Component.literal("P:"), 158, 19, 0xC8D1DA, false);
         }
 
-        graphics.drawString(font, Component.literal("Предметы"), 8, 37, 0xC8D1DA, false);
-        graphics.drawString(font, Component.literal("Жидкости"), 8, 78, 0xC8D1DA, false);
+        graphics.drawString(font, label("supply_buffer.items"), 8, 37, 0xC8D1DA, false);
+        graphics.drawString(font, label("supply_buffer.fluids"), 8, 78, 0xC8D1DA, false);
 
         if (menu.getRole() == SupplyBufferRole.PROVIDER) {
-            graphics.drawString(font, Component.literal("Резерв MAIN ME"), 35, 122, 0xFFFFFF, false);
-            graphics.drawString(font, Component.literal("MAIN не отдаёт ресурс ниже указанного количества."), 35, 136, 0x8F99A6, false);
-            graphics.drawString(font, Component.literal("ЛКМ выбор • ПКМ удалить • Enter резерв • EMI drag"), 8, 216, 0x8F99A6, false);
+            graphics.drawString(font, label("supply_buffer.main_reserve_title"), 35, 122, 0xFFFFFF, false);
+            graphics.drawString(font, label("supply_buffer.main_reserve_description"), 35, 136, 0x8F99A6, false);
+            graphics.drawString(font, label("supply_buffer.reserve_controls"), 8, 216, 0x8F99A6, false);
         } else {
-            graphics.drawString(font, Component.literal("Виртуальный запас предметов"), 35, 122, 0xFFFFFF, false);
-            graphics.drawString(font, Component.literal("Отправка в главную ME"), 35, 161, 0xFFFFFF, false);
-            graphics.drawString(font, Component.literal("ЛКМ выбор • ПКМ удалить • Enter цель • EMI drag"), 8, 216, 0x8F99A6, false);
+            graphics.drawString(font, label("supply_buffer.item_stock"), 35, 122, 0xFFFFFF, false);
+            graphics.drawString(font, label("supply_buffer.export_items"), 35, 161, 0xFFFFFF, false);
+            graphics.drawString(font, label("supply_buffer.target_controls"), 8, 216, 0x8F99A6, false);
         }
 
-        graphics.drawString(font, Component.literal("Инвентарь"), 35, 229, 0xC8D1DA, false);
+        graphics.drawString(font, this.playerInventoryTitle, 35, 229, 0xC8D1DA, false);
 
         if (menu.getPendingTransferCount() > 0) {
             graphics.drawString(
                     font,
-                    Component.literal("Операций в ожидании: " + menu.getPendingTransferCount()),
+                    label("supply_buffer.pending", menu.getPendingTransferCount()),
                     35,
                     205,
                     0xFFCC55,
@@ -697,15 +700,15 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
         int itemFilter = itemFilterAt(mouseX, mouseY);
         if (itemFilter >= 0) {
             ItemStack stack = menu.getSupplyBuffer().getConfiguredItemStack(itemFilter);
-            String name = stack.isEmpty() ? "Пустой фильтр предмета" : stack.getHoverName().getString();
+            String name = stack.isEmpty() ? text("supply_buffer.item_filter_empty") : stack.getHoverName().getString();
             long target = menu.getItemTargetAmount(itemFilter);
             String text;
             if (menu.getRole() == SupplyBufferRole.PROVIDER) {
-                text = name + " • резерв MAIN: " + (target <= 0L ? "не настроен" : formatNumber(target));
+                text = text("supply_buffer.reserve_line", name, target <= 0L ? text("supply_buffer.reserve_unset") : formatNumber(target));
             } else {
                 long count = menu.getSupplyItemCount(itemFilter);
-                String amount = target <= 0L ? "не настроено" : formatNumber(count) + " / " + formatNumber(target);
-                text = name + " • запас: " + amount + " • порог: " + menu.getItemRefillBelowPercent() + "%";
+                String amount = target <= 0L ? text("supply_buffer.target_unset") : formatNumber(count) + " / " + formatNumber(target);
+                text = text("supply_buffer.stock_line", name, amount, menu.getItemRefillBelowPercent());
             }
             graphics.renderTooltip(font, Component.literal(text), mouseX, mouseY);
             return;
@@ -714,16 +717,16 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
         int fluidFilter = fluidFilterAt(mouseX, mouseY);
         if (fluidFilter >= 0) {
             FluidStack fluid = menu.getSupplyBuffer().getConfiguredFluidStack(fluidFilter);
-            String name = fluid.isEmpty() ? "Пустой фильтр жидкости" : fluid.getDisplayName().getString();
+            String name = fluid.isEmpty() ? text("supply_buffer.fluid_filter_empty") : fluid.getDisplayName().getString();
             String text;
             if (menu.getRole() == SupplyBufferRole.PROVIDER) {
                 long target = menu.getFluidTargetAmount(fluidFilter);
-                text = name + " • резерв MAIN: " + (target <= 0L ? "не настроен" : formatFluid(target));
+                text = text("supply_buffer.reserve_line", name, target <= 0L ? text("supply_buffer.reserve_unset") : formatFluid(target));
             } else {
                 String amount = formatFluid(menu.getFluidAmount(fluidFilter))
                         + " / "
                         + formatFluid(menu.getFluidTargetAmount(fluidFilter));
-                text = name + " • запас: " + amount + " • порог: " + menu.getFluidRefillBelowPercent() + "%";
+                text = text("supply_buffer.stock_line", name, amount, menu.getFluidRefillBelowPercent());
             }
             graphics.renderTooltip(font, Component.literal(text), mouseX, mouseY);
             return;
@@ -732,13 +735,11 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
         int supplySlot = supplySlotAt(mouseX, mouseY);
         if (supplySlot >= 0 && menu.getSupplyItemCount(supplySlot) > 0L) {
             ItemStack stack = menu.getSupplyBuffer().getConfiguredItemStack(supplySlot);
-            String name = stack.isEmpty() ? "Ресурс" : stack.getHoverName().getString();
+            String name = stack.isEmpty() ? text("supply_buffer.resource") : stack.getHoverName().getString();
             graphics.renderTooltip(
                     font,
-                    Component.literal(
-                            name + " • запас: " + formatNumber(menu.getSupplyItemCount(supplySlot))
-                                    + " / " + formatNumber(menu.getItemTargetAmount(supplySlot))
-                    ),
+                    label("supply_buffer.virtual_stock_line", name, formatNumber(menu.getSupplyItemCount(supplySlot)),
+                            formatNumber(menu.getItemTargetAmount(supplySlot))),
                     mouseX,
                     mouseY
             );
@@ -749,21 +750,21 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
         if (priorityBox != null && priorityBox.visible && priorityBox.isMouseOver(mouseX, mouseY)) {
             graphics.renderTooltip(
                     font,
-                    Component.literal("Приоритет REMOTE: чем больше число, тем раньше Provider обслужит запрос. 0.." + SupplyBufferBlockEntity.MAX_PRIORITY + ". При равенстве — FIFO."),
+                    label("supply_buffer.priority_hint", SupplyBufferBlockEntity.MAX_PRIORITY),
                     mouseX,
                     mouseY
             );
         } else if (itemTargetBox != null && itemTargetBox.isMouseOver(mouseX, mouseY)) {
             graphics.renderTooltip(
                     font,
-                    Component.literal(menu.getRole() == SupplyBufferRole.PROVIDER ? "Неснимаемый резерв MAIN для предмета. Можно писать 250000, 250k, 2m." : "Целевой запас выбранного предмета. Можно писать 250000, 250k, 2m. Enter — применить."),
+                    label(menu.getRole() == SupplyBufferRole.PROVIDER ? "supply_buffer.item_reserve_hint" : "supply_buffer.item_target_hint"),
                     mouseX,
                     mouseY
             );
         } else if (fluidTargetBox != null && fluidTargetBox.isMouseOver(mouseX, mouseY)) {
             graphics.renderTooltip(
                     font,
-                    Component.literal(menu.getRole() == SupplyBufferRole.PROVIDER ? "Неснимаемый резерв MAIN для жидкости в mB. Можно писать 12000000, 12m." : "Целевой запас выбранной жидкости в mB. Можно писать 12000000, 12m. Enter — применить."),
+                    label(menu.getRole() == SupplyBufferRole.PROVIDER ? "supply_buffer.fluid_reserve_hint" : "supply_buffer.fluid_target_hint"),
                     mouseX,
                     mouseY
             );
@@ -772,12 +773,12 @@ public class SupplyBufferScreen extends AbstractContainerScreen<SupplyBufferMenu
 
     private String statusText() {
         if (!menu.isClusterEnabled()) {
-            return "КЛАСТЕР ВЫКЛЮЧЕН";
+            return text("supply_buffer.cluster_disabled");
         }
         return switch (menu.getRole()) {
-            case UNLINKED -> "НЕ ПРИВЯЗАН — используй карту связи";
-            case PROVIDER -> menu.isLinkOnline() ? "PROVIDER — ME ОНЛАЙН" : "PROVIDER — ME ОФФЛАЙН";
-            case REMOTE -> menu.isLinkOnline() ? "REMOTE — СВЯЗЬ ОНЛАЙН" : "REMOTE — СВЯЗЬ ОФФЛАЙН";
+            case UNLINKED -> text("supply_buffer.unlinked");
+            case PROVIDER -> menu.isLinkOnline() ? text("supply_buffer.provider_online") : text("supply_buffer.provider_offline");
+            case REMOTE -> menu.isLinkOnline() ? text("supply_buffer.remote_online") : text("supply_buffer.remote_offline");
         };
     }
 

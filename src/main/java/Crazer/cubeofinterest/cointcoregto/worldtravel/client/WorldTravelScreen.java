@@ -23,6 +23,8 @@ import net.minecraft.world.level.Level;
 import java.util.ArrayList;
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 final class WorldTravelScreen extends Screen {
     private static final int PANEL = 0xEE1B2028;
     private static final int CARD = 0xFF2D3440;
@@ -45,7 +47,7 @@ final class WorldTravelScreen extends Screen {
     private Button previous, next;
 
     WorldTravelScreen(Connection connection, List<Entry> entries) {
-        super(Component.literal("Путешествия"));
+        super(label("world_travel.title"));
         this.connection = connection;
         this.entries = entries;
         filtered = entries;
@@ -64,10 +66,10 @@ final class WorldTravelScreen extends Screen {
         pageY = top + panelHeight - 24;
         int right = left + panelWidth;
 
-        addRenderableWidget(Button.builder(Component.literal("Закрыть"), button -> onClose())
+        addRenderableWidget(Button.builder(label("common.close"), button -> onClose())
                 .bounds(right - 70, top + 6, 60, 18).build());
         if (ClientHub.available())
-            addRenderableWidget(Button.builder(Component.literal("Серверы"), button -> ClientHub.request())
+            addRenderableWidget(Button.builder(label("hub.title"), button -> ClientHub.request())
                     .bounds(right - 136, top + 6, 60, 18).build());
 
         cards.clear();
@@ -80,9 +82,10 @@ final class WorldTravelScreen extends Screen {
         List<Integer> tiers = new ArrayList<>();
         tiers.add(-1);
         entries.stream().map(Entry::tier).distinct().sorted().forEach(tiers::add);
-        CycleButton<Integer> filter = CycleButton.<Integer>builder(value -> Component.literal(value < 0 ? "Все миры" : "Тир T" + value))
+        CycleButton<Integer> filter = CycleButton.<Integer>builder(value ->
+                        value < 0 ? label("world_travel.all") : label("world_travel.tier_value", value))
                 .withValues(tiers).withInitialValue(tier).displayOnlyValue()
-                .create(left + 10, pageY, 78, 18, Component.literal("Тир"), (button, value) -> {
+                .create(left + 10, pageY, 78, 18, label("world_travel.tier"), (button, value) -> {
                     tier = value;
                     filtered = tier < 0 ? entries : entries.stream().filter(entry -> entry.tier() == tier).toList();
                     setPage(0);
@@ -91,9 +94,9 @@ final class WorldTravelScreen extends Screen {
         addRenderableWidget(filter);
 
         previous = addRenderableWidget(Button.builder(Component.literal("<"), button -> setPage(page - 1))
-                .bounds(right - 112, pageY, 24, 18).tooltip(Tooltip.create(Component.literal("Предыдущая страница"))).build());
+                .bounds(right - 112, pageY, 24, 18).tooltip(Tooltip.create(label("common.previous_page"))).build());
         next = addRenderableWidget(Button.builder(Component.literal(">"), button -> setPage(page + 1))
-                .bounds(right - 34, pageY, 24, 18).tooltip(Tooltip.create(Component.literal("Следующая страница"))).build());
+                .bounds(right - 34, pageY, 24, 18).tooltip(Tooltip.create(label("common.next_page"))).build());
         setPage(page);
     }
 
@@ -139,7 +142,7 @@ final class WorldTravelScreen extends Screen {
         graphics.fill(left, top, left + panelWidth, top + 1, ACCENT);
         graphics.drawString(font, title, left + 10, top + 11, 0xFFFFFFFF);
         if (filtered.isEmpty()) {
-            graphics.drawCenteredString(font, "Точки путешествий ещё не настроены", width / 2, top + HEADER + 15, MUTED);
+            graphics.drawCenteredString(font, label("world_travel.empty"), width / 2, top + HEADER + 15, MUTED);
         }
         graphics.drawCenteredString(font, (page + 1) + " / " + pageCount(), left + panelWidth - 61, pageY + 5, MUTED);
         super.render(graphics, mouseX, mouseY, partialTick);
@@ -174,14 +177,15 @@ final class WorldTravelScreen extends Screen {
                 return;
             }
             icon = icon(value.dimension());
-            setMessage(Component.literal(value.name()));
-            String text = switch (value.status()) {
-                case OPEN -> "";
-                case LOCKED -> value.detail();
-                case UNAVAILABLE -> "Мир сейчас недоступен.";
+            Component name = Component.literal(value.name());
+            setMessage(name);
+            Component description = switch (value.status()) {
+                case OPEN -> Component.empty();
+                case LOCKED -> Component.literal(value.detail());
+                case UNAVAILABLE -> label("world_travel.unavailable_detail");
             };
-            detail = font.split(Component.literal(text), getWidth() - 16);
-            setTooltip(Tooltip.create(Component.literal(text.isEmpty() ? value.name() : value.name() + "\n" + text)));
+            detail = font.split(description, getWidth() - 16);
+            setTooltip(Tooltip.create(description.getString().isEmpty() ? name : name.copy().append("\n").append(description)));
         }
 
         @Override
@@ -216,9 +220,9 @@ final class WorldTravelScreen extends Screen {
             }
             graphics.drawString(font, name, x + 28, y + 7, 0xFFFFFFFF);
             graphics.drawString(font, switch (entry.status()) {
-                case OPEN -> "Доступно";
-                case LOCKED -> "Нужны квесты";
-                case UNAVAILABLE -> "Недоступно";
+                case OPEN -> label("world_travel.open");
+                case LOCKED -> label("world_travel.locked");
+                case UNAVAILABLE -> label("world_travel.unavailable");
             }, x + 28, y + 20, color, false);
             for (int i = 0; i < Math.min(2, detail.size()); i++) {
                 graphics.drawString(font, detail.get(i), x + 8, y + 33 + i * 10, MUTED, false);

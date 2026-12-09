@@ -5,17 +5,20 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 public final class CointManaOverlayEditScreen extends Screen {
 
     public CointManaOverlayEditScreen() {
-        super(Component.literal("Настройка GUI маны"));
+        super(label("mana_overlay.title"));
     }
 
     @Override
     protected void init() {
         this.addRenderableWidget(
                 Button.builder(
-                                Component.literal("Сбросить позиции"),
+                                label("mana_overlay.reset"),
                                 button -> CointManaOverlayClientSettings.reset()
                         )
                         .bounds(this.width / 2 - 80, this.height - 56, 160, 20)
@@ -24,7 +27,7 @@ public final class CointManaOverlayEditScreen extends Screen {
 
         this.addRenderableWidget(
                 Button.builder(
-                                Component.literal("Готово"),
+                                label("mana_overlay.done"),
                                 button -> this.onClose()
                         )
                         .bounds(this.width / 2 - 80, this.height - 30, 160, 20)
@@ -38,7 +41,7 @@ public final class CointManaOverlayEditScreen extends Screen {
 
         graphics.drawCenteredString(
                 this.font,
-                "Настройка GUI маны",
+                text("mana_overlay.title"),
                 this.width / 2,
                 20,
                 0xFFFFFFFF
@@ -47,15 +50,15 @@ public final class CointManaOverlayEditScreen extends Screen {
         int x = this.width / 2 - 190;
         int y = 55;
 
-        graphics.drawString(this.font, "§bКак настроить позицию:", x, y, 0xFFFFFFFF, true);
-        graphics.drawString(this.font, "§f1. Открой нужный реальный рецепт в EMI.", x, y + 18, 0xFFFFFFFF, true);
-        graphics.drawString(this.font, "§f2. Нажми назначенную кнопку §e«Настроить GUI маны»§f ещё раз.", x, y + 34, 0xFFFFFFFF, true);
-        graphics.drawString(this.font, "§f3. Поверх рецепта появятся рамки.", x, y + 50, 0xFFFFFFFF, true);
-        graphics.drawString(this.font, "§f4. Перетащи реальную надпись мышкой.", x, y + 66, 0xFFFFFFFF, true);
-        graphics.drawString(this.font, "§f5. Нажми кнопку ещё раз, чтобы сохранить и выйти из режима.", x, y + 82, 0xFFFFFFFF, true);
+        graphics.drawString(this.font, text("mana_overlay.move_title"), x, y, 0xFFFFFFFF, true);
+        graphics.drawString(this.font, text("mana_overlay.move_open"), x, y + 18, 0xFFFFFFFF, true);
+        graphics.drawString(this.font, text("mana_overlay.move_press"), x, y + 34, 0xFFFFFFFF, true);
+        graphics.drawString(this.font, text("mana_overlay.move_boxes"), x, y + 50, 0xFFFFFFFF, true);
+        graphics.drawString(this.font, text("mana_overlay.move_drag"), x, y + 66, 0xFFFFFFFF, true);
+        graphics.drawString(this.font, text("mana_overlay.move_save"), x, y + 82, 0xFFFFFFFF, true);
 
-        graphics.drawString(this.font, "§7Так позиция настраивается прямо на настоящем рецепте,", x, y + 116, 0xFFFFFFFF, true);
-        graphics.drawString(this.font, "§7а не на фейковом превью.", x, y + 132, 0xFFFFFFFF, true);
+        graphics.drawString(this.font, text("mana_overlay.move_preview_a"), x, y + 116, 0xFFFFFFFF, true);
+        graphics.drawString(this.font, text("mana_overlay.move_preview_b"), x, y + 132, 0xFFFFFFFF, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }

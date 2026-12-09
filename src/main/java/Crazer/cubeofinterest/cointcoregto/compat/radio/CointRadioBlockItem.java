@@ -11,6 +11,8 @@ import net.minecraft.world.level.block.Block;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 public class CointRadioBlockItem extends BlockItem {
     public CointRadioBlockItem(Block block, Item.Properties properties) {
         super(block, properties);
@@ -23,15 +25,15 @@ public class CointRadioBlockItem extends BlockItem {
             List<Component> tooltip,
             TooltipFlag flag
     ) {
-        tooltip.add(Component.literal("Онлайн-радио GTO")
+        tooltip.add(label("radio.tooltip.radio")
                 .withStyle(ChatFormatting.GOLD));
-        tooltip.add(Component.literal("ПКМ по радио: открыть меню")
+        tooltip.add(label("radio.tooltip.open")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("Shift + ПКМ по радио: следующая станция")
+        tooltip.add(label("radio.tooltip.next")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("Включение и выключение — через меню")
+        tooltip.add(label("radio.tooltip.toggle")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("Поддержка: OGG, MP3, M3U/PLS, online stream")
+        tooltip.add(label("radio.tooltip.formats")
                 .withStyle(ChatFormatting.DARK_AQUA));
     }
 }

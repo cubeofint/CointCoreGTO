@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 @Mod.EventBusSubscriber(
         modid = CointCoreGTO.MODID,
         value = Dist.CLIENT,
@@ -99,10 +101,7 @@ public final class CointReservedSlotsServerListOverlay {
                 continue;
             }
 
-            String text = "Резерв: "
-                    + info.reservedOnline()
-                    + "/"
-                    + info.reservedSlots();
+            String text = text("server_list.reserved", info.reservedOnline(), info.reservedSlots());
 
             int x = screen.width / 2 + 135;
             int y = rowTop + 21;

@@ -14,6 +14,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 @OnlyIn(Dist.CLIENT)
 public class CointRadioScreen extends Screen {
     private final BlockPos pos;
@@ -46,7 +49,7 @@ public class CointRadioScreen extends Screen {
             int radius,
             String customUrl
     ) {
-        super(Component.literal("Радио"));
+        super(label("radio.title"));
         this.pos = pos;
         this.stations = new ArrayList<>(stations);
         this.currentStation = currentStation == null ? "" : currentStation;
@@ -80,7 +83,7 @@ public class CointRadioScreen extends Screen {
 
         this.addRenderableWidget(
                 Button.builder(
-                                Component.literal("§aПрименить URL"),
+                                label("radio.apply_url"),
                                 button -> {
                                     CointRadioNetwork.sendSetCustomUrlToServer(pos, urlBox.getValue());
                                     this.onClose();
@@ -94,14 +97,14 @@ public class CointRadioScreen extends Screen {
 
         this.addRenderableWidget(
                 Button.builder(
-                                Component.literal("§6Сохранить"),
+                                label("radio.save_bookmark"),
                                 button -> {
                                     String url = urlBox == null ? "" : urlBox.getValue();
 
                                     if (url == null || url.trim().isBlank()) {
                                         if (this.minecraft != null && this.minecraft.player != null) {
                                             this.minecraft.player.displayClientMessage(
-                                                    Component.literal("§c[CointMusic] Введите ссылку радио."),
+                                                    label("radio.url_required"),
                                                     true
                                             );
                                         }
@@ -115,7 +118,7 @@ public class CointRadioScreen extends Screen {
 
                                     if (this.minecraft != null && this.minecraft.player != null) {
                                         this.minecraft.player.displayClientMessage(
-                                                Component.literal("§a[CointMusic] Закладка сохранена."),
+                                                label("radio.bookmark_saved"),
                                                 true
                                         );
                                     }
@@ -133,11 +136,11 @@ public class CointRadioScreen extends Screen {
                 startY + 24,
                 130,
                 buttonHeight,
-                Component.literal("Название закладки")
+                label("radio.bookmark_name")
         );
 
         this.bookmarkNameBox.setMaxLength(40);
-        this.bookmarkNameBox.setHint(Component.literal("Название"));
+        this.bookmarkNameBox.setHint(label("radio.name"));
         this.bookmarkNameBox.setValue(customUrl.isBlank() ? "" : CointRadioBookmarks.createName(customUrl));
         this.addRenderableWidget(this.bookmarkNameBox);
 
@@ -145,7 +148,7 @@ public class CointRadioScreen extends Screen {
 
         this.addRenderableWidget(
                 Button.builder(
-                                Component.literal("§cОчистить URL"),
+                                label("radio.clear_url"),
                                 button -> {
                                     CointRadioNetwork.sendClearCustomUrlToServer(pos);
                                     this.onClose();
@@ -157,7 +160,7 @@ public class CointRadioScreen extends Screen {
 
         this.addRenderableWidget(
                 Button.builder(
-                                Component.literal(active ? "§cВыключить радио" : "§aВключить радио"),
+                                label(active ? "radio.turn_off" : "radio.turn_on"),
                                 button -> {
                                     CointRadioNetwork.sendToggleActiveToServer(pos);
                                     this.onClose();
@@ -169,7 +172,7 @@ public class CointRadioScreen extends Screen {
 
         this.addRenderableWidget(
                 Button.builder(
-                                Component.literal("§eСледующая станция"),
+                                label("radio.next_station"),
                                 button -> {
                                     CointRadioNetwork.sendNextStationToServer(pos);
                                     this.onClose();
@@ -181,7 +184,7 @@ public class CointRadioScreen extends Screen {
 
         this.addRenderableWidget(
                 Button.builder(
-                                Component.literal("§dСлучайная станция"),
+                                label("radio.random_station"),
                                 button -> {
                                     CointRadioNetwork.sendRandomStationToServer(pos);
                                     this.onClose();
@@ -197,13 +200,13 @@ public class CointRadioScreen extends Screen {
                         startY + 150,
                         buttonWidth,
                         buttonHeight,
-                        Component.literal("§bРадиус: §f" + radius),
+                        label("radio.radius_slider", radius),
                         radius / 32.0D
                 ) {
                     @Override
                     protected void updateMessage() {
                         int newRadius = (int) Math.round(this.value * 32.0D);
-                        this.setMessage(Component.literal("§bРадиус: §f" + newRadius));
+                        this.setMessage(label("radio.radius_slider", newRadius));
                     }
 
                     @Override
@@ -230,13 +233,13 @@ public class CointRadioScreen extends Screen {
                         startY + 174,
                         buttonWidth,
                         buttonHeight,
-                        Component.literal("§eГромкость: §f" + volumePercent + "%"),
+                        label("radio.volume", volumePercent),
                         volumePercent / 100.0D
                 ) {
                     @Override
                     protected void updateMessage() {
                         int percent = (int) Math.round(this.value * 100.0D);
-                        this.setMessage(Component.literal("§eГромкость: §f" + percent + "%"));
+                        this.setMessage(label("radio.volume", percent));
                     }
 
                     @Override
@@ -254,11 +257,11 @@ public class CointRadioScreen extends Screen {
                 startY + 208,
                 buttonWidth,
                 buttonHeight,
-                Component.literal("Поиск станции")
+                label("radio.station_search")
         );
 
         this.searchBox.setMaxLength(64);
-        this.searchBox.setHint(Component.literal("Поиск станции..."));
+        this.searchBox.setHint(label("radio.station_search_hint"));
         this.searchBox.setResponder(value -> {
             stationPage = 0;
             rebuildStationButtons();
@@ -268,7 +271,7 @@ public class CointRadioScreen extends Screen {
         rebuildStationButtons();
 
         this.addRenderableWidget(
-                Button.builder(Component.literal("Закрыть"), button -> this.onClose())
+                Button.builder(label("common.close"), button -> this.onClose())
                         .bounds(this.width / 2 - buttonWidth / 2, this.height - 32, buttonWidth, buttonHeight)
                         .build()
         );
@@ -280,17 +283,17 @@ public class CointRadioScreen extends Screen {
 
         graphics.drawCenteredString(
                 this.font,
-                "Радио",
+                text("radio.title"),
                 this.width / 2,
                 12,
                 0xFFFFFF
         );
 
-        String stationText = customUrl.isBlank() ? getCurrentStationDisplayName() : "custom URL";
+        String stationText = customUrl.isBlank() ? getCurrentStationDisplayName() : text("radio.custom_url");
 
         graphics.drawCenteredString(
                 this.font,
-                "Источник: " + stationText,
+                label("radio.source", stationText),
                 this.width / 2,
                 28,
                 0xDDDDDD
@@ -298,7 +301,7 @@ public class CointRadioScreen extends Screen {
 
         graphics.drawCenteredString(
                 this.font,
-                active ? "Состояние: включено" : "Состояние: выключено",
+                label(active ? "radio.active" : "radio.inactive"),
                 this.width / 2,
                 40,
                 active ? 0x55FF55 : 0xFF5555
@@ -306,7 +309,7 @@ public class CointRadioScreen extends Screen {
 
         graphics.drawCenteredString(
                 this.font,
-                "Радиус: " + radius,
+                label("radio.radius", radius),
                 this.width / 2,
                 52,
                 0xDDDDDD
@@ -314,7 +317,7 @@ public class CointRadioScreen extends Screen {
 
         graphics.drawCenteredString(
                 this.font,
-                "Ссылка или online-radio stream:",
+                text("radio.stream_hint"),
                 this.width / 2,
                 66,
                 0xAAAAAA
@@ -382,7 +385,7 @@ public class CointRadioScreen extends Screen {
 
                                 if (this.minecraft != null && this.minecraft.player != null) {
                                     this.minecraft.player.displayClientMessage(
-                                            Component.literal("§e[CointMusic] Измени название и нажми §6Сохранить§e."),
+                                            label("radio.rename_hint"),
                                             true
                                     );
                                 }
@@ -482,14 +485,14 @@ public class CointRadioScreen extends Screen {
 
         int pageY = stationStartY + STATIONS_PER_PAGE * 24 + 4;
 
-        prevPageButton = Button.builder(Component.literal("§e← Назад"), button -> {
+        prevPageButton = Button.builder(label("radio.previous"), button -> {
                     stationPage--;
                     rebuildStationButtons();
                 })
                 .bounds(centerX, pageY, 82, buttonHeight)
                 .build();
 
-        nextPageButton = Button.builder(Component.literal("§eВперёд →"), button -> {
+        nextPageButton = Button.builder(label("radio.next"), button -> {
                     stationPage++;
                     rebuildStationButtons();
                 })
@@ -499,7 +502,7 @@ public class CointRadioScreen extends Screen {
         prevPageButton.active = stationPage > 0;
         nextPageButton.active = stationPage < maxPage;
 
-        pageLabel = Component.literal("Стр. " + (stationPage + 1) + "/" + (maxPage + 1));
+        pageLabel = label("radio.page", stationPage + 1, maxPage + 1);
 
         this.addRenderableWidget(prevPageButton);
         this.addRenderableWidget(nextPageButton);
@@ -575,7 +578,7 @@ public class CointRadioScreen extends Screen {
 
     private static String shortenBookmarkName(String text, int maxLength) {
         if (text == null || text.isBlank()) {
-            return "Радио";
+            return text("radio.title");
         }
 
         String clean = text.trim();

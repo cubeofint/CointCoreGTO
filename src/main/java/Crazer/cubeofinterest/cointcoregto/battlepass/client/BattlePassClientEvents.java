@@ -19,6 +19,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.lwjgl.glfw.GLFW;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 /**
  * Client-side entry points for Battle Pass.
  *
@@ -28,6 +30,7 @@ import org.lwjgl.glfw.GLFW;
  */
 public final class BattlePassClientEvents {
 
+    // Keep the existing ID so custom key bindings in options.txt still load.
     public static final KeyMapping OPEN_BATTLE_PASS = new KeyMapping(
             "Открыть Battle Pass",
             KeyConflictContext.UNIVERSAL,
@@ -156,7 +159,7 @@ public final class BattlePassClientEvents {
             int y = Math.max(4, screen.getGuiTop() - 22);
 
             Button button = Button.builder(
-                            Component.literal("БП"),
+                            label("battlepass.short"),
                             ignored -> requestOpen()
                     )
                     .bounds(x, y, width, 20)

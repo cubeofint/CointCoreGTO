@@ -22,6 +22,9 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.Arrays;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<CraftingRecipeEditorMenu> {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -66,12 +69,12 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
         idBox.setValue("cointcoregto:my_crafting_recipe");
         addRenderableWidget(idBox);
 
-        modeButton = Button.builder(Component.literal("Shaped 3x3"), button -> toggleMode())
+        modeButton = Button.builder(label("recipe_editor.craft.shaped"), button -> toggleMode())
                 .bounds(leftPos + 246, topPos + 27, 92, 20)
                 .build();
         addRenderableWidget(modeButton);
 
-        serverFilesButton = Button.builder(Component.literal("Сервер"), button -> openServerBrowser())
+        serverFilesButton = Button.builder(label("recipe_editor.craft.server"), button -> openServerBrowser())
                 .bounds(leftPos + 342, topPos + 27, 58, 20)
                 .build();
         addRenderableWidget(serverFilesButton);
@@ -88,24 +91,24 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
         });
         addRenderableWidget(resultCountBox);
 
-        saveButton = Button.builder(Component.literal("Сохранить рецепт"), button -> saveRecipe())
+        saveButton = Button.builder(label("recipe_editor.craft.save"), button -> saveRecipe())
                 .bounds(leftPos + 118, topPos + 150, 108, 20)
                 .build();
         addRenderableWidget(saveButton);
 
-        clearButton = Button.builder(Component.literal("Очистить"), button -> clearEditor())
+        clearButton = Button.builder(label("recipe_editor.clear"), button -> clearEditor())
                 .bounds(leftPos + 234, topPos + 150, 76, 20)
                 .build();
         addRenderableWidget(clearButton);
 
         if (restoreSuspendedState) {
             idBox.setValue(suspendedIdValue);
-            modeButton.setMessage(Component.literal(shapeless ? "Shapeless" : "Shaped 3x3"));
+            modeButton.setMessage(label(shapeless ? "recipe_editor.craft.shapeless" : "recipe_editor.craft.shaped"));
             resultCountBox.setValue(Integer.toString(resultCount));
             restoreSuspendedState = false;
         } else if (statusText.isBlank()) {
             statusSuccess = true;
-            statusText = "Режим верстака выбран автоматически по ПКМ";
+            statusText = text("recipe_editor.craft.auto");
         }
     }
 
@@ -117,11 +120,11 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
 
     private void toggleMode() {
         shapeless = !shapeless;
-        modeButton.setMessage(Component.literal(shapeless ? "Shapeless" : "Shaped 3x3"));
+        modeButton.setMessage(label(shapeless ? "recipe_editor.craft.shapeless" : "recipe_editor.craft.shaped"));
         statusSuccess = true;
         statusText = shapeless
-                ? "Shapeless: положение ингредиентов не важно"
-                : "Shaped: положение ингредиентов в сетке 3x3 сохраняется";
+                ? text("recipe_editor.craft.shapeless_hint")
+                : text("recipe_editor.craft.shaped_hint");
     }
 
     private void saveRecipe() {
@@ -134,8 +137,8 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
             ));
             statusSuccess = true;
             statusText = editingRelativePath.isBlank()
-                    ? "Отправлено на сохранение..."
-                    : "Отправлено обновление серверного файла...";
+                    ? text("recipe_editor.saving")
+                    : text("recipe_editor.updating");
         } catch (IllegalArgumentException exception) {
             statusSuccess = false;
             statusText = exception.getMessage();
@@ -145,20 +148,20 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
     private JsonObject buildRecipeJson() {
         String id = idBox.getValue().trim();
         if (id.isEmpty()) {
-            throw new IllegalArgumentException("Укажи ID рецепта");
+            throw new IllegalArgumentException(text("recipe_editor.id_required"));
         }
 
         ItemStack resultStack = menu.getGhostItem(CraftingRecipeEditorMenu.OUTPUT_SLOT);
         if (resultStack.isEmpty()) {
-            throw new IllegalArgumentException("Добавь результат крафта в OUTPUT");
+            throw new IllegalArgumentException(text("recipe_editor.craft.output_required"));
         }
         if (resultStack.hasTag()) {
-            throw new IllegalArgumentException("Обычный vanilla crafting result в этом редакторе пока без NBT");
+            throw new IllegalArgumentException(text("recipe_editor.craft.output_nbt"));
         }
 
         int count = parseInt(resultCountBox.getValue(), resultCount);
         if (count <= 0 || count > 64) {
-            throw new IllegalArgumentException("Количество результата должно быть 1..64");
+            throw new IllegalArgumentException(text("recipe_editor.craft.output_count"));
         }
         resultCount = count;
 
@@ -177,7 +180,7 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
                 }
             }
             if (ingredients.size() == 0) {
-                throw new IllegalArgumentException("Добавь хотя бы один ингредиент");
+                throw new IllegalArgumentException(text("recipe_editor.craft.input_required"));
             }
             recipe.add("ingredients", ingredients);
         } else {
@@ -187,7 +190,7 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
 
         ResourceLocation resultId = ForgeRegistries.ITEMS.getKey(resultStack.getItem());
         if (resultId == null) {
-            throw new IllegalArgumentException("Не удалось определить ID результата");
+            throw new IllegalArgumentException(text("recipe_editor.craft.output_id"));
         }
         JsonObject result = new JsonObject();
         result.addProperty("item", resultId.toString());
@@ -217,7 +220,7 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
         }
 
         if (maxRow < 0) {
-            throw new IllegalArgumentException("Добавь хотя бы один ингредиент");
+            throw new IllegalArgumentException(text("recipe_editor.craft.input_required"));
         }
 
         JsonArray pattern = new JsonArray();
@@ -258,14 +261,14 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
         }
 
         if (stack == null || stack.isEmpty()) {
-            throw new IllegalArgumentException("Вход " + (slot + 1) + " пуст");
+            throw new IllegalArgumentException(text("recipe_editor.craft.empty_slot", slot + 1));
         }
         if (stack.hasTag()) {
-            throw new IllegalArgumentException("Вход " + (slot + 1) + ": vanilla crafting ingredient пока без NBT");
+            throw new IllegalArgumentException(text("recipe_editor.craft.input_nbt", slot + 1));
         }
         ResourceLocation itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
         if (itemId == null) {
-            throw new IllegalArgumentException("Не удалось определить ID ингредиента " + (slot + 1));
+            throw new IllegalArgumentException(text("recipe_editor.craft.input_id", slot + 1));
         }
         ingredient.addProperty("item", itemId.toString());
         return ingredient;
@@ -281,31 +284,31 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
             } else if ("minecraft:crafting_shapeless".equals(type)) {
                 loadedShapeless = true;
             } else {
-                throw new IllegalArgumentException("Это не shaped/shapeless crafting-рецепт: " + type);
+                throw new IllegalArgumentException(text("recipe_editor.craft.wrong_type", type));
             }
 
             JsonObject result = recipe.getAsJsonObject("result");
             if (result == null) {
-                throw new IllegalArgumentException("В JSON нет result");
+                throw new IllegalArgumentException(text("recipe_editor.craft.no_result"));
             }
             ItemStack resultStack = stackFromItemId(requiredString(result, "item"));
             int loadedResultCount = result.has("count") ? result.get("count").getAsInt() : 1;
             if (loadedResultCount < 1 || loadedResultCount > 64) {
-                throw new IllegalArgumentException("result.count должен быть 1..64");
+                throw new IllegalArgumentException(text("recipe_editor.craft.result_count"));
             }
 
             clearGhostData();
             preservedRecipeFields = recipe.deepCopy();
             idBox.setValue(requiredString(recipe, "id"));
             shapeless = loadedShapeless;
-            modeButton.setMessage(Component.literal(shapeless ? "Shapeless" : "Shaped 3x3"));
+            modeButton.setMessage(label(shapeless ? "recipe_editor.craft.shapeless" : "recipe_editor.craft.shaped"));
             craftingCategory = recipe.has("category") ? recipe.get("category").getAsString() : "misc";
             showNotification = !recipe.has("show_notification") || recipe.get("show_notification").getAsBoolean();
 
             if (shapeless) {
                 JsonArray ingredients = recipe.getAsJsonArray("ingredients");
                 if (ingredients == null || ingredients.size() < 1 || ingredients.size() > 9) {
-                    throw new IllegalArgumentException("Shapeless ingredients должен содержать 1..9 записей");
+                    throw new IllegalArgumentException(text("recipe_editor.craft.shapeless_count"));
                 }
                 for (int i = 0; i < ingredients.size(); i++) {
                     loadIngredient(i, ingredients.get(i));
@@ -314,12 +317,12 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
                 JsonArray pattern = recipe.getAsJsonArray("pattern");
                 JsonObject key = recipe.getAsJsonObject("key");
                 if (pattern == null || key == null || pattern.size() < 1 || pattern.size() > 3) {
-                    throw new IllegalArgumentException("Некорректный shaped pattern/key");
+                    throw new IllegalArgumentException(text("recipe_editor.craft.shaped_pattern"));
                 }
                 for (int row = 0; row < pattern.size(); row++) {
                     String line = pattern.get(row).getAsString();
                     if (line.length() > 3) {
-                        throw new IllegalArgumentException("Строка shaped pattern длиннее 3 символов");
+                        throw new IllegalArgumentException(text("recipe_editor.craft.pattern_width"));
                     }
                     for (int col = 0; col < line.length(); col++) {
                         char symbol = line.charAt(col);
@@ -328,7 +331,7 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
                         }
                         JsonElement value = key.get(String.valueOf(symbol));
                         if (value == null) {
-                            throw new IllegalArgumentException("В key нет символа " + symbol);
+                            throw new IllegalArgumentException(text("recipe_editor.craft.missing_symbol", symbol));
                         }
                         loadIngredient(row * 3 + col, value);
                     }
@@ -345,7 +348,7 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
             selectedGhostSlot = 0;
             editingRelativePath = relativePath == null ? "" : relativePath;
             statusSuccess = true;
-            statusText = "Открыт серверный файл: " + editingRelativePath;
+            statusText = text("recipe_editor.opened_file", editingRelativePath);
             return true;
         } catch (Throwable throwable) {
             statusSuccess = false;
@@ -356,7 +359,7 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
 
     private void loadIngredient(int slot, JsonElement element) {
         if (slot < 0 || slot >= CraftingRecipeEditorMenu.INPUT_SLOT_COUNT || element == null || !element.isJsonObject()) {
-            throw new IllegalArgumentException("Некорректный crafting ingredient");
+            throw new IllegalArgumentException(text("recipe_editor.craft.invalid_ingredient"));
         }
         JsonObject object = element.getAsJsonObject();
         String tag = object.has("tag") ? object.get("tag").getAsString() : null;
@@ -383,11 +386,11 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
     private ItemStack stackFromItemId(String rawId) {
         ResourceLocation id = ResourceLocation.tryParse(rawId);
         if (id == null) {
-            throw new IllegalArgumentException("Некорректный ID предмета: " + rawId);
+            throw new IllegalArgumentException(text("recipe_editor.invalid_item_id", rawId));
         }
         Item item = ForgeRegistries.ITEMS.getValue(id);
         if (item == null) {
-            throw new IllegalArgumentException("Неизвестный предмет: " + id);
+            throw new IllegalArgumentException(text("recipe_editor.unknown_item", id));
         }
         return new ItemStack(item, 1);
     }
@@ -395,7 +398,7 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
     private void clearEditor() {
         idBox.setValue("cointcoregto:my_crafting_recipe");
         shapeless = false;
-        modeButton.setMessage(Component.literal("Shaped 3x3"));
+        modeButton.setMessage(label("recipe_editor.craft.shaped"));
         resultCount = 1;
         resultCountBox.setValue("1");
         craftingCategory = "misc";
@@ -405,7 +408,7 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
         clearGhostData();
         selectedGhostSlot = 0;
         statusSuccess = true;
-        statusText = "Форма очищена";
+        statusText = text("recipe_editor.cleared");
     }
 
     private void clearGhostData() {
@@ -444,8 +447,9 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
         }
         ResourceLocation itemId = ForgeRegistries.ITEMS.getKey(template.getItem());
         statusSuccess = true;
-        statusText = (index == CraftingRecipeEditorMenu.OUTPUT_SLOT ? "Output: " : "Input " + (index + 1) + ": ")
-                + (itemId == null ? "?" : itemId.toString());
+        statusText = index == CraftingRecipeEditorMenu.OUTPUT_SLOT
+                ? text("recipe_editor.craft.output_selected", itemId == null ? "?" : itemId)
+                : text("recipe_editor.craft.input_selected", index + 1, itemId == null ? "?" : itemId);
         return true;
     }
 
@@ -548,12 +552,12 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, "Coint Crafting Recipe Editor", 10, 8, 0xFFFFFF, false);
-        graphics.drawString(font, "Recipe ID", 18, 17, 0xA9B7CC, false);
-        graphics.drawString(font, "Mode", 246, 17, 0xA9B7CC, false);
-        graphics.drawString(font, "INPUT 3x3", 106, 55, 0x6FE9FF, false);
-        graphics.drawString(font, "OUTPUT", 278, 73, 0xFFD36F, false);
-        graphics.drawString(font, "Count", 346, 87, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.craft.title"), 10, 8, 0xFFFFFF, false);
+        graphics.drawString(font, text("recipe_editor.recipe_id"), 18, 17, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.craft.mode"), 246, 17, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.craft.inputs"), 106, 55, 0x6FE9FF, false);
+        graphics.drawString(font, text("recipe_editor.craft.output"), 278, 73, 0xFFD36F, false);
+        graphics.drawString(font, text("recipe_editor.count"), 346, 87, 0xA9B7CC, false);
 
         String[] help = getHelp(mouseX, mouseY);
         if (help != null) {
@@ -563,32 +567,32 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
             String visible = statusText.length() > 62 ? statusText.substring(0, 62) + "..." : statusText;
             graphics.drawString(font, visible, 18, 135, statusSuccess ? 0x6FFF8B : 0xFF7070, false);
         } else {
-            graphics.drawString(font, "Drag предметов из EMI прямо в сетку и результат", 18, 135, 0x8291A6, false);
+            graphics.drawString(font, text("recipe_editor.craft.drag"), 18, 135, 0x8291A6, false);
         }
 
-        graphics.drawString(font, "Inventory", inventoryLabelX, inventoryLabelY, 0xCCCCCC, false);
+        graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0xCCCCCC, false);
     }
 
     private String[] getHelp(int mouseX, int mouseY) {
         int x = mouseX - leftPos;
         int y = mouseY - topPos;
         if (inside(x, y, 16, 15, 224, 34)) {
-            return new String[]{"Recipe ID", "Уникальный ID. Рецепт загружается CointCoreGTO напрямую, без KubeJS."};
+            return new String[]{text("recipe_editor.recipe_id"), text("recipe_editor.craft.id_hint")};
         }
         if (inside(x, y, 244, 15, 96, 34)) {
-            return new String[]{"Shaped / Shapeless", "Shaped хранит позиции 3x3; Shapeless использует только набор ингредиентов."};
+            return new String[]{text("recipe_editor.craft.mode_title"), text("recipe_editor.craft.mode_hint")};
         }
         if (inside(x, y, 340, 15, 62, 34)) {
-            return new String[]{"Сервер", "Удалённый список JSON: просмотр, редактирование и удаление с двойным подтверждением."};
+            return new String[]{text("recipe_editor.craft.server"), text("recipe_editor.craft.server_hint")};
         }
         if (inside(x, y, 100, 53, 88, 88)) {
-            return new String[]{"INPUT 3x3", "Обычный верстак расходует по 1 предмету из каждой занятой клетки."};
+            return new String[]{text("recipe_editor.craft.inputs"), text("recipe_editor.craft.inputs_hint")};
         }
         if (inside(x, y, 276, 71, 116, 55)) {
-            return new String[]{"OUTPUT + Count", "Результат крафта. Count 1..64; колесо над output меняет количество."};
+            return new String[]{text("recipe_editor.craft.output_title"), text("recipe_editor.craft.output_hint")};
         }
         if (inside(x, y, 116, 148, 112, 24)) {
-            return new String[]{"Сохранить рецепт", "Файл хранится на сервере. После рестарта рецепт автоматически придет в EMI."};
+            return new String[]{text("recipe_editor.craft.save"), text("recipe_editor.craft.save_hint")};
         }
         return null;
     }
@@ -605,11 +609,11 @@ public final class CraftingRecipeEditorScreen extends AbstractContainerScreen<Cr
 
     private static String requiredString(JsonObject object, String field) {
         if (object == null || !object.has(field)) {
-            throw new IllegalArgumentException("В JSON нет поля " + field);
+            throw new IllegalArgumentException(text("recipe_editor.field_missing", field));
         }
         String value = object.get(field).getAsString().trim();
         if (value.isEmpty()) {
-            throw new IllegalArgumentException("Поле " + field + " пустое");
+            throw new IllegalArgumentException(text("recipe_editor.field_empty", field));
         }
         return value;
     }

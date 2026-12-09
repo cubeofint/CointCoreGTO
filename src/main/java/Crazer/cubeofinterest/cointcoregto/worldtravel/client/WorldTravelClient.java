@@ -24,6 +24,7 @@ import java.util.List;
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class WorldTravelClient {
     private static KeyMapping worldMap;
+    // Keep the existing ID so custom key bindings in options.txt still load.
     private static final KeyMapping OPEN = new KeyMapping("Открыть меню путешествий", new IKeyConflictContext() {
         @Override
         public boolean isActive() {

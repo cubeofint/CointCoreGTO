@@ -12,6 +12,6 @@ public final class BossSimulationMetaMachineItem extends MetaMachineItem {
 
     @Override
     public String getDescriptionId() {
-        return BossSimulationMetaMachineBlock.DISPLAY_NAME;
+        return BossSimulationMetaMachineBlock.DESCRIPTION_ID;
     }
 }

@@ -16,6 +16,8 @@ import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 @Mod.EventBusSubscriber(
         modid = CointCoreGTO.MODID,
         value = Dist.CLIENT,
@@ -55,8 +57,8 @@ public final class CointManaOverlayDragMode {
         if (minecraft.player != null) {
             minecraft.player.displayClientMessage(
                     Component.literal(enabled
-                            ? "§b[CointCoreGTO] §fРежим перемещения GUI маны включён. Потяни надпись мышкой."
-                            : "§b[CointCoreGTO] §fРежим перемещения GUI маны выключен."),
+                            ? text("mana_overlay.drag_enabled")
+                            : text("mana_overlay.drag_disabled")),
                     true
             );
         }
@@ -128,7 +130,7 @@ public final class CointManaOverlayDragMode {
         }
 
         Font font = minecraft.font;
-        String hint = "§bРежим настройки GUI маны: §fперетащи нужную строку. Нажми кнопку ещё раз, чтобы сохранить.";
+        String hint = text("mana_overlay.drag_hint");
         int textWidth = font.width(stripColors(hint));
         int x = screen.width / 2 - textWidth / 2;
         int y = screen.height - 42;

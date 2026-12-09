@@ -23,6 +23,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 public class CointSpeakerBlock extends BaseEntityBlock {
     public CointSpeakerBlock() {
         super(BlockBehaviour.Properties.of()
@@ -97,12 +99,12 @@ public class CointSpeakerBlock extends BaseEntityBlock {
 
         if (speaker.hasRadio()) {
             serverPlayer.displayClientMessage(
-                    Component.literal("§e[CointMusic] Динамик связан с радио: §f" + speaker.getRadioPosText()),
+                    label("radio.linked_speaker", speaker.getRadioPosText()),
                     true
             );
         } else {
             serverPlayer.displayClientMessage(
-                    Component.literal("§7[CointMusic] Динамик не связан. Используй тюнер."),
+                    label("radio.unlinked_speaker"),
                     true
             );
         }
@@ -129,8 +131,4 @@ public class CointSpeakerBlock extends BaseEntityBlock {
         super.onRemove(state, level, pos, newState, isMoving);
     }
 
-    @Override
-    public net.minecraft.network.chat.MutableComponent getName() {
-        return Component.literal("Динамик");
-    }
 }

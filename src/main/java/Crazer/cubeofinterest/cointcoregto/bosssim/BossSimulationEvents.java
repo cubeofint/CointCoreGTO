@@ -22,6 +22,9 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 @Mod.EventBusSubscriber(modid = "cointcoregto", bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class BossSimulationEvents {
     private static final ResourceLocation BOSS_SUMMONER_ID =
@@ -45,62 +48,64 @@ public final class BossSimulationEvents {
 
         if (BOSS_SIMULATION_CHAMBER_ID.equals(id)) {
             if (!tooltip.isEmpty()) {
-                tooltip.set(0, Component.literal("Камера симуляции боссов")
+                tooltip.set(0, Component.translatable("block.cointcoregto.boss_simulation_chamber")
                         .withStyle(ChatFormatting.WHITE));
             }
 
-            tooltip.add(Component.literal("Виртуально создаёт награды боссов из Apotheosis без появления мобов.")
+            tooltip.add(label("boss_simulation.virtual_rewards")
                     .withStyle(ChatFormatting.GRAY));
-            tooltip.add(Component.literal("Положите ровно один модуль симуляции во входную шину предметов:")
+            tooltip.add(label("boss_simulation.insert_selector")
                     .withStyle(ChatFormatting.GRAY));
-            tooltip.add(Component.literal("  Симуляция Овера / Симуляция Ада / Симуляция Энда")
+            tooltip.add(label("boss_simulation.selectors", Component.translatable("item.cointcoregto.overworld_simulation"),
+                    Component.translatable("item.cointcoregto.nether_simulation"),
+                    Component.translatable("item.cointcoregto.end_simulation"))
                     .withStyle(ChatFormatting.AQUA));
-            tooltip.add(Component.literal("Модуль симуляции не расходуется.")
+            tooltip.add(label("boss_simulation.selector_retained")
                     .withStyle(ChatFormatting.DARK_GRAY));
-            tooltip.add(Component.literal("Награды поступают в выходную шину предметов после каждого цикла.")
+            tooltip.add(label("boss_simulation.output_rewards")
                     .withStyle(ChatFormatting.GRAY));
-            tooltip.add(Component.literal("Каждый новый цикл заново выбирает боссов и их награды.")
+            tooltip.add(label("boss_simulation.new_cycle")
                     .withStyle(ChatFormatting.GRAY));
-            tooltip.add(Component.literal("Минимальный уровень энергетического хэтча: LV.")
+            tooltip.add(label("boss_simulation.minimum_power")
                     .withStyle(ChatFormatting.YELLOW));
-            tooltip.add(Component.literal("Количество независимых симуляций зависит от уровня энергетического хэтча:")
+            tooltip.add(label("boss_simulation.simulation_tier")
                     .withStyle(ChatFormatting.GRAY));
             tooltip.add(Component.literal("  LV ×1, MV ×2, HV ×3, EV ×4, IV ×5, LuV ×6, ZPM ×7, UV ×8 ...")
                     .withStyle(ChatFormatting.GOLD));
-            tooltip.add(Component.literal("Больше доступной мощности — быстрее цикл и выше удача генерации.")
+            tooltip.add(label("boss_simulation.power")
                     .withStyle(ChatFormatting.GRAY));
-            tooltip.add(Component.literal("Больше ампер ускоряет цикл, но не увеличивает число симуляций.")
+            tooltip.add(label("boss_simulation.amperage")
                     .withStyle(ChatFormatting.DARK_GRAY));
-            tooltip.add(Component.literal("В интерфейсе машины есть переключатель «Автоматическая разборка». ")
+            tooltip.add(label("boss_simulation.toggle_hint")
                     .withStyle(ChatFormatting.YELLOW));
-            tooltip.add(Component.literal("Если он включён, все награды, которые поддерживают разборку, сразу превращаются в материалы Apotheosis.")
+            tooltip.add(label("boss_simulation.auto_salvage_hint")
                     .withStyle(ChatFormatting.GRAY));
-            tooltip.add(Component.literal("Самоцветы тоже разбираются, если для них предусмотрен результат разборки. Остальные награды выходят без изменений.")
+            tooltip.add(label("boss_simulation.gem_hint")
                     .withStyle(ChatFormatting.DARK_GRAY));
             return;
         }
 
         if (BOSS_SIMULATION_CASING_ID.equals(id)) {
             if (!tooltip.isEmpty()) {
-                tooltip.set(0, Component.literal("Корпус камеры симуляции")
+                tooltip.set(0, Component.translatable("block.cointcoregto.boss_simulation_casing")
                         .withStyle(ChatFormatting.WHITE));
             }
-            tooltip.add(Component.literal("Используется для постройки Камеры симуляции боссов.")
+            tooltip.add(label("boss_simulation.casing_hint")
                     .withStyle(ChatFormatting.GRAY));
             return;
         }
 
         BossSimulationMode.fromStack(stack).ifPresent(mode -> {
             String dimensionName = switch (mode) {
-                case OVERWORLD -> "Верхний мир";
-                case NETHER -> "Ад";
-                case END -> "Энд";
+                case OVERWORLD -> text("boss_simulation.overworld");
+                case NETHER -> text("boss_simulation.nether");
+                case END -> text("boss_simulation.end");
             };
-            tooltip.add(Component.literal("Выбирает боссов измерения: " + dimensionName + ".")
+            tooltip.add(label("boss_simulation.dimension", dimensionName)
                     .withStyle(ChatFormatting.GRAY));
-            tooltip.add(Component.literal("Поместите во входную шину предметов Камеры симуляции боссов.")
+            tooltip.add(label("boss_simulation.selector_input")
                     .withStyle(ChatFormatting.DARK_GRAY));
-            tooltip.add(Component.literal("Не расходуется при работе машины.")
+            tooltip.add(label("boss_simulation.selector_reusable")
                     .withStyle(ChatFormatting.DARK_GRAY));
         });
     }
@@ -219,7 +224,7 @@ public final class BossSimulationEvents {
     private static void blockUse(net.minecraft.world.entity.player.Player player) {
         if (player.level().isClientSide) return;
         player.displayClientMessage(
-                Component.literal("Прямое использование Призывателя боссов отключено. Используйте Камеру симуляции боссов.")
+                label("boss_simulation.direct_summon_disabled")
                         .withStyle(ChatFormatting.RED),
                 true
         );

@@ -430,8 +430,8 @@ public class GuiCardTable extends CardScreen {
                 state.phase == PacketCardState.PHASE_LOBBY ? 100 : actionWidth,
                 20,
                 tr("cointcoregto.cards.leave")));
-        if (state.you >= 0) addCardButton(new CardButton(B_WATCH, width - 110, 5, 105, 20, "Наблюдать"));
-        addCardButton(new CardButton(B_GAMES, 5, 5, 105, 20, "Список игр"));
+        if (state.you >= 0) addCardButton(new CardButton(B_WATCH, width - 110, 5, 105, 20, I18n.get("cointcoregto.cards.watch")));
+        addCardButton(new CardButton(B_GAMES, 5, 5, 105, 20, I18n.get("cointcoregto.cards.games")));
         updateActionAvailability();
     }
 
@@ -562,7 +562,7 @@ public class GuiCardTable extends CardScreen {
     @Override
     protected void renderTable(int mx, int my, float partial) {
         renderBackground(graphics);
-        if (state.you < 0) graphics.drawCenteredString(font, "Наблюдатель", width / 2, 8, 0xDDDDDD);
+        if (state.you < 0) graphics.drawCenteredString(font, I18n.get("cointcoregto.table.spectator"), width / 2, 8, 0xDDDDDD);
         long now = System.currentTimeMillis();
         pulses.removeIf(pulse -> now >= pulse.start + PULSE_MS);
         exchanges.removeIf(exchange -> now >= exchange.end);
@@ -1074,7 +1074,7 @@ public class GuiCardTable extends CardScreen {
             case 5 -> I18n.get("cointcoregto.cards.log.pass", who);
             case 6 -> I18n.get("cointcoregto.cards.log.timeout", who);
             case 7 -> "§6" + I18n.get("cointcoregto.cards.log.win", line.name);
-            case 11 -> "§c" + line.name + " выбывает: осталось карт — " + line.card;
+            case 11 -> "§c" + I18n.get("cointcoregto.cards.log.eliminate", line.name, line.card);
             case 8 -> "§e" + I18n.get("cointcoregto.cards.log.call", line.name);
             case 9 -> "§c"
                 + I18n.get("cointcoregto.cards.log.missed", line.name, line.card);

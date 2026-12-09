@@ -5,7 +5,7 @@ import com.gregtechceu.gtceu.api.machine.MultiblockMachineDefinition;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 
 public final class BossSimulationMetaMachineBlock extends MetaMachineBlock {
-    public static final String DISPLAY_NAME = "Камера симуляции боссов";
+    public static final String DESCRIPTION_ID = "block.cointcoregto.boss_simulation_chamber";
 
     public BossSimulationMetaMachineBlock(
             BlockBehaviour.Properties properties,
@@ -16,6 +16,6 @@ public final class BossSimulationMetaMachineBlock extends MetaMachineBlock {
 
     @Override
     public String getDescriptionId() {
-        return DISPLAY_NAME;
+        return DESCRIPTION_ID;
     }
 }

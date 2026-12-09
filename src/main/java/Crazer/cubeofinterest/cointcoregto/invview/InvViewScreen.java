@@ -7,6 +7,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 public final class InvViewScreen extends AbstractContainerScreen<InvViewMenu> {
     private Button mainButton;
     private Button enderButton;
@@ -26,10 +29,10 @@ public final class InvViewScreen extends AbstractContainerScreen<InvViewMenu> {
         imageHeight = menu.showsViewerInventory() ? 226 : 144;
         super.init();
 
-        mainButton = addRenderableWidget(Button.builder(Component.literal("Инвентарь"), button -> switchMode(InvViewMode.MAIN, 0))
+        mainButton = addRenderableWidget(Button.builder(label("inventory_view.main"), button -> switchMode(InvViewMode.MAIN, 0))
                 .bounds(leftPos + 8, topPos + 20, 68, 20)
                 .build());
-        enderButton = addRenderableWidget(Button.builder(Component.literal("Эндер"), button -> switchMode(InvViewMode.ENDER, 0))
+        enderButton = addRenderableWidget(Button.builder(label("inventory_view.ender"), button -> switchMode(InvViewMode.ENDER, 0))
                 .bounds(leftPos + 78, topPos + 20, 58, 20)
                 .build());
         curiosButton = addRenderableWidget(Button.builder(Component.literal("Curios"), button -> switchMode(InvViewMode.CURIOS, 0))
@@ -112,10 +115,10 @@ public final class InvViewScreen extends AbstractContainerScreen<InvViewMenu> {
         int stateColor = menu.offline() ? 0xFFB45F : 0x62FF85;
         graphics.drawString(font, menu.targetName(), 9, 7, 0xFFFFFF, false);
         graphics.drawString(font, state, 84, 7, stateColor, false);
-        graphics.drawString(font, menu.editable() ? "Редактирование" : "Только просмотр", 9, 123,
+        graphics.drawString(font, menu.editable() ? text("inventory_view.editable") : text("inventory_view.read_only"), 9, 123,
                 menu.editable() ? 0x7DFF9A : 0xFFD36F, false);
         if (menu.showsViewerInventory()) {
-            graphics.drawString(font, "Ваш инвентарь", 9, 135, 0xBFC9D8, false);
+            graphics.drawString(font, text("inventory_view.own_inventory"), 9, 135, 0xBFC9D8, false);
         }
 
         if (menu.mode() == InvViewMode.CURIOS) {
@@ -123,7 +126,7 @@ public final class InvViewScreen extends AbstractContainerScreen<InvViewMenu> {
                 graphics.drawString(font, (menu.page() + 1) + "/" + menu.pageCount(), 145, 7, 0xBFC9D8, false);
             }
             if (menu.targetSlotCount() == 0) {
-                graphics.drawString(font, "Curios-слоты не найдены", 12, 54, 0xBFC9D8, false);
+                graphics.drawString(font, text("inventory_view.no_curios"), 12, 54, 0xBFC9D8, false);
             } else if (hoveredSlot != null) {
                 int index = menu.slots.indexOf(hoveredSlot);
                 String label = menu.targetSlotLabel(index);

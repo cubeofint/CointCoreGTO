@@ -25,6 +25,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 public class CointRadioBlock extends BaseEntityBlock {
     public static final BooleanProperty ACTIVE = BooleanProperty.create("active");
 
@@ -111,7 +113,7 @@ public class CointRadioBlock extends BaseEntityBlock {
 
         if (!CointRadioConfig.isEnabled()) {
             player.displayClientMessage(
-                    Component.literal("§c[CointMusic] Радио отключено в конфиге."),
+                    label("radio.disabled"),
                     true
             );
             return InteractionResult.SUCCESS;
@@ -121,7 +123,7 @@ public class CointRadioBlock extends BaseEntityBlock {
 
         if (!(blockEntity instanceof CointRadioBlockEntity radio)) {
             player.displayClientMessage(
-                    Component.literal("§c[CointMusic] Ошибка радио."),
+                    label("radio.error"),
                     true
             );
             return InteractionResult.SUCCESS;
@@ -131,7 +133,7 @@ public class CointRadioBlock extends BaseEntityBlock {
             String nextStation = radio.nextStation();
 
             player.displayClientMessage(
-                    Component.literal("§e[CointMusic] Следующая станция: §f" + CointRadioConfig.getStationName(nextStation)),
+                    label("radio.next_station_notice", CointRadioConfig.getStationName(nextStation)),
                     true
             );
 
@@ -170,8 +172,4 @@ public class CointRadioBlock extends BaseEntityBlock {
         super.onRemove(state, level, pos, newState, isMoving);
     }
 
-    @Override
-    public net.minecraft.network.chat.MutableComponent getName() {
-        return net.minecraft.network.chat.Component.literal("Радио");
-    }
 }

@@ -20,6 +20,8 @@ import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 public final class BossSimulationChamberMachine extends WorkableElectricMultiblockMachine
         implements ICustomRecipeLogicHolder {
 
@@ -50,7 +52,7 @@ public final class BossSimulationChamberMachine extends WorkableElectricMultiblo
 
     @Override
     public Component getTitle() {
-        return Component.literal("Камера симуляции боссов");
+        return Component.translatable(BossSimulationMetaMachineBlock.DESCRIPTION_ID);
     }
 
     public boolean isAutoSalvage() {
@@ -74,17 +76,15 @@ public final class BossSimulationChamberMachine extends WorkableElectricMultiblo
                 this::isAutoSalvage,
                 (clickData, enabled) -> setAutoSalvage(enabled)
         ).setTooltipsSupplier(enabled -> List.of(
-                Component.literal("Автоматическая разборка")
+                label("boss_simulation.auto_salvage")
                         .withStyle(ChatFormatting.YELLOW),
-                Component.literal(enabled ? "Включена" : "Выключена")
+                label(enabled ? "boss_simulation.enabled" : "boss_simulation.disabled")
                         .withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED),
-                Component.literal(enabled
-                                ? "Все разборные награды из новых симуляций сразу превращаются в материалы Apotheosis."
-                                : "Награды из новых симуляций выходят без разборки.")
+                label(enabled ? "boss_simulation.salvage_enabled_hint" : "boss_simulation.salvage_disabled_hint")
                         .withStyle(ChatFormatting.GRAY),
-                Component.literal("Самоцветы тоже разбираются, если это поддерживает Apotheosis. Остальные награды выходят без изменений.")
+                label("boss_simulation.gems")
                         .withStyle(ChatFormatting.DARK_GRAY),
-                Component.literal("Изменение применяется со следующего цикла.")
+                label("boss_simulation.next_cycle")
                         .withStyle(ChatFormatting.DARK_GRAY)
         ));
 
@@ -94,8 +94,8 @@ public final class BossSimulationChamberMachine extends WorkableElectricMultiblo
     @Override
     public void addDisplayText(List<Component> textList) {
         super.addDisplayText(textList);
-        textList.add(Component.literal("Автоматическая разборка: ")
-                .append(Component.literal(autoSalvage ? "включена" : "выключена")
+        textList.add(label("boss_simulation.salvage_status",
+                label(autoSalvage ? "boss_simulation.active" : "boss_simulation.inactive")
                         .withStyle(autoSalvage ? ChatFormatting.GREEN : ChatFormatting.RED)));
     }
 

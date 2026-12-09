@@ -8,6 +8,8 @@ import net.minecraftforge.api.distmarker.OnlyIn;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 @OnlyIn(Dist.CLIENT)
 public final class CointRadioClientPacketHandler {
     private static String currentRadioId = "";
@@ -49,7 +51,7 @@ public final class CointRadioClientPacketHandler {
         boolean wasPlaying = CointRadioPlayer.isPlaying();
 
         if (!wasPlaying) {
-            sendClientMessage("§e[CointMusic] Станция: §f" + stationId, true);
+            sendClientMessage(text("radio.now_playing", stationId), true);
             return;
         }
 

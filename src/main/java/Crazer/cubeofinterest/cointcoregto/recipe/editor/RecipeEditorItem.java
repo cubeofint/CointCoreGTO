@@ -18,6 +18,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.UUID;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 public final class RecipeEditorItem extends Item {
     public static final String EDIT_PERMISSION = "cointcoregto.recipe_editor";
 
@@ -122,11 +124,6 @@ public final class RecipeEditorItem extends Item {
     }
 
     @Override
-    public Component getName(ItemStack stack) {
-        return Component.literal("Coint Recipe Editor");
-    }
-
-    @Override
     public boolean isFoil(ItemStack stack) {
         return true;
     }
@@ -138,21 +135,21 @@ public final class RecipeEditorItem extends Item {
             List<Component> tooltip,
             TooltipFlag flag
     ) {
-        tooltip.add(Component.literal("Визуальный редактор GT/GTO рецептов")
+        tooltip.add(label("recipe_editor.tooltip.description")
                 .withStyle(ChatFormatting.AQUA));
-        tooltip.add(Component.literal("ПКМ по GT/GTO механизму: автоматически выбрать recipe type")
+        tooltip.add(label("recipe_editor.tooltip.machine")
                 .withStyle(ChatFormatting.GREEN));
-        tooltip.add(Component.literal("ПКМ по обычному верстаку: режим shaped/shapeless crafting")
+        tooltip.add(label("recipe_editor.tooltip.crafting")
                 .withStyle(ChatFormatting.AQUA));
-        tooltip.add(Component.literal("ПКМ в воздух: открыть с типом gtceu:assembler")
+        tooltip.add(label("recipe_editor.tooltip.assembler")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("Доступ: Creative / OP / LP " + EDIT_PERMISSION)
+        tooltip.add(label("recipe_editor.tooltip.access", EDIT_PERMISSION)
                 .withStyle(ChatFormatting.GOLD));
-        tooltip.add(Component.literal("JSON: config/cointcoregto/gto_recipes/editor/")
+        tooltip.add(label("recipe_editor.tooltip.directory", "config/cointcoregto/gto_recipes/editor/")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("Crafting: JSON хранится на сервере и синхронизируется в EMI автоматически")
+        tooltip.add(label("recipe_editor.tooltip.crafting_sync")
                 .withStyle(ChatFormatting.GREEN));
-        tooltip.add(Component.literal("GT/GTO: после сохранения пока нужен полный перезапуск клиента и сервера")
+        tooltip.add(label("recipe_editor.tooltip.restart")
                 .withStyle(ChatFormatting.YELLOW));
     }
 }

@@ -15,25 +15,16 @@ public final class BossSimulationItems {
     @SubscribeEvent
     public static void registerItems(RegisterEvent event) {
         event.register(ForgeRegistries.Keys.ITEMS, helper -> {
-            helper.register(
-                    new ResourceLocation(BossSimulationMode.MOD_ID, "overworld_simulation"),
-                    selector("Симуляция Овера")
-            );
-            helper.register(
-                    new ResourceLocation(BossSimulationMode.MOD_ID, "nether_simulation"),
-                    selector("Симуляция Ада")
-            );
-            helper.register(
-                    new ResourceLocation(BossSimulationMode.MOD_ID, "end_simulation"),
-                    selector("Симуляция Энда")
-            );
+            registerSelector(helper, "overworld_simulation");
+            registerSelector(helper, "nether_simulation");
+            registerSelector(helper, "end_simulation");
         });
     }
 
-    private static Item selector(String name) {
-        return new NamedSelectorItem(
+    private static void registerSelector(RegisterEvent.RegisterHelper<Item> helper, String id) {
+        helper.register(new ResourceLocation(BossSimulationMode.MOD_ID, id), new NamedSelectorItem(
                 new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON),
-                name
-        );
+                "item." + BossSimulationMode.MOD_ID + "." + id
+        ));
     }
 }

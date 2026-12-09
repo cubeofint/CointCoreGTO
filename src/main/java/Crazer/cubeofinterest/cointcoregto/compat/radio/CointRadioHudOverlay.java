@@ -13,6 +13,9 @@ import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 @Mod.EventBusSubscriber(
         modid = CointCoreGTO.MODID,
         value = Dist.CLIENT,
@@ -99,7 +102,7 @@ public final class CointRadioHudOverlay {
 
         graphics.drawString(
                 minecraft.font,
-                "§6Радио",
+                text("radio.hud.title"),
                 textX,
                 textY,
                 0xFFFFFF,
@@ -108,7 +111,7 @@ public final class CointRadioHudOverlay {
 
         graphics.drawString(
                 minecraft.font,
-                "§7Станция: §f" + station,
+                label("radio.hud.station", station),
                 textX,
                 textY + 12,
                 0xFFFFFF,
@@ -117,7 +120,7 @@ public final class CointRadioHudOverlay {
 
         graphics.drawString(
                 minecraft.font,
-                "§7Состояние: " + (active ? "§aвключено" : "§cвыключено"),
+                label(active ? "radio.hud.active" : "radio.hud.inactive"),
                 textX,
                 textY + 24,
                 0xFFFFFF,
@@ -126,7 +129,7 @@ public final class CointRadioHudOverlay {
 
         graphics.drawString(
                 minecraft.font,
-                "§7Радиус: §f" + radius,
+                label("radio.hud.radius", radius),
                 textX,
                 textY + 36,
                 0xFFFFFF,

@@ -9,6 +9,8 @@ import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 @Mod.EventBusSubscriber(
         modid = CointCoreGTO.MODID,
         value = Dist.CLIENT,
@@ -32,17 +34,11 @@ public final class AdAstraLandingDenyOverlay {
         Minecraft minecraft = Minecraft.getInstance();
         GuiGraphics graphics = event.getGuiGraphics();
 
-        Component line1 = Component.literal(
-                "Вы не можете приземлиться на данную планету."
-        );
+        Component line1 = label("landing.denied");
 
-        Component line2 = Component.literal(
-                "Вы не выполнили необходимый квест"
-        );
+        Component line2 = label("landing.quest");
 
-        Component line3 = Component.literal(
-                "на открытие варпа в ветке «Поехали»."
-        );
+        Component line3 = label("landing.chapter");
 
         int x = 280;
         int y = 385;

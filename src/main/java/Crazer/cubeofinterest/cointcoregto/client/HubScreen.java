@@ -11,6 +11,9 @@ import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 final class HubScreen extends Screen {
     private static final int PANEL = 0xEE1B2028;
     private static final int ACCENT = 0xFF78DACC;
@@ -22,7 +25,7 @@ final class HubScreen extends Screen {
     private int page, rows, left, top, panelWidth, panelHeight;
 
     HubScreen(Connection connection, List<Entry> entries) {
-        super(Component.literal("Серверы"));
+        super(label("hub.title"));
         this.connection = connection;
         this.entries = entries;
     }
@@ -41,12 +44,12 @@ final class HubScreen extends Screen {
         int footer = top + panelHeight - 23;
         for (int i = 0; i < rows && offset + i < entries.size(); i++) {
             Entry entry = entries.get(offset + i);
-            String status = entry.current() ? "Вы здесь" : switch (entry.phase()) {
-                case ONLINE -> "В сети · " + entry.players();
-                case RESTARTING -> "Рестарт";
-                case OFFLINE -> "Не в сети";
+            Component status = entry.current() ? label("hub.current") : switch (entry.phase()) {
+                case ONLINE -> label("hub.online", entry.players());
+                case RESTARTING -> label("hub.restarting");
+                case OFFLINE -> label("hub.offline");
             };
-            String text = entry.name() + (entry.home() ? " · Ваш сервер" : "") + " — " + status;
+            String text = text(entry.home() ? "hub.home_entry" : "hub.entry", entry.name(), status);
             int textWidth = panelWidth - 32;
             String label = font.width(text) <= textWidth ? text : font.plainSubstrByWidth(text, textWidth - font.width("…")) + "…";
             Button button = Button.builder(Component.literal(label), ignored -> select(entry))
@@ -55,9 +58,9 @@ final class HubScreen extends Screen {
             button.active = entry.available();
             addRenderableWidget(button);
         }
-        addRenderableWidget(Button.builder(Component.literal("Закрыть"), ignored -> onClose())
+        addRenderableWidget(Button.builder(label("common.close"), ignored -> onClose())
                 .bounds(right - 70, top + 6, 60, 18).build());
-        addRenderableWidget(Button.builder(Component.literal("Обновить"), ignored -> ClientHub.request())
+        addRenderableWidget(Button.builder(label("common.refresh"), ignored -> ClientHub.request())
                 .bounds(left + 10, footer, 72, 18).build());
         Button previous = addRenderableWidget(Button.builder(Component.literal("<"), ignored -> setPage(page - 1))
                 .bounds(right - 112, footer, 26, 18).build());
@@ -95,7 +98,7 @@ final class HubScreen extends Screen {
         graphics.fill(left, top, right, top + panelHeight, PANEL);
         graphics.fill(left, top, right, top + 1, ACCENT);
         graphics.drawString(font, title, left + 10, top + 11, 0xFFFFFFFF);
-        if (entries.isEmpty()) graphics.drawCenteredString(font, "Серверы ещё не появились в списке", width / 2, top + 36, MUTED);
+        if (entries.isEmpty()) graphics.drawCenteredString(font, label("hub.empty"), width / 2, top + 36, MUTED);
         graphics.drawCenteredString(font, (page + 1) + " / " + pageCount(), right - 61, top + panelHeight - 18, MUTED);
         super.render(graphics, mouseX, mouseY, partialTick);
     }

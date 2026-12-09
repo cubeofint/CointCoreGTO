@@ -17,6 +17,9 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 /** Client-side remote browser for the server recipe folders. */
 public final class RecipeEditorServerBrowserScreen extends Screen {
     private static final int ROW_HEIGHT = 22;
@@ -42,7 +45,7 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
     private RecipeEditorServerFileService.Entry selected;
     private String loadedPath = "";
     private String loadedJson = "";
-    private String status = "Загрузка списка с сервера...";
+    private String status = text("recipe_editor.browser.loading");
     private boolean statusSuccess = true;
     private int listScroll;
     private int previewScroll;
@@ -61,7 +64,7 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
     private int previewHeight;
 
     public RecipeEditorServerBrowserScreen(Screen parent, boolean crafting) {
-        super(Component.literal("Серверные рецепты CointCoreGTO"));
+        super(label("recipe_editor.browser.title"));
         this.parent = parent;
         this.crafting = crafting;
     }
@@ -83,31 +86,31 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
         previewWidth = panelX + panelWidth - 10 - previewX;
         previewHeight = listHeight;
 
-        searchBox = new EditBox(font, listX, panelY + 30, listWidth, 20, Component.literal("Поиск"));
-        searchBox.setHint(Component.literal("ID / type / путь"));
+        searchBox = new EditBox(font, listX, panelY + 30, listWidth, 20, label("recipe_editor.browser.search"));
+        searchBox.setHint(label("recipe_editor.browser.search_field"));
         searchBox.setResponder(ignored -> rebuildFilter());
         addRenderableWidget(searchBox);
 
         gtoTabButton = Button.builder(Component.literal("GT/GTO"), button -> switchMode(false))
                 .bounds(panelX + panelWidth - 166, panelY + 7, 74, 20)
                 .build();
-        craftingTabButton = Button.builder(Component.literal("Верстак"), button -> switchMode(true))
+        craftingTabButton = Button.builder(label("recipe_editor.browser.crafting"), button -> switchMode(true))
                 .bounds(panelX + panelWidth - 86, panelY + 7, 74, 20)
                 .build();
         addRenderableWidget(gtoTabButton);
         addRenderableWidget(craftingTabButton);
 
         int buttonY = panelY + panelHeight - 42;
-        editButton = Button.builder(Component.literal("Редактировать"), button -> editSelected())
+        editButton = Button.builder(label("recipe_editor.browser.edit"), button -> editSelected())
                 .bounds(listX, buttonY, 100, 20)
                 .build();
-        deleteButton = Button.builder(Component.literal("Удалить"), button -> confirmDeleteStageOne())
+        deleteButton = Button.builder(label("recipe_editor.browser.delete"), button -> confirmDeleteStageOne())
                 .bounds(listX + 106, buttonY, 72, 20)
                 .build();
-        refreshButton = Button.builder(Component.literal("Обновить"), button -> requestList())
+        refreshButton = Button.builder(label("common.refresh"), button -> requestList())
                 .bounds(listX + 184, buttonY, 78, 20)
                 .build();
-        backButton = Button.builder(Component.literal("Назад"), button -> returnToParent())
+        backButton = Button.builder(label("recipe_editor.browser.back"), button -> returnToParent())
                 .bounds(panelX + panelWidth - 80, buttonY, 70, 20)
                 .build();
 
@@ -138,7 +141,7 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
         previewScroll = 0;
         clearPreviewCache();
         statusSuccess = true;
-        status = crafting ? "Открываю серверные рецепты верстака..." : "Открываю серверные GT/GTO-рецепты...";
+        status = crafting ? text("recipe_editor.browser.crafting_opening") : text("recipe_editor.browser.gto_opening");
         updateButtons();
         requestList();
     }
@@ -146,7 +149,7 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
 
     private void requestList() {
         statusSuccess = true;
-        status = "Запрашиваю список файлов...";
+        status = text("recipe_editor.browser.requesting");
         RecipeEditorNetwork.CHANNEL.sendToServer(new RecipeEditorServerFilesRequestPacket(crafting));
     }
 
@@ -181,7 +184,7 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
             clearPreviewCache();
             previewScroll = 0;
             if (loadedJson.length() > 64_000) {
-                status = status + " Файл доступен для просмотра/удаления, но слишком большой для GUI-редактирования.";
+                status = status + text("recipe_editor.browser.too_large");
             }
         } else {
             loadedPath = "";
@@ -229,7 +232,7 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
         clearPreviewCache();
         previewScroll = 0;
         statusSuccess = true;
-        status = "Загружаю JSON: " + entry.relativePath();
+        status = text("recipe_editor.browser.loading_file", entry.relativePath());
         updateButtons();
         RecipeEditorNetwork.CHANNEL.sendToServer(
                 new RecipeEditorServerFileReadPacket(crafting, entry.relativePath())
@@ -244,8 +247,8 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
         RecipeEditorPendingOpen.queue(crafting, loadedPath, loadedJson);
         statusSuccess = true;
         status = crafting
-                ? "Открываю Crafting Recipe Editor..."
-                : "Открываю GT/GTO Recipe Editor...";
+                ? text("recipe_editor.browser.crafting_editor_opening")
+                : text("recipe_editor.browser.gto_editor_opening");
         RecipeEditorNetwork.CHANNEL.sendToServer(new RecipeEditorOpenModePacket(crafting));
     }
 
@@ -262,8 +265,8 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
                     }
                     confirmDeleteStageTwo(path);
                 },
-                Component.literal("Удаление рецепта — подтверждение 1/2"),
-                Component.literal("Удалить файл с сервера? " + path)
+                label("recipe_editor.browser.confirm_first"),
+                label("recipe_editor.browser.delete_question", path)
         ));
     }
 
@@ -275,13 +278,13 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
                         return;
                     }
                     statusSuccess = true;
-                    status = "Удаляю: " + path;
+                    status = text("recipe_editor.browser.deleting", path);
                     RecipeEditorNetwork.CHANNEL.sendToServer(
                             new RecipeEditorServerFileDeletePacket(crafting, path)
                     );
                 },
-                Component.literal("Удаление рецепта — подтверждение 2/2").withStyle(ChatFormatting.RED),
-                Component.literal("Последнее подтверждение: " + path + ". Файл будет удалён физически.")
+                label("recipe_editor.browser.confirm_last").withStyle(ChatFormatting.RED),
+                label("recipe_editor.browser.delete_final", path)
         ));
     }
 
@@ -366,7 +369,7 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xF0161D2A);
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + 2, 0xFF65E6FF);
 
-        Component visibleTitle = Component.literal(crafting ? "Серверные crafting-рецепты" : "Серверные GT/GTO-рецепты");
+        Component visibleTitle = Component.literal(crafting ? text("recipe_editor.browser.crafting_title") : text("recipe_editor.browser.gt_title"));
         graphics.drawString(font, visibleTitle, panelX + 10, panelY + 9, 0xFFFFFF, false);
         String root = crafting
                 ? "config/cointcoregto/crafting_recipes/"
@@ -423,7 +426,7 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
 
     private void renderPreview(GuiGraphics graphics) {
         if (selected == null) {
-            graphics.drawString(font, "Выбери рецепт слева", previewX + 6, previewY + 6, 0xA9B7CC, false);
+            graphics.drawString(font, text("recipe_editor.browser.select"), previewX + 6, previewY + 6, 0xA9B7CC, false);
             return;
         }
 
@@ -452,7 +455,7 @@ public final class RecipeEditorServerBrowserScreen extends Screen {
 
     private List<FormattedCharSequence> previewLines() {
         if (loadedJson.isBlank() || selected == null || !samePath(selected.relativePath(), loadedPath)) {
-            return List.of(Component.literal("Загрузка JSON...").getVisualOrderText());
+            return List.of(label("recipe_editor.browser.loading_json").getVisualOrderText());
         }
 
         int wrapWidth = Math.max(80, previewWidth - 12);

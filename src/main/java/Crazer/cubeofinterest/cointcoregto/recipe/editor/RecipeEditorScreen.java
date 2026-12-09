@@ -28,6 +28,9 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.Arrays;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEditorMenu> {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final int MAX_ITEM_COUNT = Integer.MAX_VALUE;
@@ -163,17 +166,17 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
                 .build();
         addRenderableWidget(notConsumableButton);
 
-        saveButton = Button.builder(Component.literal("Сохранить JSON"), button -> saveRecipe())
+        saveButton = Button.builder(label("recipe_editor.save_json"), button -> saveRecipe())
                 .bounds(leftPos + 151, topPos + 213, 92, 20)
                 .build();
         addRenderableWidget(saveButton);
 
-        clearButton = Button.builder(Component.literal("Очистить"), button -> clearEditor())
+        clearButton = Button.builder(label("recipe_editor.clear"), button -> clearEditor())
                 .bounds(leftPos + 249, topPos + 213, 76, 20)
                 .build();
         addRenderableWidget(clearButton);
 
-        serverFilesButton = Button.builder(Component.literal("Рецепты сервера"), button -> openServerBrowser())
+        serverFilesButton = Button.builder(label("recipe_editor.server_recipes"), button -> openServerBrowser())
                 .bounds(leftPos + 331, topPos + 213, 139, 20)
                 .build();
         addRenderableWidget(serverFilesButton);
@@ -185,7 +188,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
                 && statusText.isBlank()
                 && !RecipeEditorMenu.DEFAULT_RECIPE_TYPE.equals(menu.getInitialRecipeType())) {
             statusSuccess = true;
-            statusText = "Recipe type автоматически выбран по механизму: " + menu.getInitialRecipeType();
+            statusText = text("recipe_editor.detected_type", menu.getInitialRecipeType());
         }
     }
 
@@ -308,7 +311,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
         if (fluidSelection) {
             fluidAmounts[selectedFluidSlot] = parsePositiveLong(amountBox.getValue(), "Amount (mB)");
         } else {
-            itemCounts[selectedGhostSlot] = parsePositiveInt(amountBox.getValue(), "Count");
+            itemCounts[selectedGhostSlot] = parsePositiveInt(amountBox.getValue(), text("recipe_editor.count"));
         }
     }
 
@@ -325,8 +328,8 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
             ));
             statusSuccess = true;
             statusText = editingRelativePath.isBlank()
-                    ? "Отправлено на сохранение..."
-                    : "Отправлено обновление серверного файла...";
+                    ? text("recipe_editor.saving")
+                    : text("recipe_editor.updating");
         } catch (IllegalArgumentException exception) {
             statusSuccess = false;
             statusText = exception.getMessage();
@@ -339,10 +342,10 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
         String id = idBox.getValue().trim();
         String type = typeBox.getValue().trim();
         if (id.isEmpty()) {
-            throw new IllegalArgumentException("Укажи ID рецепта");
+            throw new IllegalArgumentException(text("recipe_editor.id_required"));
         }
         if (type.isEmpty()) {
-            throw new IllegalArgumentException("Укажи тип рецепта");
+            throw new IllegalArgumentException(text("recipe_editor.type_required"));
         }
 
         JsonObject recipe = preservedRecipeFields == null ? new JsonObject() : preservedRecipeFields.deepCopy();
@@ -351,12 +354,12 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
         recipe.addProperty("type", type);
         recipe.addProperty("id", id);
 
-        recipe.addProperty("duration", parsePositiveInt(durationBox.getValue(), "Duration"));
+        recipe.addProperty("duration", parsePositiveInt(durationBox.getValue(), text("recipe_editor.duration")));
         recipe.addProperty("eut", parseLong(eutBox.getValue(), 0L));
 
         int circuit = parseInt(circuitBox.getValue(), 0);
         if (circuit < 0 || circuit > 32) {
-            throw new IllegalArgumentException("Circuit должен быть от 0 до 32");
+            throw new IllegalArgumentException(text("recipe_editor.invalid_circuit"));
         }
         if (circuit != 0) {
             recipe.addProperty("circuit", circuit);
@@ -372,7 +375,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
             recipe.addProperty("blast_furnace_temp", blast);
         }
 
-        int heat = parseNonNegativeInt(heatBox.getValue(), "Нагрев K");
+        int heat = parseNonNegativeInt(heatBox.getValue(), text("recipe_editor.heat"));
         if (heat > 0) {
             recipe.addProperty("heat", heat);
         }
@@ -382,7 +385,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
             recipe.addProperty("mana_per_tick", mana);
         }
 
-        int temperature = parseNonNegativeInt(temperatureBox.getValue(), "Темп. K");
+        int temperature = parseNonNegativeInt(temperatureBox.getValue(), text("recipe_editor.temperature"));
         if (temperature > 0) {
             recipe.addProperty("temperature", temperature);
         }
@@ -430,10 +433,10 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
         }
 
         if (itemInputs.size() == 0 && fluidInputs.size() == 0) {
-            throw new IllegalArgumentException("Добавь хотя бы один вход");
+            throw new IllegalArgumentException(text("recipe_editor.input_required"));
         }
         if (itemOutputs.size() == 0 && fluidOutputs.size() == 0) {
-            throw new IllegalArgumentException("Добавь хотя бы один выход");
+            throw new IllegalArgumentException(text("recipe_editor.output_required"));
         }
 
         return recipe;
@@ -442,7 +445,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
     private JsonObject itemEntry(ItemStack stack, int slot, boolean input) {
         int count = itemCounts[slot];
         if (count <= 0) {
-            throw new IllegalArgumentException("Count в item-слоте " + (slot + 1) + " должен быть > 0");
+            throw new IllegalArgumentException(text("recipe_editor.item_positive", slot + 1));
         }
 
         JsonObject entry = new JsonObject();
@@ -450,11 +453,11 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
             entry.addProperty("tag", itemInputTags[slot]);
         } else {
             if (stack == null || stack.isEmpty()) {
-                throw new IllegalArgumentException("Пустой item slot " + (slot + 1));
+                throw new IllegalArgumentException(text("recipe_editor.empty_item_slot", slot + 1));
             }
             ResourceLocation itemId = ForgeRegistries.ITEMS.getKey(stack.getItem());
             if (itemId == null) {
-                throw new IllegalArgumentException("Не удалось определить ID предмета в слоте " + (slot + 1));
+                throw new IllegalArgumentException(text("recipe_editor.unknown_item_slot", slot + 1));
             }
             entry.addProperty("item", itemId.toString());
             if (stack.hasTag() && stack.getTag() != null) {
@@ -478,12 +481,12 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
     private JsonObject fluidEntry(int slot, boolean input) {
         ResourceLocation fluidId = fluidIds[slot];
         if (fluidId == null) {
-            throw new IllegalArgumentException("Пустой fluid slot " + (slot + 1));
+            throw new IllegalArgumentException(text("recipe_editor.empty_fluid_slot", slot + 1));
         }
 
         long amount = fluidAmounts[slot];
         if (amount <= 0L) {
-            throw new IllegalArgumentException("Fluid amount должен быть > 0");
+            throw new IllegalArgumentException(text("recipe_editor.positive_fluid_amount"));
         }
 
         JsonObject entry = new JsonObject();
@@ -507,7 +510,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
             JsonObject recipe = JsonParser.parseString(rawJson).getAsJsonObject();
             String type = requiredString(recipe, "type");
             if ("minecraft:crafting_shaped".equals(type) || "minecraft:crafting_shapeless".equals(type)) {
-                throw new IllegalArgumentException("Это верстачный рецепт; открой его через Crafting Recipe Editor");
+                throw new IllegalArgumentException(text("recipe_editor.crafting_recipe"));
             }
 
             JsonArray itemInputs = optionalArray(recipe, "item_inputs");
@@ -516,16 +519,14 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
             JsonArray fluidOutputs = optionalArray(recipe, "fluid_outputs");
 
             if (itemInputs.size() > RecipeEditorMenu.INPUT_SLOT_COUNT) {
-                throw new IllegalArgumentException("В рецепте " + itemInputs.size() + " item inputs, GUI вмещает только "
-                        + RecipeEditorMenu.INPUT_SLOT_COUNT);
+                throw new IllegalArgumentException(text("recipe_editor.too_many_inputs", itemInputs.size(), RecipeEditorMenu.INPUT_SLOT_COUNT));
             }
             int outputCapacity = RecipeEditorMenu.GHOST_SLOT_COUNT - RecipeEditorMenu.INPUT_SLOT_COUNT;
             if (itemOutputs.size() > outputCapacity) {
-                throw new IllegalArgumentException("В рецепте " + itemOutputs.size() + " item outputs, GUI вмещает только "
-                        + outputCapacity);
+                throw new IllegalArgumentException(text("recipe_editor.too_many_outputs", itemOutputs.size(), outputCapacity));
             }
             if (fluidInputs.size() > FLUID_INPUT_SLOT_COUNT || fluidOutputs.size() > FLUID_OUTPUT_SLOT_COUNT) {
-                throw new IllegalArgumentException("Слишком много fluid inputs/outputs для GUI");
+                throw new IllegalArgumentException(text("recipe_editor.too_many_fluids"));
             }
 
             clearRecipeData();
@@ -561,7 +562,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
             editingRelativePath = relativePath == null ? "" : relativePath;
             refreshSelectedControls();
             statusSuccess = true;
-            statusText = "Открыт серверный файл: " + editingRelativePath;
+            statusText = text("recipe_editor.opened_file", editingRelativePath);
             return true;
         } catch (Throwable throwable) {
             statusSuccess = false;
@@ -572,7 +573,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
 
     private void loadItemEntry(int slot, JsonObject entry, boolean input) {
         if (entry == null) {
-            throw new IllegalArgumentException("Пустая item entry");
+            throw new IllegalArgumentException(text("recipe_editor.empty_item"));
         }
 
         ItemStack display = ItemStack.EMPTY;
@@ -599,7 +600,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
                         display.setTag(TagParser.parseTag(rawNbt));
                     } catch (CommandSyntaxException exception) {
                         throw new IllegalArgumentException(
-                                "Некорректный NBT для " + itemId + ": " + exception.getMessage(),
+                                text("recipe_editor.invalid_nbt", itemId, exception.getMessage()),
                                 exception
                         );
                     }
@@ -625,10 +626,10 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
         String rawFluidId = requiredString(entry, "fluid");
         ResourceLocation fluidId = ResourceLocation.tryParse(rawFluidId);
         if (fluidId == null) {
-            throw new IllegalArgumentException("Некорректный ID жидкости: " + rawFluidId);
+            throw new IllegalArgumentException(text("recipe_editor.invalid_fluid_id", rawFluidId));
         }
         if (ForgeRegistries.FLUIDS.getValue(fluidId) == null) {
-            throw new IllegalArgumentException("Неизвестная жидкость: " + fluidId);
+            throw new IllegalArgumentException(text("recipe_editor.unknown_fluid", fluidId));
         }
         fluidIds[slot] = fluidId;
         fluidAmounts[slot] = Math.max(1L, optionalLong(entry, "amount", 1L));
@@ -645,11 +646,11 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
     private ItemStack stackFromItemId(String rawId) {
         ResourceLocation id = ResourceLocation.tryParse(rawId);
         if (id == null) {
-            throw new IllegalArgumentException("Некорректный ID предмета: " + rawId);
+            throw new IllegalArgumentException(text("recipe_editor.invalid_item_id", rawId));
         }
         Item item = ForgeRegistries.ITEMS.getValue(id);
         if (item == null) {
-            throw new IllegalArgumentException("Неизвестный предмет: " + id);
+            throw new IllegalArgumentException(text("recipe_editor.unknown_item", id));
         }
         return new ItemStack(item, 1);
     }
@@ -689,18 +690,18 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
         }
         JsonElement element = object.get(field);
         if (!element.isJsonArray()) {
-            throw new IllegalArgumentException(field + " должен быть массивом");
+            throw new IllegalArgumentException(text("recipe_editor.field_array", field));
         }
         return element.getAsJsonArray();
     }
 
     private static String requiredString(JsonObject object, String field) {
         if (object == null || !object.has(field)) {
-            throw new IllegalArgumentException("В JSON нет поля " + field);
+            throw new IllegalArgumentException(text("recipe_editor.field_missing", field));
         }
         String value = object.get(field).getAsString().trim();
         if (value.isEmpty()) {
-            throw new IllegalArgumentException("Поле " + field + " пустое");
+            throw new IllegalArgumentException(text("recipe_editor.field_empty", field));
         }
         return value;
     }
@@ -741,7 +742,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
         fluidSelection = false;
         refreshSelectedControls();
         statusSuccess = true;
-        statusText = "Форма очищена";
+        statusText = text("recipe_editor.cleared");
     }
 
     public int getItemTargetScreenX(int index) {
@@ -866,7 +867,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
                     fluidNotConsumable[fluidSlot] = false;
                 }
                 statusSuccess = true;
-                statusText = "Fluid slot очищен";
+                statusText = text("recipe_editor.fluid_cleared");
             }
             refreshSelectedControls();
             return true;
@@ -1039,43 +1040,43 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         graphics.drawString(font, title, 10, 8, 0xFFFFFF, false);
-        graphics.drawString(font, "Recipe ID", 12, 14, 0xA9B7CC, false);
-        graphics.drawString(font, "Recipe type (ПКМ по машине = auto)", 224, 14, 0xA9B7CC, false);
-        graphics.drawString(font, "ITEM INPUTS 4x4", 12, 48, 0x6FE9FF, false);
-        graphics.drawString(font, "ITEM OUTPUTS 4x4", 398, 48, 0xFFD36F, false);
+        graphics.drawString(font, text("recipe_editor.recipe_id"), 12, 14, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.machine_type"), 224, 14, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.item_inputs"), 12, 48, 0x6FE9FF, false);
+        graphics.drawString(font, text("recipe_editor.item_outputs"), 398, 48, 0xFFD36F, false);
 
-        graphics.drawString(font, "Duration", 92, 48, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.duration"), 92, 48, 0xA9B7CC, false);
         graphics.drawString(font, "EU/t", 164, 48, 0xA9B7CC, false);
-        graphics.drawString(font, "Circuit", 242, 48, 0xA9B7CC, false);
-        graphics.drawString(font, "Priority", 306, 48, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.circuit"), 242, 48, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.priority"), 306, 48, 0xA9B7CC, false);
 
-        graphics.drawString(font, fluidSelection ? "Amount mB" : "Count", 92, 75, 0xA9B7CC, false);
-        graphics.drawString(font, "Chance", 164, 75, 0xA9B7CC, false);
-        graphics.drawString(font, "Tier +", 242, 75, 0xA9B7CC, false);
+        graphics.drawString(font, fluidSelection ? text("recipe_editor.fluid_amount") : text("recipe_editor.count"), 92, 75, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.chance"), 164, 75, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.tier_bonus"), 242, 75, 0xA9B7CC, false);
 
         graphics.drawString(font, "EBF/Coil K", 92, 102, 0xA9B7CC, false);
-        graphics.drawString(font, "Нагрев K", 164, 102, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.heat"), 164, 102, 0xA9B7CC, false);
         graphics.drawString(font, "Mana/t", 236, 102, 0xA9B7CC, false);
-        graphics.drawString(font, "Темп. K", 318, 102, 0xA9B7CC, false);
+        graphics.drawString(font, text("recipe_editor.temperature"), 318, 102, 0xA9B7CC, false);
 
         graphics.drawString(font, selectedDescription(), 92, 135, 0xFFFFFF, false);
-        graphics.drawString(font, "FLUID IN 3x3", 10, 148, 0x6FE9FF, false);
-        graphics.drawString(font, "FLUID OUT 3x3", 410, 148, 0xFFD36F, false);
+        graphics.drawString(font, text("recipe_editor.fluid_inputs"), 10, 148, 0x6FE9FF, false);
+        graphics.drawString(font, text("recipe_editor.fluid_outputs"), 410, 148, 0xFFD36F, false);
 
         String[] parameterHelp = getParameterHelp(mouseX, mouseY);
         if (parameterHelp != null) {
             graphics.drawString(font, parameterHelp[0], 86, 157, 0xD7E4F5, false);
             graphics.drawString(font, parameterHelp[1], 86, 169, 0x9FB0C6, false);
         } else {
-            graphics.drawString(font, "Наведи на любое поле — здесь появится пояснение", 86, 157, 0x9FB0C6, false);
-            graphics.drawString(font, "Fluid: drag из EMI; ЛКМ выбрать; ПКМ очистить; колесо ±1B, Shift ±100B", 86, 169, 0x8291A6, false);
+            graphics.drawString(font, text("recipe_editor.help.hover"), 86, 157, 0x9FB0C6, false);
+            graphics.drawString(font, text("recipe_editor.help.fluid_controls"), 86, 169, 0x8291A6, false);
         }
 
         if (!statusText.isBlank()) {
             String visible = statusText.length() > 82 ? statusText.substring(0, 82) + "..." : statusText;
             graphics.drawString(font, visible, 86, 190, statusSuccess ? 0x6FFF8B : 0xFF7070, false);
         } else {
-            graphics.drawString(font, "Item: drag из EMI; колесо ±1, Shift ±64; Assembly Line поддерживает 16 inputs", 86, 190, 0x8291A6, false);
+            graphics.drawString(font, text("recipe_editor.help.item_controls"), 86, 190, 0x8291A6, false);
         }
 
         graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0xCCCCCC, false);
@@ -1103,66 +1104,66 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
         int y = mouseY - topPos;
 
         if (inside(x, y, 10, 13, 204, 31)) {
-            return help("Recipe ID -> id", "Уникальный ResourceLocation: namespace:path. Например cointcoregto:my_motor.");
+            return help(text("recipe_editor.help.id_t"), text("recipe_editor.help.id"));
         }
         if (inside(x, y, 222, 13, 256, 31)) {
-            return help("Recipe type -> type", "Тип машины/рецепта. ПКМ редактором по GT/GTO машине подставляет его автоматически.");
+            return help(text("recipe_editor.help.type_t"), text("recipe_editor.help.type"));
         }
         if (inside(x, y, 90, 47, 70, 31)) {
-            return help("Duration -> duration", "Длительность в тиках: 20 ticks = 1 секунда.");
+            return help(text("recipe_editor.help.duration_t"), text("recipe_editor.help.duration"));
         }
         if (inside(x, y, 162, 47, 76, 31)) {
-            return help("EU/t -> eut", "Энергия за тик. Итоговая EU = |EU/t| x duration.");
+            return help("EU/t -> eut", text("recipe_editor.help.energy"));
         }
         if (inside(x, y, 240, 47, 62, 31)) {
-            return help("Circuit -> circuit", "Integrated Circuit meta 1..32. 0 = circuit не добавляется.");
+            return help(text("recipe_editor.help.circuit_t"), text("recipe_editor.help.circuit"));
         }
         if (inside(x, y, 304, 47, 76, 31)) {
-            return help("Priority -> priority", "Приоритет выбора рецепта при совпадающих входах. 0 = стандартный.");
+            return help(text("recipe_editor.help.priority_t"), text("recipe_editor.help.priority"));
         }
         if (inside(x, y, 90, 74, 70, 31)) {
             return fluidSelection
-                    ? help("Amount mB -> fluid amount", "Количество выбранной жидкости. 1000 mB = 1 bucket; поддерживается long.")
-                    : help("Count -> item count", "Количество выбранного предмета. Может быть >64, максимум 2 147 483 647.");
+                    ? help(text("recipe_editor.help.fluid_amount_t"), text("recipe_editor.help.fluid_amount"))
+                    : help(text("recipe_editor.help.item_count_t"), text("recipe_editor.help.item_count"));
         }
         if (inside(x, y, 162, 74, 76, 31)) {
-            return help("Chance -> chance", "Шанс 0..10000: 10000=100%, 2500=25%. Применяется к выбранному item/fluid.");
+            return help(text("recipe_editor.help.chance_t"), text("recipe_editor.help.chance"));
         }
         if (inside(x, y, 240, 74, 62, 31)) {
-            return help("Tier + -> tier_chance_boost", "Добавка к chance за уровень машины. Обычно 0, если рецепт не должен масштабировать шанс.");
+            return help(text("recipe_editor.help.tier_t"), text("recipe_editor.help.tier"));
         }
         if (inside(x, y, 304, 74, 76, 31)) {
-            return help("NC -> not_consumable", "Только для входов: ингредиент/жидкость требуется, но не расходуется.");
+            return help("NC -> not_consumable", text("recipe_editor.help.nc"));
         }
         if (inside(x, y, 90, 101, 70, 31)) {
-            return help("EBF/Coil K -> blast_furnace_temp", "Температура катушек EBF/coil-машин. Для обычного Assembler обычно не используется.");
+            return help("EBF/Coil K -> blast_furnace_temp", text("recipe_editor.help.coil"));
         }
         if (inside(x, y, 162, 101, 70, 31)) {
-            return help("Нагрев K -> heat", "Внешний источник тепла. В EMI: 'External heat source is required: ... K'.");
+            return help(text("recipe_editor.help.heat_t"), text("recipe_editor.help.heat"));
         }
         if (inside(x, y, 234, 101, 80, 31)) {
-            return help("Mana/t -> mana_per_tick", "Положительное = расход маны/t; отрицательное = генерация/выход маны/t.");
+            return help("Mana/t -> mana_per_tick", text("recipe_editor.help.mana"));
         }
         if (inside(x, y, 316, 101, 64, 31)) {
-            return help("Темп. K -> temperature", "Внутренняя process temperature; работает только у recipe type, которые читают temperature.");
+            return help(text("recipe_editor.help.temperature_t"), text("recipe_editor.help.temperature"));
         }
         if (inside(x, y, 8, 46, 78, 86)) {
-            return help("ITEM INPUTS 4x4", "До 16 предметных входов — достаточно для Assembly Line. Drag предмета из EMI в слот.");
+            return help(text("recipe_editor.item_inputs"), text("recipe_editor.help.item_inputs"));
         }
         if (inside(x, y, 398, 46, 80, 86)) {
-            return help("ITEM OUTPUTS 4x4", "До 16 предметных выходов. Для выбранного слота Amount/Chance/Tier меняются сверху.");
+            return help(text("recipe_editor.item_outputs"), text("recipe_editor.help.item_outputs"));
         }
         if (inside(x, y, 8, 146, 68, 72)) {
-            return help("FLUID IN 3x3", "До 9 жидкостей-входов. Drag из EMI; Amount в mB; ПКМ по слоту очищает.");
+            return help(text("recipe_editor.fluid_inputs"), text("recipe_editor.help.fluid_inputs"));
         }
         if (inside(x, y, 410, 146, 68, 72)) {
-            return help("FLUID OUT 3x3", "До 9 жидкостей-выходов. Chance/Tier также работают для выбранной жидкости.");
+            return help(text("recipe_editor.fluid_outputs"), text("recipe_editor.help.fluid_outputs"));
         }
         if (inside(x, y, 149, 211, 96, 24)) {
-            return help("Сохранить JSON", "Сохраняет рецепт в config/cointcoregto/gto_recipes/editor/. Нужен полный рестарт.");
+            return help(text("recipe_editor.save_json"), text("recipe_editor.help.save"));
         }
         if (inside(x, y, 247, 211, 80, 24)) {
-            return help("Очистить", "Сбрасывает форму, item/fluid ghost slots и параметры выбранного рецепта.");
+            return help(text("recipe_editor.clear"), text("recipe_editor.help.clear"));
         }
         return null;
     }
@@ -1228,7 +1229,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
     private static int parsePositiveInt(String value, String label) {
         int parsed = parseInt(value, 0);
         if (parsed <= 0) {
-            throw new IllegalArgumentException(label + " должен быть > 0");
+            throw new IllegalArgumentException(text("recipe_editor.field_positive", label));
         }
         return parsed;
     }
@@ -1236,7 +1237,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
     private static int parseNonNegativeInt(String value, String label) {
         int parsed = parseInt(value, 0);
         if (parsed < 0) {
-            throw new IllegalArgumentException(label + " должен быть >= 0");
+            throw new IllegalArgumentException(text("recipe_editor.field_nonnegative", label));
         }
         return parsed;
     }
@@ -1244,7 +1245,7 @@ public final class RecipeEditorScreen extends AbstractContainerScreen<RecipeEdit
     private static long parsePositiveLong(String value, String label) {
         long parsed = parseLong(value, 0L);
         if (parsed <= 0L) {
-            throw new IllegalArgumentException(label + " должен быть > 0");
+            throw new IllegalArgumentException(text("recipe_editor.field_positive", label));
         }
         return parsed;
     }

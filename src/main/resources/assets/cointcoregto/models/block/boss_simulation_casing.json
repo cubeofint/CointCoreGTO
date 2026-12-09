@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "cointcoregto:block/boss_simulation_chamber/texture_casing"
+  }
+}

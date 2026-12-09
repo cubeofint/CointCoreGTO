@@ -11,19 +11,11 @@ import net.minecraft.world.level.block.Block;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 public class CointSpeakerBlockItem extends BlockItem {
     public CointSpeakerBlockItem(Block block, Item.Properties properties) {
         super(block, properties);
-    }
-
-    @Override
-    public Component getName(ItemStack stack) {
-        return Component.literal("Динамик");
-    }
-
-    @Override
-    public String getDescriptionId(ItemStack stack) {
-        return "Динамик";
     }
 
     @Override
@@ -33,11 +25,11 @@ public class CointSpeakerBlockItem extends BlockItem {
             List<Component> tooltip,
             TooltipFlag flag
     ) {
-        tooltip.add(Component.literal("Динамик для радио")
+        tooltip.add(label("radio.tooltip.speaker")
                 .withStyle(ChatFormatting.GOLD));
-        tooltip.add(Component.literal("Расширяет радиус вещания связанного радио")
+        tooltip.add(label("radio.tooltip.speaker_radius")
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.literal("ПКМ тюнером: связать с запомненным радио")
+        tooltip.add(label("radio.tooltip.speaker_link")
                 .withStyle(ChatFormatting.YELLOW));
     }
 }

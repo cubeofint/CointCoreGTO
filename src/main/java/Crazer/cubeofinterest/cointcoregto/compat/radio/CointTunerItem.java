@@ -16,19 +16,11 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 public class CointTunerItem extends Item {
     public CointTunerItem(Properties properties) {
         super(properties);
-    }
-
-    @Override
-    public Component getName(ItemStack stack) {
-        return Component.literal("Тюнер");
-    }
-
-    @Override
-    public String getDescriptionId(ItemStack stack) {
-        return "Тюнер";
     }
 
     @Override
@@ -38,16 +30,16 @@ public class CointTunerItem extends Item {
             List<Component> tooltip,
             TooltipFlag flag
     ) {
-        tooltip.add(Component.literal("Тюнер радио").withStyle(ChatFormatting.GOLD));
-        tooltip.add(Component.literal("Shift + ПКМ по радио: запомнить радио").withStyle(ChatFormatting.YELLOW));
-        tooltip.add(Component.literal("ПКМ по динамику: связать динамик").withStyle(ChatFormatting.YELLOW));
+        tooltip.add(label("radio.tooltip.tuner").withStyle(ChatFormatting.GOLD));
+        tooltip.add(label("radio.tooltip.remember").withStyle(ChatFormatting.YELLOW));
+        tooltip.add(label("radio.tooltip.link").withStyle(ChatFormatting.YELLOW));
 
         BlockPos stored = getStoredRadioPos(stack);
 
         if (stored != null) {
-            tooltip.add(Component.literal("Запомнено радио: " + posText(stored)).withStyle(ChatFormatting.GRAY));
+            tooltip.add(label("radio.tooltip.stored", posText(stored)).withStyle(ChatFormatting.GRAY));
         } else {
-            tooltip.add(Component.literal("Радио не запомнено").withStyle(ChatFormatting.DARK_GRAY));
+            tooltip.add(label("radio.tooltip.no_radio").withStyle(ChatFormatting.DARK_GRAY));
         }
     }
 
@@ -75,7 +67,7 @@ public class CointTunerItem extends Item {
         if (clickedEntity instanceof CointRadioBlockEntity radio) {
             if (!player.isShiftKeyDown()) {
                 serverPlayer.displayClientMessage(
-                        Component.literal("§e[CointMusic] Чтобы запомнить радио, используй Shift + ПКМ."),
+                        label("radio.tooltip.sneak"),
                         true
                 );
                 return InteractionResult.SUCCESS;
@@ -89,7 +81,7 @@ public class CointTunerItem extends Item {
             setStoredRadioPos(stack, clickedPos);
 
             serverPlayer.displayClientMessage(
-                    Component.literal("§a[CointMusic] Радио запомнено: §f" + posText(clickedPos)),
+                    label("radio.tooltip.remembered", posText(clickedPos)),
                     true
             );
 
@@ -101,7 +93,7 @@ public class CointTunerItem extends Item {
 
             if (radioPos == null) {
                 serverPlayer.displayClientMessage(
-                        Component.literal("§c[CointMusic] Сначала Shift + ПКМ тюнером по радио."),
+                        label("radio.tooltip.remember_first"),
                         true
                 );
                 return InteractionResult.SUCCESS;
@@ -109,7 +101,7 @@ public class CointTunerItem extends Item {
 
             if (!level.isLoaded(radioPos)) {
                 serverPlayer.displayClientMessage(
-                        Component.literal("§c[CointMusic] Радио не загружено."),
+                        label("radio.tooltip.unloaded"),
                         true
                 );
                 return InteractionResult.SUCCESS;
@@ -124,7 +116,7 @@ public class CointTunerItem extends Item {
 
             if (!(radioEntity instanceof CointRadioBlockEntity radio)) {
                 serverPlayer.displayClientMessage(
-                        Component.literal("§c[CointMusic] Запомненное радио больше не найдено."),
+                        label("radio.tooltip.removed"),
                         true
                 );
                 return InteractionResult.SUCCESS;
@@ -134,7 +126,7 @@ public class CointTunerItem extends Item {
             radio.addSpeaker(clickedPos);
 
             serverPlayer.displayClientMessage(
-                    Component.literal("§a[CointMusic] Динамик связан с радио."),
+                    label("radio.tooltip.linked"),
                     true
             );
 

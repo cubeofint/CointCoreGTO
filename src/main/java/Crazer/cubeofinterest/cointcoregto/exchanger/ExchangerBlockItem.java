@@ -12,14 +12,11 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 public class ExchangerBlockItem extends BlockItem {
     public ExchangerBlockItem(Block block, Item.Properties properties) {
         super(block, properties);
-    }
-
-    @Override
-    public Component getName(ItemStack stack) {
-        return Component.literal("Обменник");
     }
 
     @Override
@@ -29,75 +26,71 @@ public class ExchangerBlockItem extends BlockItem {
             List<Component> tooltip,
             TooltipFlag flag
     ) {
-        tooltip.add(Component.literal("Безопасная торговля между игроками")
+        tooltip.add(label("exchanger.tooltip.description")
                 .withStyle(ChatFormatting.GOLD));
 
         if (!net.minecraft.client.gui.screens.Screen.hasShiftDown()) {
             tooltip.add(
-                    Component.literal("Зажмите ")
+                    label("exchanger.tooltip.more", Component.literal("Shift").withStyle(ChatFormatting.YELLOW))
                             .withStyle(ChatFormatting.DARK_GRAY)
-                            .append(Component.literal("Shift")
-                                    .withStyle(ChatFormatting.YELLOW))
-                            .append(Component.literal(", чтобы узнать подробнее")
-                                    .withStyle(ChatFormatting.DARK_GRAY))
             );
             return;
         }
 
         tooltip.add(Component.empty());
 
-        tooltip.add(Component.literal("Настройка продавца:")
+        tooltip.add(label("exchanger.tooltip.seller_setup")
                 .withStyle(ChatFormatting.AQUA));
 
         tooltip.add(
                 Component.literal(" • ")
                         .withStyle(ChatFormatting.DARK_GRAY)
-                        .append(Component.literal("Левый слот")
+                        .append(label("exchanger.tooltip.left_slot")
                                 .withStyle(ChatFormatting.YELLOW))
-                        .append(Component.literal(" — продаваемый товар")
+                        .append(label("exchanger.tooltip.product")
                                 .withStyle(ChatFormatting.GRAY))
         );
 
         tooltip.add(
                 Component.literal(" • ")
                         .withStyle(ChatFormatting.DARK_GRAY)
-                        .append(Component.literal("Правый слот")
+                        .append(label("exchanger.tooltip.right_slot")
                                 .withStyle(ChatFormatting.YELLOW))
-                        .append(Component.literal(" — цена за одну сделку")
+                        .append(label("exchanger.tooltip.price")
                                 .withStyle(ChatFormatting.GRAY))
         );
 
         tooltip.add(Component.empty());
 
-        tooltip.add(Component.literal("Работа с ME-сетью:")
+        tooltip.add(label("exchanger.tooltip.me_network")
                 .withStyle(ChatFormatting.AQUA));
 
-        tooltip.add(Component.literal(" • Подключите к блоку ME-кабель")
+        tooltip.add(label("exchanger.tooltip.connect_me")
                 .withStyle(ChatFormatting.GRAY));
 
-        tooltip.add(Component.literal(" • Товар берётся из сети продавца")
+        tooltip.add(label("exchanger.tooltip.me_stock")
                 .withStyle(ChatFormatting.GRAY));
 
-        tooltip.add(Component.literal(" • Оплата возвращается в эту же сеть")
+        tooltip.add(label("exchanger.tooltip.me_payment")
                 .withStyle(ChatFormatting.GRAY));
 
         tooltip.add(Component.empty());
 
-        tooltip.add(Component.literal("AE-режим покупателя:")
+        tooltip.add(label("exchanger.tooltip.buyer_ae")
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
 
-        tooltip.add(Component.literal(" • Оплата берётся из беспроводной ME-сети")
+        tooltip.add(label("exchanger.tooltip.buyer_payment")
                 .withStyle(ChatFormatting.GRAY));
 
-        tooltip.add(Component.literal(" • Купленный товар отправляется туда же")
+        tooltip.add(label("exchanger.tooltip.buyer_delivery")
                 .withStyle(ChatFormatting.GRAY));
 
-        tooltip.add(Component.literal(" • Требуется доступный привязанный терминал")
+        tooltip.add(label("exchanger.tooltip.buyer_terminal")
                 .withStyle(ChatFormatting.GRAY));
 
         tooltip.add(Component.empty());
 
-        tooltip.add(Component.literal("Настройки доступны только владельцу и OP")
+        tooltip.add(label("exchanger.tooltip.owner_permission")
                 .withStyle(ChatFormatting.RED));
     }
 }

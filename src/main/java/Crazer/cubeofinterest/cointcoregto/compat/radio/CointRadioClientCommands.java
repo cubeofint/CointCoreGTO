@@ -10,6 +10,8 @@ import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+
 @Mod.EventBusSubscriber(
         modid = CointCoreGTO.MODID,
         value = Dist.CLIENT,
@@ -29,7 +31,7 @@ public final class CointRadioClientCommands {
                                             String url = StringArgumentType.getString(ctx, "url").trim();
 
                                             ctx.getSource().sendSuccess(
-                                                    () -> Component.literal("§a[CointMusic] Загружаю музыку..."),
+                                                    () -> label("radio.loading_stream"),
                                                     false
                                             );
 
@@ -45,7 +47,7 @@ public final class CointRadioClientCommands {
                                 .executes(ctx -> {
                                     CointRadioPlayer.stop();
                                     ctx.getSource().sendSuccess(
-                                            () -> Component.literal("§c[CointMusic] Музыка остановлена."),
+                                            () -> label("radio.stopped"),
                                             false
                                     );
                                     return 1;
@@ -58,7 +60,7 @@ public final class CointRadioClientCommands {
                                             CointRadioPlayer.setVolumePercent(percent);
 
                                             ctx.getSource().sendSuccess(
-                                                    () -> Component.literal("§a[CointMusic] Громкость: §f" + percent + "%"),
+                                                    () -> label("radio.command_volume", percent),
                                                     false
                                             );
 
@@ -70,7 +72,7 @@ public final class CointRadioClientCommands {
                                     CointRadioPlayer.clearCache();
 
                                     ctx.getSource().sendSuccess(
-                                            () -> Component.literal("§a[CointMusic] Кеш музыки очищен."),
+                                            () -> label("radio.cache_cleared"),
                                             false
                                     );
 

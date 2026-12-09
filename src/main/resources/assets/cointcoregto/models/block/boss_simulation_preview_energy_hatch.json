@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "side": "cointcoregto:block/boss_simulation_preview/energy_hatch_side",
+    "top": "gtceu:block/casings/voltage/lv/top",
+    "bottom": "gtceu:block/casings/voltage/lv/bottom"
+  }
+}

@@ -14,6 +14,9 @@ import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.List;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
     private static final int EMI_BOTTOM_RESERVED = 22;
     private static final int GUI_WIDTH = 236;
@@ -37,7 +40,7 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
     private boolean buyerAeMode;
 
     public ExchangerScreen(ExchangerMenu menu, Inventory playerInventory, Component title) {
-        super(menu, playerInventory, Component.literal("Обменник"));
+        super(menu, playerInventory, Component.translatable("block.cointcoregto.exchanger"));
         this.imageWidth = GUI_WIDTH;
         this.imageHeight = GUI_HEIGHT;
         this.buyerMode = menu.isBuyerMode();
@@ -59,7 +62,7 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
                 this.topPos + 96,
                 40,
                 18,
-                Component.literal("Сделок")
+                label("exchanger.deal_amount")
         );
         this.dealsBox.setValue("1");
         this.dealsBox.setMaxLength(5);
@@ -67,13 +70,13 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
         this.addRenderableWidget(this.dealsBox);
 
         this.buyButton = Button.builder(
-                Component.literal("Купить"),
+                label("exchanger.buy"),
                 button -> buy()
         ).bounds(this.leftPos + 99, this.topPos + 95, 56, 20).build();
         this.addRenderableWidget(this.buyButton);
 
         this.aeModeButton = Button.builder(
-                Component.literal("AE: выкл"),
+                label("exchanger.ae_off"),
                 button -> toggleAeMode()
         ).bounds(this.leftPos + 159, this.topPos + 95, 62, 20).build();
         this.addRenderableWidget(this.aeModeButton);
@@ -84,7 +87,7 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
                 this.topPos + 94,
                 60,
                 18,
-                Component.literal("Монет за сделку")
+                label("exchanger.coins_per_deal")
         );
         this.currencyPriceBox.setValue(Long.toString(this.menu.getCurrencyPricePerDeal()));
         this.currencyPriceBox.setMaxLength(19);
@@ -92,19 +95,19 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
         this.addRenderableWidget(this.currencyPriceBox);
 
         this.saveCurrencyButton = Button.builder(
-                Component.literal("ОК"),
+                label("exchanger.ok"),
                 button -> saveCurrencyPrice()
         ).bounds(this.leftPos + 181, this.topPos + 93, 40, 20).build();
         this.addRenderableWidget(this.saveCurrencyButton);
 
         this.requiredTierButton = Button.builder(
-                Component.literal("Без ограничения"),
+                label("exchanger.no_era_limit"),
                 button -> cycleRequiredTier(Screen.hasShiftDown() ? -1 : 1)
         ).bounds(this.leftPos + 96, this.topPos + 117, 125, 18).build();
         this.addRenderableWidget(this.requiredTierButton);
 
         this.switchModeButton = Button.builder(
-                Component.literal("К покупателю"),
+                label("exchanger.buyer_view"),
                 button -> switchMode()
         ).bounds(this.leftPos + this.imageWidth - 116, this.topPos + 12, 102, 20).build();
         this.addRenderableWidget(this.switchModeButton);
@@ -129,9 +132,7 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
 
     private void toggleAeMode() {
         this.buyerAeMode = !this.buyerAeMode;
-        this.aeModeButton.setMessage(Component.literal(
-                this.buyerAeMode ? "AE: вкл" : "AE: выкл"
-        ));
+        this.aeModeButton.setMessage(label(this.buyerAeMode ? "exchanger.ae_on" : "exchanger.ae_off"));
     }
 
     private void switchMode() {
@@ -168,9 +169,9 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
         this.switchModeButton.active = canEdit;
 
         if (this.buyerMode) {
-            this.switchModeButton.setMessage(Component.literal("Настройка"));
+            this.switchModeButton.setMessage(label("exchanger.settings"));
         } else {
-            this.switchModeButton.setMessage(Component.literal("К покупателю"));
+            this.switchModeButton.setMessage(label("exchanger.buyer_view"));
         }
 
         this.switchModeButton.setX(this.leftPos + this.imageWidth - 116);
@@ -191,11 +192,8 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
             return;
         }
         int requiredTier = this.menu.getRequiredTierIndex();
-        this.requiredTierButton.setMessage(Component.literal(
-                requiredTier < 0
-                        ? "Без ограничения"
-                        : "Эпоха: " + this.menu.getRequiredTierName()
-        ));
+        this.requiredTierButton.setMessage(requiredTier < 0 ? label("exchanger.no_era_limit")
+                : label("exchanger.era", this.menu.getRequiredTierName()));
     }
 
     private void updateBuyButtonState() {
@@ -405,16 +403,16 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(this.font, "Обменник", 14, 12, 0xF2F6FF, false);
+        graphics.drawString(this.font, this.title, 14, 12, 0xF2F6FF, false);
 
         if (this.buyerMode) {
-            graphics.drawString(this.font, "Покупатель", 14, 24, 0x73E8F2, false);
+            graphics.drawString(this.font, text("exchanger.buyer"), 14, 24, 0x73E8F2, false);
         } else {
-            graphics.drawString(this.font, "Владелец", 14, 24, 0xFFD36A, false);
+            graphics.drawString(this.font, text("exchanger.owner"), 14, 24, 0xFFD36A, false);
         }
 
-        graphics.drawString(this.font, "Продажа", PRODUCT_X - 2, 71, 0xD6DCEB, false);
-        graphics.drawString(this.font, "За", PRICE_X - 2, 71, 0xD6DCEB, false);
+        graphics.drawString(this.font, text("exchanger.selling"), PRODUCT_X - 2, 71, 0xD6DCEB, false);
+        graphics.drawString(this.font, text("exchanger.for"), PRICE_X - 2, 71, 0xD6DCEB, false);
 
         if (this.buyerMode) {
             long availableItems = this.menu.getAvailableProductCount();
@@ -423,8 +421,7 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
                     this.menu.getSlot(ExchangerBlockEntity.SLOT_PRODUCT).getItem().getCount()
             );
             long availableDeals = availableItems / perDeal;
-            String stockText = "В наличии: " + formatAmount(availableItems)
-                    + " шт. (" + formatAmount(availableDeals) + " сделок)";
+            String stockText = text("exchanger.stock", formatAmount(availableItems), formatAmount(availableDeals));
             graphics.drawCenteredString(
                     this.font,
                     stockText,
@@ -433,7 +430,7 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
                     availableItems > 0 ? 0x8FE59A : 0xF27D7D
             );
 
-            graphics.drawString(this.font, "Сделок:", 14, 101, 0xD6DCEB, false);
+            graphics.drawString(this.font, text("exchanger.deals"), 14, 101, 0xD6DCEB, false);
 
             List<LineInfo> buyerLines = buildBuyerStatusLines();
             int lineY = 121;
@@ -442,44 +439,44 @@ public class ExchangerScreen extends AbstractContainerScreen<ExchangerMenu> {
                 lineY += 11;
             }
         } else {
-            graphics.drawString(this.font, "Цена ресурсами — слот справа.", 14, 84, 0xD6DCEB, false);
-            graphics.drawString(this.font, "Монет/сделку:", 14, 99, 0xFFD36A, false);
-            graphics.drawString(this.font, "Мин. эпоха:", 14, 121, 0x8C93A6, false);
-            graphics.drawString(this.font, "Shift + клик по эпохе — назад", 14, 134, 0x6FB7BE, false);
+            graphics.drawString(this.font, text("exchanger.price_hint"), 14, 84, 0xD6DCEB, false);
+            graphics.drawString(this.font, text("exchanger.coins_per_deal_label"), 14, 99, 0xFFD36A, false);
+            graphics.drawString(this.font, text("exchanger.required_era"), 14, 121, 0x8C93A6, false);
+            graphics.drawString(this.font, text("exchanger.previous_era"), 14, 134, 0x6FB7BE, false);
         }
 
-        graphics.drawString(this.font, "Инвентарь", INVENTORY_X, 147, 0xD6DCEB, false);
+        graphics.drawString(this.font, this.playerInventoryTitle, INVENTORY_X, 147, 0xD6DCEB, false);
     }
 
     private List<LineInfo> buildBuyerStatusLines() {
         List<LineInfo> lines = new ArrayList<>();
         if (this.menu.isViewerOwner()) {
-            lines.add(new LineInfo("Свой обменник: покупка запрещена", 0xF27D7D));
+            lines.add(new LineInfo(text("exchanger.own_shop"), 0xF27D7D));
             return lines;
         }
 
         ExchangerProgression.Status status = this.menu.getProgressionStatus();
         if (status == ExchangerProgression.Status.BELOW_REQUIRED) {
-            lines.add(new LineInfo("Нужно: " + this.menu.getRequiredTierName(), 0xF27D7D));
-            lines.add(new LineInfo("Ваша эпоха: " + this.menu.getViewerTierName(), 0xF27D7D));
+            lines.add(new LineInfo(text("exchanger.minimum_era", this.menu.getRequiredTierName()), 0xF27D7D));
+            lines.add(new LineInfo(text("exchanger.viewer_era", this.menu.getViewerTierName()), 0xF27D7D));
             return lines;
         }
         if (status == ExchangerProgression.Status.INVALID_REQUIRED_TIER) {
-            lines.add(new LineInfo("Ошибка минимальной эпохи", 0xF27D7D));
+            lines.add(new LineInfo(text("exchanger.invalid_era"), 0xF27D7D));
             return lines;
         }
 
         long basePrice = this.menu.getCurrencyPricePerDeal();
         long effectivePrice = this.menu.getEffectiveCurrencyPricePerDeal();
         String priceLine = basePrice > 0L
-                ? "Монеты/сделка: " + CurrencyService.format(effectivePrice)
-                : "Монеты/сделка: нет";
+                ? text("exchanger.coin_cost", CurrencyService.format(effectivePrice))
+                : text("exchanger.no_coin_cost");
         if (this.menu.getDiscountBasisPoints() > 0 && basePrice > 0L) {
-            priceLine += "  (скидка " + formatPercent(this.menu.getDiscountBasisPoints()) + "%)";
+            priceLine += text("exchanger.discount", formatPercent(this.menu.getDiscountBasisPoints()));
         }
         lines.add(new LineInfo(trimToWidth(priceLine, 210), 0xFFD36A));
 
-        String balanceLine = "Баланс: " + CurrencyService.format(this.menu.getViewerCurrencyBalance());
+        String balanceLine = text("exchanger.balance", CurrencyService.format(this.menu.getViewerCurrencyBalance()));
         lines.add(new LineInfo(trimToWidth(balanceLine, 210), 0xFFD36A));
         return lines;
     }

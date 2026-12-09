@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "side": "cointcoregto:block/boss_simulation_preview/controller_side",
+    "top": "cointcoregto:block/boss_simulation_chamber/texture_controller_base",
+    "bottom": "cointcoregto:block/boss_simulation_chamber/texture_controller_base"
+  }
+}

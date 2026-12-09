@@ -7,9 +7,9 @@ import net.minecraft.world.item.ItemStack;
 public final class NamedSelectorItem extends Item {
     private final Component displayName;
 
-    public NamedSelectorItem(Properties properties, String displayName) {
+    public NamedSelectorItem(Properties properties, String translationKey) {
         super(properties);
-        this.displayName = Component.literal(displayName);
+        this.displayName = Component.translatable(translationKey);
     }
 
     @Override

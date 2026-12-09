@@ -909,7 +909,7 @@ public class ExchangerBlockEntity extends BlockEntity implements MenuProvider, I
 
     @Override
     public Component getDisplayName() {
-        return Component.literal("Обменник");
+        return getBlockState().getBlock().getName();
     }
 
     @Nullable

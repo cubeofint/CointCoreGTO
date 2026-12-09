@@ -8,6 +8,8 @@ import net.minecraft.network.chat.Component;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import static Crazer.cubeofinterest.cointcoregto.client.GuiText.text;
+
 public final class RecipeEditorClient {
     private static final Logger LOGGER = LogManager.getLogger("CointCoreGTO:RecipeSyncClient");
     private static boolean emiDirectSyncPending;
@@ -34,15 +36,14 @@ public final class RecipeEditorClient {
 
             if (packet.success()) {
                 if (RecipeEditorFileService.isCraftingRecipeJson(packet.normalizedJson())) {
-                    message = message + " Рецепт хранится на сервере; локальный JSON клиенту не нужен.";
+                    message = text("recipe_editor.server_storage", message);
                 } else {
                     try {
                         RecipeEditorFileService.saveClientCopy(packet.relativePath(), packet.normalizedJson());
-                        message = message + " Локальная копия: "
-                                + RecipeEditorFileService.clientDisplayPath(packet.relativePath(), packet.normalizedJson());
+                        message = text("recipe_editor.local_copy", message,
+                                RecipeEditorFileService.clientDisplayPath(packet.relativePath(), packet.normalizedJson()));
                     } catch (Exception exception) {
-                        message = message + " Сервер сохранил рецепт, но локальную копию записать не удалось: "
-                                + exception.getMessage();
+                        message = text("recipe_editor.local_copy_failed", message, exception.getMessage());
                     }
                 }
             }

@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "cointcoregto:block/boss_simulation_chamber_formed", "y": 0 },
+    "facing=east":  { "model": "cointcoregto:block/boss_simulation_chamber_formed", "y": 90 },
+    "facing=south": { "model": "cointcoregto:block/boss_simulation_chamber_formed", "y": 180 },
+    "facing=west":  { "model": "cointcoregto:block/boss_simulation_chamber_formed", "y": 270 }
+  }
+}
