@@ -26,7 +26,7 @@ public final class DimensionQuestLockConfig {
         );
 
         ENABLED = builder
-                .comment("Enable dimension locking.")
+                .comment("Enable dimension locking, including rules configured with /worldsadmin quest.")
                 .define("enabled", true);
 
         CHECK_INTERVAL_TICKS = builder
@@ -89,9 +89,7 @@ public final class DimensionQuestLockConfig {
                 )
                 .defineListAllowEmpty(
                         "locks",
-                        List.of(
-                                "minecraft:the_end=0000000000000001"
-                        ),
+                        List.of(),
                         DimensionQuestLockConfig::isValidLock
                 );
 

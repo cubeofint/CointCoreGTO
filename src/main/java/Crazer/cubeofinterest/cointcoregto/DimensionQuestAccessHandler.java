@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
+import Crazer.cubeofinterest.cointcoregto.worldtravel.QuestRequirement;
+import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelSavedData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -35,67 +37,42 @@ public final class DimensionQuestAccessHandler {
     public static void onTravelToDimension(
             EntityTravelToDimensionEvent event
     ) {
-        if (!DimensionQuestLockConfig.ENABLED.get()) {
-            return;
-        }
-
         if (!(event.getEntity() instanceof ServerPlayer player)) {
             return;
         }
 
-        if (hasBypassPermission(player)) {
-            return;
-        }
-
-        String requiredQuestId = getRequiredQuestId(
-                event.getDimension().location()
-        );
-
-        if (requiredQuestId == null) {
-            return;
-        }
-
-        if (
-                FTBQuestAccess.isQuestCompleted(
-                        player,
-                        requiredQuestId
-                )
-        ) {
+        if (canLandOnDimension(player, event.getDimension().location())) {
             return;
         }
 
         event.setCanceled(true);
-
-        player.displayClientMessage(
-                message(
-                        DimensionQuestLockConfig.DENY_MESSAGE.get()
-                ),
-                true
-        );
+        sendLandingDeniedMessage(player);
     }
 
     public static boolean canLandOnDimension(
             ServerPlayer player,
             ResourceLocation dimensionId
     ) {
-        if (!DimensionQuestLockConfig.ENABLED.get()) {
-            return true;
-        }
+        return blockingRequirement(player, dimensionId) == null;
+    }
 
-        if (hasBypassPermission(player)) {
-            return true;
-        }
+    /** A null result means that the same server-side rules also permit the teleport. */
+    public static String unmetRequirement(ServerPlayer player, ResourceLocation dimensionId) {
+        QuestRequirement requirement = blockingRequirement(player, dimensionId);
+        return requirement == null ? null : requirement.describe(FTBQuestAccess::title);
+    }
 
-        String requiredQuestId = getRequiredQuestId(dimensionId);
+    private static QuestRequirement blockingRequirement(ServerPlayer player, ResourceLocation dimensionId) {
+        if (!DimensionQuestLockConfig.ENABLED.get() || hasBypassPermission(player)) return null;
 
-        if (requiredQuestId == null) {
-            return true;
-        }
+        QuestRequirement legacy = getConfiguredRequirement(dimensionId);
+        QuestRequirement travel = WorldTravelSavedData.requirement(player.server, dimensionId);
+        if (legacy == null && travel == null) return null;
 
-        return FTBQuestAccess.isQuestCompleted(
-                player,
-                requiredQuestId
-        );
+        var completed = FTBQuestAccess.completedQuests(player);
+        if (legacy != null && !legacy.isMet(completed)) return legacy;
+        if (travel != null && !travel.isMet(completed)) return travel;
+        return null;
     }
 
     public static void sendLandingDeniedMessage(
@@ -131,63 +108,31 @@ public final class DimensionQuestAccessHandler {
             return;
         }
 
-        if (hasBypassPermission(player)) {
-            return;
-        }
-
-        String requiredQuestId = getRequiredQuestId(
-                player.level().dimension().location()
-        );
-
-        if (requiredQuestId == null) {
-            return;
-        }
-
-        if (
-                FTBQuestAccess.isQuestCompleted(
-                        player,
-                        requiredQuestId
-                )
-        ) {
+        if (canLandOnDimension(player, player.level().dimension().location())) {
             return;
         }
 
         returnToOverworld(player);
     }
 
-    private static String getRequiredQuestId(
-            ResourceLocation dimensionId
-    ) {
-        List<? extends String> configuredLocks =
-                DimensionQuestLockConfig.LOCKS.get();
+    private static List<? extends String> cachedConfig;
+    private static Map<ResourceLocation, QuestRequirement> configuredRequirements = Map.of();
 
-        for (String configuredLock : configuredLocks) {
-            int separator = configuredLock.indexOf('=');
-
-            if (separator <= 0) {
-                continue;
+    private static QuestRequirement getConfiguredRequirement(ResourceLocation dimensionId) {
+        List<? extends String> locks = DimensionQuestLockConfig.LOCKS.get();
+        if (locks != cachedConfig) {
+            Map<ResourceLocation, QuestRequirement> parsed = new HashMap<>();
+            for (String lock : locks) {
+                int separator = lock.indexOf('=');
+                if (separator <= 0) continue;
+                ResourceLocation dimension = ResourceLocation.tryParse(lock.substring(0, separator).trim());
+                if (dimension != null && !parsed.containsKey(dimension))
+                    parsed.put(dimension, QuestRequirement.parse(lock.substring(separator + 1)));
             }
-
-            String configuredDimension = configuredLock
-                    .substring(0, separator)
-                    .trim();
-
-            String configuredQuest = configuredLock
-                    .substring(separator + 1)
-                    .trim();
-
-            ResourceLocation parsedDimension =
-                    ResourceLocation.tryParse(configuredDimension);
-
-            if (
-                    parsedDimension != null
-                            && parsedDimension.equals(dimensionId)
-            ) {
-                return configuredQuest;
-            }
+            configuredRequirements = Map.copyOf(parsed);
+            cachedConfig = locks;
         }
-
-        return null;
+        return configuredRequirements.get(dimensionId);
     }
 
     private static boolean hasBypassPermission(
