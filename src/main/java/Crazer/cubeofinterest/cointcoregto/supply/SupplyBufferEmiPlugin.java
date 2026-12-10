@@ -13,7 +13,7 @@ import net.minecraftforge.fluids.FluidUtil;
 
 /**
  * Supply Buffer EMI integration. Registration is called from the mod's
- * long-standing CointExchangerEmiPlugin entrypoint, so Forge/EMI only has one
+ * CointEmiPlugin entrypoint, so Forge/EMI only has one
  * entrypoint responsible for all CointCoreGTO drag/drop handlers.
  */
 public final class SupplyBufferEmiPlugin {

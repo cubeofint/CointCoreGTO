@@ -1,30 +1,17 @@
 package Crazer.cubeofinterest.cointcoregto;
 
-import Crazer.cubeofinterest.cointcoregto.battlepass.network.BattlePassNetwork;
 import Crazer.cubeofinterest.cointcoregto.poll.PollConfig;
 import Crazer.cubeofinterest.cointcoregto.cosmetic.Cosmetics;
 import Crazer.cubeofinterest.cointcoregto.building.BuildingConfig;
 import Crazer.cubeofinterest.cointcoregto.bosssim.gt.BossSimulationGTAddon;
 import Crazer.cubeofinterest.cointcoregto.compat.radio.CointRadioBlocks;
 import Crazer.cubeofinterest.cointcoregto.compat.radio.CointRadioNetwork;
-import Crazer.cubeofinterest.cointcoregto.exchanger.CointExchangerClient;
-import Crazer.cubeofinterest.cointcoregto.exchanger.CointExchangerNetwork;
-import Crazer.cubeofinterest.cointcoregto.exchanger.CointExchangerRegistry;
 import Crazer.cubeofinterest.cointcoregto.supply.SupplyBufferClient;
 import Crazer.cubeofinterest.cointcoregto.supply.SupplyBufferNetwork;
 import Crazer.cubeofinterest.cointcoregto.supply.SupplyBufferRegistry;
 import Crazer.cubeofinterest.cointcoregto.monitor.ClusterMonitorClient;
 import Crazer.cubeofinterest.cointcoregto.monitor.ClusterMonitorNetwork;
 import Crazer.cubeofinterest.cointcoregto.monitor.ClusterMonitorRegistry;
-import Crazer.cubeofinterest.cointcoregto.currency.CurrencyCommands;
-import Crazer.cubeofinterest.cointcoregto.currency.CurrencyConfig;
-import Crazer.cubeofinterest.cointcoregto.currency.CurrencyService;
-import Crazer.cubeofinterest.cointcoregto.trade.TradeClient;
-import Crazer.cubeofinterest.cointcoregto.trade.TradeCommands;
-import Crazer.cubeofinterest.cointcoregto.trade.TradeConfig;
-import Crazer.cubeofinterest.cointcoregto.trade.TradeNetwork;
-import Crazer.cubeofinterest.cointcoregto.trade.TradeRegistry;
-import Crazer.cubeofinterest.cointcoregto.trade.TradeService;
 import Crazer.cubeofinterest.cointcoregto.recipe.editor.CointRecipeEditorRegistry;
 import Crazer.cubeofinterest.cointcoregto.recipe.editor.RecipeEditorClient;
 import Crazer.cubeofinterest.cointcoregto.recipe.editor.RecipeEditorNetwork;
@@ -548,14 +535,11 @@ public class CointCoreGTO {
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 
         CointRadioBlocks.register(modEventBus);
-        CointExchangerRegistry.register(modEventBus);
         SupplyBufferRegistry.register(modEventBus);
         ClusterMonitorRegistry.register(modEventBus);
         Crazer.cubeofinterest.cointcoregto.cards.CardTableRegistry.register(modEventBus);
         CointRecipeEditorRegistry.register(modEventBus);
-        TradeRegistry.register(modEventBus);
         Crazer.cubeofinterest.cointcoregto.invview.InvViewRegistry.register(modEventBus);
-        BattlePassNetwork.register();
         modEventBus.addListener(this::onClientSetup);
         BossSimulationGTAddon.register(modEventBus);
 
@@ -563,11 +547,9 @@ public class CointCoreGTO {
         CointCoreGTOItemShare.registerNetwork();
         CointCoreGTOEmoji.registerNetwork();
         CointRadioNetwork.register();
-        CointExchangerNetwork.register();
         SupplyBufferNetwork.register();
         ClusterMonitorNetwork.register();
         RecipeEditorNetwork.register();
-        TradeNetwork.register();
         Crazer.cubeofinterest.cointcoregto.invview.InvViewNetwork.register();
         CointCoreGTONetwork.register();
         ClusterTestModule.register();
@@ -575,10 +557,8 @@ public class CointCoreGTO {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, CONFIG_SPEC, "cubechat-common.toml");
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, BlockedBlockPlacementConfig.SPEC, BlockedBlockPlacementConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, BlockedItemUseConfig.SPEC, BlockedItemUseConfig.FILE_NAME);
-        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, CurrencyConfig.SPEC, CurrencyConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, PollConfig.SPEC, PollConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, BuildingConfig.SPEC, BuildingConfig.FILE_NAME);
-        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, TradeConfig.SPEC, TradeConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, HubConfig.SPEC, HubConfig.FILE);
         HubProtection.setBuildPermission(player -> hasPermissionNode(player, "cointcoregto.hub.build"));
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, DimensionQuestLockConfig.SPEC, "CointCoreGTO-FTBQuest-Dimension-Locking.toml");
@@ -587,11 +567,9 @@ public class CointCoreGTO {
 
     private void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
-            CointExchangerClient.registerScreens();
             SupplyBufferClient.registerScreens();
             ClusterMonitorClient.registerScreens();
             RecipeEditorClient.registerScreens();
-            TradeClient.registerScreens();
             Crazer.cubeofinterest.cointcoregto.invview.InvViewClient.registerScreens();
         });
     }
@@ -657,12 +635,6 @@ public class CointCoreGTO {
         CONFIG_SPEC.setConfig(configData);
         BlockedBlockPlacementConfig.reload();
         BlockedItemUseConfig.reload();
-        CurrencyConfig.reload();
-        CurrencyService.reload();
-        TradeConfig.reload();
-        if (CURRENT_SERVER != null) {
-            TradeService.start(CURRENT_SERVER);
-        }
 
         resetRestartSchedule();
         reloadDiscordBridgeFromConfig();
@@ -782,8 +754,6 @@ public class CointCoreGTO {
         loadWarns();
         loadPunishmentHistory();
         startNetworkChatAndDiscord(CURRENT_SERVER);
-        CurrencyService.start(CURRENT_SERVER);
-        TradeService.start(CURRENT_SERVER);
 
         resetRestartSchedule();
     }
@@ -796,8 +766,6 @@ public class CointCoreGTO {
         saveWarns();
         savePunishmentHistory();
         ClusterNetworkChat.stop();
-        TradeService.stop();
-        CurrencyService.stop();
         NEXT_RESTART_MILLIS = -1L;
         LAST_RESTART_CHECK_SECOND = -1L;
         RESTARTING_NOW = false;
@@ -828,7 +796,6 @@ public class CointCoreGTO {
 
         saveLastLocation(player);
         CointCoreGTOEmoji.sendEmojiRegistry(player);
-        TradeService.onJoin(player);
 
         CHAT_VIEWS.putIfAbsent(player.getUUID(), ChatView.ALL);
 
@@ -845,7 +812,6 @@ public class CointCoreGTO {
             return;
         }
 
-        TradeService.onLeave(player);
         saveLastLocation(player);
         saveLastLocations();
         CHAT_HISTORY.remove(player.getUUID());
@@ -888,8 +854,6 @@ public class CointCoreGTO {
     @SubscribeEvent
     public void onRegisterCommands(RegisterCommandsEvent event) {
         removeRootCommand(event.getDispatcher(), "me");
-        CurrencyCommands.register(event.getDispatcher());
-        TradeCommands.register(event.getDispatcher());
 
         event.getDispatcher().register(
                 Commands.literal("cointcoregto")
@@ -1865,8 +1829,6 @@ public class CointCoreGTO {
         }
 
         ClusterNetworkChat.tick();
-        CurrencyService.tick(server);
-        TradeService.tick(server);
 
         long currentSecond = System.currentTimeMillis() / 1000L;
         if (currentSecond == LAST_RESTART_CHECK_SECOND) {

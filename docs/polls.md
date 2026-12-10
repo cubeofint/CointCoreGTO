@@ -43,12 +43,12 @@
 
 ## Допуск и окно
 
-Порядок эпох берётся из `[exchanger_progression].tier_order` в
-`config/CointCoreGTO-Currency.toml`. Включать валюту или подключать её БД
-для опросов не нужно. Определение ранга использует тот же
-`tier_permission_prefix`, `match_primary_group` и `tier_group_aliases`:
-проверяются права вроде `cointcoregto.progression.lv` и группы LuckPerms,
-включая унаследованные. OP сам по себе не даёт максимальную эпоху.
+Порядок эпох и сопоставление рангов задаются в разделе `[eligibility]` файла
+`config/CointCoreGTO-Polls.toml`. Настройки `tier_order`,
+`tier_permission_prefix`, `match_primary_group` и `tier_group_aliases`
+определяют, какие права и группы LuckPerms, включая унаследованные,
+дают доступ к опросу. При первом создании раздела используются прежние
+настройки эпох из `[exchanger_progression]`, если такой конфиг сохранился.
 Для ограничения по эпохе нужен работающий LuckPerms; `all` работает без него.
 
 Опрос появляется на свободном экране у подходящих игроков. Игрок,

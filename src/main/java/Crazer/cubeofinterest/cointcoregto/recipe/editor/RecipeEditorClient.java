@@ -1,6 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.recipe.editor;
 
-import Crazer.cubeofinterest.cointcoregto.compat.emi.CointExchangerEmiPlugin;
+import Crazer.cubeofinterest.cointcoregto.compat.emi.CointEmiPlugin;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.MenuScreens;
@@ -173,7 +173,7 @@ public final class RecipeEditorClient {
 
         emiDirectSyncPending = false;
         try {
-            CointExchangerEmiPlugin.injectSyncedRecipesIntoLiveManager();
+            CointEmiPlugin.injectSyncedRecipesIntoLiveManager();
         } catch (Throwable throwable) {
             LOGGER.error("Unable to apply server-synced recipes to EMI", throwable);
         }

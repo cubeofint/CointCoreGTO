@@ -1,7 +1,5 @@
 package Crazer.cubeofinterest.cointcoregto.compat.emi;
 
-import Crazer.cubeofinterest.cointcoregto.exchanger.ExchangerBlockEntity;
-import Crazer.cubeofinterest.cointcoregto.exchanger.ExchangerScreen;
 import Crazer.cubeofinterest.cointcoregto.recipe.CraftingRecipeLoader;
 import Crazer.cubeofinterest.cointcoregto.recipe.GtoCustomRecipeLoader;
 import Crazer.cubeofinterest.cointcoregto.recipe.editor.CraftingRecipeEditorMenu;
@@ -47,7 +45,7 @@ import java.util.List;
 import java.util.Map;
 
 @EmiEntrypoint
-public final class CointExchangerEmiPlugin implements EmiPlugin {
+public final class CointEmiPlugin implements EmiPlugin {
     private static final Logger LOGGER = LogManager.getLogger("CointCoreGTO:EMI");
 
 
@@ -72,45 +70,6 @@ public final class CointExchangerEmiPlugin implements EmiPlugin {
 
         registerSyncedCraftingRecipes(registry);
         registerSyncedGtoRecipes(registry);
-
-        try {
-            registry.addDragDropHandler(
-                    ExchangerScreen.class,
-                    new EmiDragDropHandler.BoundsBased<ExchangerScreen>((screen, addTarget) -> {
-                        if (!screen.canAcceptEmiTemplates()) {
-                            return;
-                        }
-
-                        addTarget.accept(
-                                new Bounds(
-                                        screen.getTemplateSlotScreenX(ExchangerBlockEntity.SLOT_PRODUCT) - 1,
-                                        screen.getTemplateSlotScreenY(ExchangerBlockEntity.SLOT_PRODUCT) - 1,
-                                        18,
-                                        18
-                                ),
-                                ingredient -> screen.setTemplateFromEmi(
-                                        ExchangerBlockEntity.SLOT_PRODUCT,
-                                        toItemStack(ingredient)
-                                )
-                        );
-
-                        addTarget.accept(
-                                new Bounds(
-                                        screen.getTemplateSlotScreenX(ExchangerBlockEntity.SLOT_PRICE) - 1,
-                                        screen.getTemplateSlotScreenY(ExchangerBlockEntity.SLOT_PRICE) - 1,
-                                        18,
-                                        18
-                                ),
-                                ingredient -> screen.setTemplateFromEmi(
-                                        ExchangerBlockEntity.SLOT_PRICE,
-                                        toItemStack(ingredient)
-                                )
-                        );
-                    })
-            );
-        } catch (Throwable throwable) {
-            LOGGER.warn("Unable to register exchanger EMI drag/drop handler", throwable);
-        }
 
         try {
             registry.addDragDropHandler(
@@ -325,7 +284,7 @@ public final class CointExchangerEmiPlugin implements EmiPlugin {
         }
 
         List<EmiRecipe> liveRecipes = new ArrayList<>(current.getRecipes());
-        liveRecipes.removeIf(CointExchangerEmiPlugin::isSyncedViewerRecipe);
+        liveRecipes.removeIf(CointEmiPlugin::isSyncedViewerRecipe);
 
         int craftingRegistered = 0;
         int craftingNative = 0;
@@ -467,7 +426,7 @@ public final class CointExchangerEmiPlugin implements EmiPlugin {
             List<EmiRecipe> recipes
     ) {
         try {
-            ClassLoader loader = CointExchangerEmiPlugin.class.getClassLoader();
+            ClassLoader loader = CointEmiPlugin.class.getClassLoader();
             Class<?> managerClass = Class.forName("dev.emi.emi.registry.EmiRecipes$Manager", false, loader);
             Constructor<?> constructor = managerClass.getDeclaredConstructor(
                     List.class,
@@ -697,7 +656,7 @@ public final class CointExchangerEmiPlugin implements EmiPlugin {
         Class<?> emiRecipesClass = Class.forName(
                 "dev.emi.emi.registry.EmiRecipes",
                 false,
-                CointExchangerEmiPlugin.class.getClassLoader()
+                CointEmiPlugin.class.getClassLoader()
         );
         Field categoriesField = emiRecipesClass.getField("categories");
         Object rawCategories = categoriesField.get(null);
@@ -754,7 +713,7 @@ public final class CointExchangerEmiPlugin implements EmiPlugin {
             Object gtRecipe,
             EmiRecipeCategory category
     ) throws Exception {
-        ClassLoader loader = CointExchangerEmiPlugin.class.getClassLoader();
+        ClassLoader loader = CointEmiPlugin.class.getClassLoader();
         String[] candidates = {
                 "com.gregtechceu.gtceu.integration.recipeviewer.emi.recipe.GTEmiRecipe",
                 "com.gregtechceu.gtceu.integration.emi.recipe.GTEmiRecipe"
@@ -961,18 +920,6 @@ public final class CointExchangerEmiPlugin implements EmiPlugin {
             return new FluidDrop(id, amount);
         }
         return null;
-    }
-
-    private static ItemStack toItemStack(EmiIngredient ingredient) {
-        ItemDrop drop = toItemDrop(ingredient);
-        if (drop == null) {
-            return ItemStack.EMPTY;
-        }
-
-        ItemStack result = drop.stack().copy();
-        int maximum = Math.max(1, Math.min(64, result.getMaxStackSize()));
-        result.setCount((int) Math.min(drop.amount(), maximum));
-        return result;
     }
 
     private record ItemDrop(ItemStack stack, long amount) {

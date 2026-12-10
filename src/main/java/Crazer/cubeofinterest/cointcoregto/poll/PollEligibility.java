@@ -1,6 +1,5 @@
 package Crazer.cubeofinterest.cointcoregto.poll;
 
-import Crazer.cubeofinterest.cointcoregto.currency.CurrencyConfig;
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.model.user.User;
@@ -15,7 +14,7 @@ final class PollEligibility {
     private PollEligibility() {}
 
     static List<String> tiers() {
-        return CurrencyConfig.exchangerTierOrder();
+        return PollConfig.tiers();
     }
 
     static boolean available() {
@@ -29,7 +28,8 @@ final class PollEligibility {
 
     static boolean eligible(ServerPlayer player, String minimum) {
         if ("all".equals(minimum)) return true;
-        int required = tiers().indexOf(minimum);
+        List<String> tiers = tiers();
+        int required = tiers.indexOf(minimum);
         if (required < 0) return false;
         try {
             LuckPerms api = LuckPermsProvider.get();
@@ -39,13 +39,12 @@ final class PollEligibility {
                     .orElse(api.getContextManager().getStaticQueryOptions());
             var permissions = user.getCachedData().getPermissionData(options);
             Set<String> groups = new HashSet<>();
-            if (CurrencyConfig.exchangerMatchPrimaryGroup()) {
+            if (PollConfig.matchPrimaryGroup()) {
                 groups.add(user.getPrimaryGroup().toLowerCase(Locale.ROOT));
                 user.getInheritedGroups(options).forEach(group -> groups.add(group.getName().toLowerCase(Locale.ROOT)));
             }
-            var aliases = CurrencyConfig.exchangerTierGroupAliases();
-            String prefix = CurrencyConfig.exchangerTierPermissionPrefix();
-            List<String> tiers = tiers();
+            var aliases = PollConfig.tierGroupAliases();
+            String prefix = PollConfig.tierPermissionPrefix();
             for (int i = required; i < tiers.size(); i++) {
                 String tier = tiers.get(i);
                 if (!prefix.isEmpty() && permissions.checkPermission(prefix + tier).asBoolean()
