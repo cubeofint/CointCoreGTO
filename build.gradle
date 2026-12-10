@@ -281,6 +281,8 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                 'META-INF/mods.toml',
                 prefix + 'HubConfig.class',
                 prefix + 'HubNetwork.class',
+                prefix + 'HubNetwork$CosmeticLook.class',
+                prefix + 'HubCosmeticLook.class',
                 prefix + 'HubProtection.class',
                 prefix + 'HubService.class',
                 prefix + 'HubStore.class',
@@ -289,7 +291,7 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                 'crazer/cubeofinterest/cointcoregto/shadow/mysql/cj/jdbc/Driver.class'
         ]
         def artifacts = [
-                shadowJar: sharedEntries + [prefix + 'CointCoreGTO.class', 'cointcoregto.mixins.json'],
+                shadowJar: sharedEntries + [prefix + 'CointCoreGTO.class', prefix + 'client/ClientHubCosmetics.class', 'cointcoregto.mixins.json'],
                 hubJar: sharedEntries + [prefix + 'CointHubBootstrap.class']
         ]
         artifacts.each { name, requiredEntries ->

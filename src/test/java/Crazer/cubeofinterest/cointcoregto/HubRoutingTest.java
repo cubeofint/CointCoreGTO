@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class HubRoutingTest {
     private static final HubConfig.Settings HUB =
-            new HubConfig.Settings("hub", "hub", "gto1", "Хаб", "localhost:25566", 30, "gto2", "gto1", true, List.of("admin"));
+            new HubConfig.Settings("hub", "hub", "gto1", "Хаб", "localhost:25566", 30, "gto2", "gto1", true, List.of("admin"), false);
 
     @Test
     void returnUsesOriginalNodeEvenWhenThereIsADifferentDefault() throws Exception {
@@ -43,7 +43,7 @@ class HubRoutingTest {
         assertThrows(HubStore.Unavailable.class,
                 () -> HubStore.requestedGameDestination(HUB, new HubStore.Home("hub", true), "home", "", true));
         var noDefault = new HubConfig.Settings("hub", "hub", "", "Хаб", "localhost:25566", 30,
-                "", "", false, List.of());
+                "", "", false, List.of(), false);
         assertThrows(HubStore.Unavailable.class, () -> HubStore.requestedGameDestination(noDefault, null, "home", "", true));
     }
 }

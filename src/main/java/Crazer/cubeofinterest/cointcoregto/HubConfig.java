@@ -21,6 +21,7 @@ final class HubConfig {
     private static final ForgeConfigSpec.ConfigValue<String> ACCESS_AUTHORITY;
     private static final ForgeConfigSpec.ConfigValue<List<? extends String>> ADMIN_GROUPS;
     private static final ForgeConfigSpec.BooleanValue REQUIRE_HUB_ENTRY;
+    private static final ForgeConfigSpec.BooleanValue SYNC_COSMETICS;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -36,6 +37,8 @@ final class HubConfig {
                 .defineListAllowEmpty("expertAdminGroups", List.of("admin"), value -> value instanceof String name && validId(name));
         REQUIRE_HUB_ENTRY = builder.comment("Require a recent transfer from the hub before joining a game node.")
                 .define("requireHubEntry", false);
+        SYNC_COSMETICS = builder.comment("Show each game profile's equipped Coint_UI cosmetics on the shared hub.")
+                .define("syncCosmetics", false);
         NODE_NAME = builder.comment("Label for this node in the server menu. Empty uses node_id.")
                 .define("nodeName", "", value -> value instanceof String name && name.length() <= 64 && name.lines().count() <= 1);
         EVACUATION_SECONDS = builder.comment("Start sending players to the hub this many seconds before a restart.")
@@ -100,11 +103,12 @@ final class HubConfig {
             throw new IllegalArgumentException("Configure distinct Normal, Expert and Hub destinations and a LuckPerms authority.");
         }
         return new Settings(hub, node, normal, name, cluster.redirectAddress(), EVACUATION_SECONDS.get(), expert,
-                authority, requireHubEntry(), ADMIN_GROUPS.get().stream().map(HubConfig::normalize).toList());
+                authority, requireHubEntry(), ADMIN_GROUPS.get().stream().map(HubConfig::normalize).toList(), SYNC_COSMETICS.get());
     }
 
     record Settings(String hub, String node, String defaultGame, String name, String address, int evacuationSeconds,
-                    String expert, String accessAuthority, boolean requireHubEntry, List<String> adminGroups) {
+                    String expert, String accessAuthority, boolean requireHubEntry, List<String> adminGroups,
+                    boolean syncCosmetics) {
         boolean lobby() {
             return node.equals(hub);
         }

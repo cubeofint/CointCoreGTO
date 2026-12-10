@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -67,6 +68,7 @@ public final class HubService {
     public static void stop(ServerStoppingEvent event) {
         Session session = session(event.getServer());
         if (session == null) return;
+        Map<UUID, String> cosmetics = session.captureCosmetics(session.server.getPlayerList().getPlayers(), false);
         running = null;
         session.executor.getQueue().clear();
         session.executor.execute(() -> {
@@ -74,6 +76,11 @@ public final class HubService {
                 session.store.offline();
             } catch (Exception | LinkageError failure) {
                 LOGGER.warn("Could not publish that Hub node {} stopped", session.settings.node(), failure);
+            }
+            try {
+                session.store.publishCosmetics(cosmetics);
+            } catch (Exception | LinkageError failure) {
+                LOGGER.warn("Could not save final Hub cosmetics on node {}", session.settings.node(), failure);
             }
         });
         session.executor.shutdown();
@@ -134,10 +141,26 @@ public final class HubService {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         Session session = session(player.server);
         if (session == null) return;
+        session.publishCosmetics(session.captureCosmetics(List.of(player), true));
+        session.forgetCosmetics(player.getUUID());
         session.requesting.remove(player.getUUID(), player);
         session.profiles.remove(player.getUUID());
         session.evacuees.computeIfPresent(player.getUUID(), (id, departure) -> departure.player() == player ? null : departure);
         session.notified.remove(player.getUUID());
+    }
+
+    @SubscribeEvent
+    public static void startTrackingCosmetics(PlayerEvent.StartTracking event) {
+        if (!(event.getEntity() instanceof ServerPlayer viewer) || !(event.getTarget() instanceof ServerPlayer player)) return;
+        Session session = session(viewer.server);
+        if (session != null) session.watchCosmetics(viewer, player.getUUID());
+    }
+
+    @SubscribeEvent
+    public static void stopTrackingCosmetics(PlayerEvent.StopTracking event) {
+        if (!(event.getEntity() instanceof ServerPlayer viewer) || !(event.getTarget() instanceof ServerPlayer player)) return;
+        Session session = session(viewer.server);
+        if (session != null) session.unwatchCosmetics(viewer, player.getUUID());
     }
 
     @SubscribeEvent
@@ -149,6 +172,7 @@ public final class HubService {
         if (now < session.nextRefresh) return;
         session.nextRefresh = now + HEARTBEAT_MS;
         session.refreshing = true;
+        session.publishCosmetics(session.captureCosmetics(session.server.getPlayerList().getPlayers(), true));
         Set<UUID> players = new HashSet<>();
         if (session.settings.lobby()) {
             for (ServerPlayer player : session.server.getPlayerList().getPlayers()) players.add(player.getUUID());
@@ -164,7 +188,10 @@ public final class HubService {
                 session.historyStarted = true;
                 HubTeamHistory.start(session.server);
             }
-            if (view != null) session.notifyReturns(view);
+            if (view != null) {
+                session.notifyReturns(view);
+                session.refreshCosmetics(view);
+            }
         }, error -> session.refreshing = false);
     }
 
@@ -251,7 +278,8 @@ public final class HubService {
         if (session == null) return;
         String chosen = HubConfig.normalize(profile);
         if (!chosen.isEmpty() && (session.settings.defaultGame().equals(chosen) || session.settings.expertNode(chosen))) {
-            session.profiles.put(player.getUUID(), chosen);
+            String previous = session.profiles.put(player.getUUID(), chosen);
+            if (session.settings.lobby() && session.settings.syncCosmetics() && !chosen.equals(previous)) session.nextRefresh = 0;
         }
     }
 
@@ -290,6 +318,7 @@ public final class HubService {
         if (!canTransfer(player)) return unavailable(player, "Обновите клиент через лаунчер для перехода между серверами.");
         if (ClusterTransferGuard.isLocked(player) || !session.begin(player)) return 0;
         UUID uuid = player.getUUID();
+        session.publishCosmetics(session.captureCosmetics(List.of(player), true));
         HubStore.Status status = session.status(session.restartAt > 0 ? Phase.RESTARTING : Phase.ONLINE);
         String profile = session.profiles.getOrDefault(uuid, "");
         session.submit(() -> session.settings.lobby() ? session.store.fromHub(uuid, id, profile)
@@ -372,9 +401,12 @@ public final class HubService {
         final Map<UUID, String> profiles = new HashMap<>();
         final Map<UUID, Departure> evacuees = new HashMap<>();
         final Set<UUID> notified = new HashSet<>();
+        final Map<UUID, String> publishedCosmetics = new HashMap<>();
+        final Map<UUID, String> displayedCosmetics = new HashMap<>();
+        final Map<UUID, Set<UUID>> cosmeticViewers = new HashMap<>();
         long nextRefresh, nextEvacuation, restartAt, nextAccessRefresh;
         long nextErrorLog;
-        boolean refreshing, evacuating, readingAccess, historyStarted;
+        boolean refreshing, evacuating, readingAccess, historyStarted, readingCosmetics;
 
         Session(MinecraftServer server, HubStore store, HubConfig.Settings settings) {
             this.server = server;
@@ -386,6 +418,87 @@ public final class HubService {
             var players = server.getPlayerList();
             int tps10 = Math.round(10000 / Math.max(50, server.getAverageTickTime()));
             return new HubStore.Status(phase, players.getPlayerCount(), players.getMaxPlayers(), tps10);
+        }
+
+        Map<UUID, String> captureCosmetics(Iterable<ServerPlayer> players, boolean changesOnly) {
+            if (!settings.syncCosmetics() || settings.lobby() || !ModList.get().isLoaded("coint_ui")) return Map.of();
+            Map<UUID, String> changes = new HashMap<>();
+            for (ServerPlayer player : players) {
+                UUID uuid = player.getUUID();
+                String look = HubCosmeticLook.capture(player);
+                if (!changesOnly || !look.equals(publishedCosmetics.get(uuid))) changes.put(uuid, look);
+            }
+            return changes;
+        }
+
+        void publishCosmetics(Map<UUID, String> changes) {
+            if (changes.isEmpty()) return;
+            publishedCosmetics.putAll(changes);
+            submit(() -> {
+                store.publishCosmetics(changes);
+                return null;
+            }, ignored -> {}, error -> changes.forEach((uuid, look) -> publishedCosmetics.remove(uuid, look)));
+        }
+
+        void refreshCosmetics(HubStore.View view) {
+            if (!settings.syncCosmetics() || readingCosmetics) return;
+            Map<UUID, String> selected = Map.copyOf(profiles);
+            Map<UUID, String> destinations = new HashMap<>();
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                UUID uuid = player.getUUID();
+                String node = HubStore.profileDestination(settings, view.homes().get(uuid), selected.getOrDefault(uuid, ""));
+                destinations.put(uuid, settings.expertNode(node) && !view.expertAccess().contains(uuid) ? "" : node);
+            }
+            readingCosmetics = true;
+            submit(() -> store.readCosmetics(destinations), looks -> {
+                readingCosmetics = false;
+                for (UUID uuid : destinations.keySet()) {
+                    ServerPlayer player = server.getPlayerList().getPlayer(uuid);
+                    if (player == null || !Objects.equals(selected.get(uuid), profiles.get(uuid))) continue;
+                    String look = looks.getOrDefault(uuid, HubCosmeticLook.EMPTY);
+                    String previous = displayedCosmetics.put(uuid, look);
+                    if (!look.equals(previous) && (previous != null || !look.equals(HubCosmeticLook.EMPTY))) {
+                        HubNetwork.sendCosmetics(player, uuid, look);
+                        notifyCosmeticViewers(uuid, look, cosmeticViewers.getOrDefault(uuid, Set.of()));
+                    }
+                }
+            }, error -> readingCosmetics = false);
+        }
+
+        void watchCosmetics(ServerPlayer viewer, UUID player) {
+            if (!settings.syncCosmetics() || !settings.lobby() || player.equals(viewer.getUUID())) return;
+            cosmeticViewers.computeIfAbsent(player, ignored -> new HashSet<>()).add(viewer.getUUID());
+            String look = displayedCosmetics.getOrDefault(player, HubCosmeticLook.EMPTY);
+            if (!look.equals(HubCosmeticLook.EMPTY)) HubNetwork.sendCosmetics(viewer, player, look);
+        }
+
+        void unwatchCosmetics(ServerPlayer viewer, UUID player) {
+            Set<UUID> viewers = cosmeticViewers.get(player);
+            if (viewers == null || !viewers.remove(viewer.getUUID())) return;
+            if (viewers.isEmpty()) cosmeticViewers.remove(player);
+            if (!displayedCosmetics.getOrDefault(player, HubCosmeticLook.EMPTY).equals(HubCosmeticLook.EMPTY)) {
+                HubNetwork.sendCosmetics(viewer, player, HubCosmeticLook.EMPTY);
+            }
+        }
+
+        void forgetCosmetics(UUID player) {
+            publishedCosmetics.remove(player);
+            String look = displayedCosmetics.remove(player);
+            Set<UUID> viewers = cosmeticViewers.remove(player);
+            if (look != null && !look.equals(HubCosmeticLook.EMPTY) && viewers != null) {
+                notifyCosmeticViewers(player, HubCosmeticLook.EMPTY, viewers);
+            }
+            cosmeticViewers.values().removeIf(observers -> {
+                observers.remove(player);
+                return observers.isEmpty();
+            });
+        }
+
+        private void notifyCosmeticViewers(UUID player, String look, Set<UUID> viewers) {
+            for (UUID viewer : viewers) {
+                ServerPlayer observer = server.getPlayerList().getPlayer(viewer);
+                if (observer != null) HubNetwork.sendCosmetics(observer, player, look);
+            }
         }
 
         void refreshExpertAccess(long now) {
@@ -480,6 +593,7 @@ public final class HubService {
                     batch.put(uuid, player);
             }
             if (batch.isEmpty()) return;
+            publishCosmetics(captureCosmetics(batch.values(), true));
             HubStore.Status status = status(Phase.RESTARTING);
             evacuating = true;
             submit(() -> store.toHub(batch.keySet(), status), destination -> {

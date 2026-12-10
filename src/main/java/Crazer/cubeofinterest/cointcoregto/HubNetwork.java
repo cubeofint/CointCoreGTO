@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHubCosmetics;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.Connection;
@@ -22,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -37,6 +39,9 @@ public final class HubNetwork {
             HubNetwork::accepts, HubNetwork::accepts);
     private static final SimpleChannel DIRECTORY = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_directory"), () -> VERSION,
+            HubNetwork::accepts, HubNetwork::accepts);
+    private static final SimpleChannel COSMETICS = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_cosmetics"), () -> VERSION,
             HubNetwork::accepts, HubNetwork::accepts);
     private static final Set<Connection> PENDING = ConcurrentHashMap.newKeySet();
     public static final int HISTORY_PAGE_SIZE = 12;
@@ -90,6 +95,9 @@ public final class HubNetwork {
             DIRECTORY.registerMessage(4, ProfileSelection.class, ProfileSelection::encode, ProfileSelection::decode,
                     HubNetwork::rememberProfile,
                     Optional.of(NetworkDirection.PLAY_TO_SERVER));
+            COSMETICS.registerMessage(0, CosmeticLook.class, CosmeticLook::encode, CosmeticLook::decode,
+                    (look, context) -> client(context, connection -> ClientHubCosmetics.receive(connection, look.player(), look.worn())),
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         });
     }
 
@@ -134,6 +142,24 @@ public final class HubNetwork {
 
     static void transfer(ServerPlayer player, String name, String address) {
         TRANSFERS.send(PacketDistributor.PLAYER.with(() -> player), new Transfer(name, address));
+    }
+
+    static void sendCosmetics(ServerPlayer viewer, UUID player, String worn) {
+        if (viewer.connection != null && viewer.connection.connection.isConnected()
+                && COSMETICS.isRemotePresent(viewer.connection.connection)) {
+            COSMETICS.send(PacketDistributor.PLAYER.with(() -> viewer), new CosmeticLook(player, worn));
+        }
+    }
+
+    private record CosmeticLook(UUID player, String worn) {
+        void encode(FriendlyByteBuf buffer) {
+            buffer.writeUUID(player);
+            buffer.writeUtf(worn, HubCosmeticLook.MAX_LENGTH);
+        }
+
+        static CosmeticLook decode(FriendlyByteBuf buffer) {
+            return new CosmeticLook(buffer.readUUID(), buffer.readUtf(HubCosmeticLook.MAX_LENGTH));
+        }
     }
 
     public static void request(String id) {

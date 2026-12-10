@@ -44,6 +44,7 @@ final class HubStore {
     private final HubConfig.Settings settings;
     private final String instance = UUID.randomUUID().toString();
     private boolean initialized;
+    private boolean cosmeticsInitialized;
 
     HubStore(ClusterConfig cluster, HubConfig.Settings settings) {
         this.cluster = cluster;
@@ -127,6 +128,68 @@ final class HubStore {
         } catch (SQLException simultaneousMigration) {
             if (!"42S21".equals(simultaneousMigration.getSQLState())) throw simultaneousMigration;
         }
+    }
+
+    private void initializeCosmetics(Connection connection) throws SQLException {
+        if (cosmeticsInitialized) return;
+        try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_hub_cosmetics (
+                        hub_id VARCHAR(64) NOT NULL,
+                        player_uuid CHAR(36) NOT NULL,
+                        node_id VARCHAR(64) NOT NULL,
+                        worn VARCHAR(4096) NOT NULL,
+                        PRIMARY KEY (hub_id, player_uuid, node_id)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                    """);
+        }
+        cosmeticsInitialized = true;
+    }
+
+    void publishCosmetics(Map<UUID, String> changes) throws SQLException {
+        if (changes.isEmpty()) return;
+        try (Connection connection = open()) {
+            initializeCosmetics(connection);
+            try (PreparedStatement write = connection.prepareStatement("""
+                    INSERT INTO coint_gto_hub_cosmetics (hub_id, player_uuid, node_id, worn)
+                    VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE worn = VALUES(worn)
+                    """)) {
+                for (var entry : changes.entrySet()) {
+                    write.setString(1, settings.hub());
+                    write.setString(2, entry.getKey().toString());
+                    write.setString(3, settings.node());
+                    write.setString(4, entry.getValue());
+                    write.addBatch();
+                }
+                write.executeBatch();
+            }
+        }
+    }
+
+    Map<UUID, String> readCosmetics(Map<UUID, String> profiles) throws SQLException {
+        if (profiles.isEmpty()) return Map.of();
+        String marks = String.join(",", Collections.nCopies(profiles.size(), "?"));
+        Map<UUID, String> worn = new HashMap<>();
+        try (Connection connection = open()) {
+            initializeCosmetics(connection);
+            try (PreparedStatement read = connection.prepareStatement("""
+                    SELECT player_uuid, node_id, worn FROM coint_gto_hub_cosmetics
+                    WHERE hub_id = ? AND player_uuid IN (%s)
+                    """.formatted(marks))) {
+                read.setString(1, settings.hub());
+                int index = 2;
+                for (UUID uuid : profiles.keySet()) read.setString(index++, uuid.toString());
+                try (ResultSet rows = read.executeQuery()) {
+                    while (rows.next()) {
+                        UUID uuid = UUID.fromString(rows.getString(1));
+                        if (rows.getString(2).equals(profiles.get(uuid))) {
+                            worn.put(uuid, rows.getString(3));
+                        }
+                    }
+                }
+            }
+        }
+        return worn;
     }
 
     void heartbeat(Status status) throws SQLException {
