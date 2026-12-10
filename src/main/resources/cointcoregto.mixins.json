@@ -4,7 +4,6 @@
   "package": "Crazer.cubeofinterest.cointcoregto.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
-    "HubStoredUserEntryAccessor",
     "ServerStatusPlayersMixin",
     "ServerStatusDescriptionMixin",
     "AdAstraLandPacketMixin",

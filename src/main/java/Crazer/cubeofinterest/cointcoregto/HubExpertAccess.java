@@ -1,9 +1,13 @@
 package Crazer.cubeofinterest.cointcoregto;
 
+import com.mojang.authlib.GameProfile;
 import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.model.group.Group;
 import net.luckperms.api.node.Node;
 import net.luckperms.api.node.matcher.NodeMatcher;
+import net.minecraft.server.players.ServerOpList;
+import net.minecraft.server.players.StoredUserEntry;
+import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -20,6 +24,17 @@ final class HubExpertAccess {
     static final String ADMIN = "cointcoregto.expert.admin";
 
     private HubExpertAccess() {}
+
+    static Set<UUID> operators(ServerOpList operatorList) throws IllegalAccessException {
+        var userField = ObfuscationReflectionHelper.findField(StoredUserEntry.class, "f_11369_");
+        Set<UUID> operators = new HashSet<>();
+        for (var entry : operatorList.getEntries()) {
+            if (entry.getLevel() >= 3 && userField.get(entry) instanceof GameProfile profile && profile.getId() != null) {
+                operators.add(profile.getId());
+            }
+        }
+        return operators;
+    }
 
     static CompletableFuture<Map<UUID, Long>> collect(Set<UUID> operators, List<String> adminGroups) {
         var luckPerms = LuckPermsProvider.get();

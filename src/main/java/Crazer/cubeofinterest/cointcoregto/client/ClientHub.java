@@ -71,10 +71,11 @@ public final class ClientHub {
         Minecraft client = Minecraft.getInstance();
         if (connection() != connection || !connection.isConnected() || client.level == null
                 || !ServerAddress.isValidAddress(address)) return;
-        ServerData target = new ServerData(name, address, false);
+        String destination = ClientHubLogin.transferAddress(address, client.getCurrentServer());
+        ServerData target = new ServerData(name, destination, false);
         client.level.disconnect();
         ClientHubLogin.expect(target);
-        ConnectScreen.startConnecting(new TitleScreen(), client, ServerAddress.parseString(address), target, false);
+        ConnectScreen.startConnecting(new TitleScreen(), client, ServerAddress.parseString(destination), target, false);
     }
 
     static Connection connection() {

@@ -1,8 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.HubNetwork.Phase;
-import Crazer.cubeofinterest.cointcoregto.mixin.HubStoredUserEntryAccessor;
-import com.mojang.authlib.GameProfile;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -393,14 +391,8 @@ public final class HubService {
         void refreshExpertAccess(long now) {
             if (!settings.publishesExpertAccess() || readingAccess || now < nextAccessRefresh) return;
             nextAccessRefresh = now + ACCESS_REFRESH_MS;
-            Set<UUID> operators = new HashSet<>();
-            for (var entry : server.getPlayerList().getOps().getEntries()) {
-                if (entry.getLevel() >= 3 && entry instanceof HubStoredUserEntryAccessor accessor
-                        && accessor.coint$getUser() instanceof GameProfile profile && profile.getId() != null) {
-                    operators.add(profile.getId());
-                }
-            }
             try {
+                Set<UUID> operators = HubExpertAccess.operators(server.getPlayerList().getOps());
                 readingAccess = true;
                 HubExpertAccess.collect(operators, settings.adminGroups()).orTimeout(12, TimeUnit.SECONDS).whenComplete((access, error) ->
                         callback(() -> {
@@ -414,9 +406,9 @@ public final class HubService {
                                 return null;
                             }, ignored -> readingAccess = false, ignored -> readingAccess = false);
                         }));
-            } catch (RuntimeException | LinkageError unavailable) {
+            } catch (IllegalAccessException | RuntimeException | LinkageError unavailable) {
                 readingAccess = false;
-                LOGGER.warn("Expert authority requires LuckPerms on node {}", settings.node(), unavailable);
+                LOGGER.warn("Could not read Expert entitlements on node {}", settings.node(), unavailable);
             }
         }
 
