@@ -3,10 +3,15 @@ package Crazer.cubeofinterest.cointcoregto.recipe.editor;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.recipe.GtoCustomRecipeLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.event.TagsUpdatedEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 
 /** Client-side lifecycle for server-owned crafting recipes. */
@@ -18,6 +23,18 @@ public final class RecipeEditorCraftingClientEvents {
     private static boolean requested;
 
     private RecipeEditorCraftingClientEvents() {
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onServerTagsUpdated(TagsUpdatedEvent event) {
+        if (event.getUpdateCause() != TagsUpdatedEvent.UpdateCause.CLIENT_PACKET_RECEIVED
+                || !event.shouldUpdateStaticData() || !ModList.get().isLoaded("gtolib")) {
+            return;
+        }
+        // GTOLib reuses one Ingredient per tag across connections and getItems skips Forge's invalidation check.
+        // Apply it to the shared ingredients before recipe viewers read the new server's tags.
+        Ingredient.invalidateAll();
+        BuiltInRegistries.ITEM.getTagNames().forEach(tag -> Ingredient.of(tag).checkInvalidation());
     }
 
     @SubscribeEvent
