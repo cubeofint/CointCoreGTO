@@ -11,6 +11,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
@@ -74,18 +75,14 @@ public final class HubProtection {
 
     @SubscribeEvent
     public static void tick(TickEvent.PlayerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || event.player.tickCount % 20 != 0
-                || !(event.player instanceof ServerPlayer player) || !player.isAlive()) return;
-        updateComfort(player, hasComfort(player));
-        if (!guest(player)) return;
-        player.getFoodData().setFoodLevel(20);
-
-        ServerLevel overworld = player.server.overworld();
-        int radius = HubConfig.hubRadius();
-        if (radius > 0 && outsideHub(player, overworld, radius)) {
-            toSpawn(player, overworld);
-            player.sendSystemMessage(Component.literal("Дальше хаба не уйти. Другие серверы доступны по клавише M."));
+        if (!(event.player instanceof ServerPlayer player) || !player.isAlive()) return;
+        if (event.phase == TickEvent.Phase.START) {
+            if (HubService.isLobby(player.server)) enforceHubBounds(player);
+            return;
         }
+        if (player.tickCount % 20 != 0) return;
+        updateComfort(player, hasComfort(player));
+        if (guest(player)) player.getFoodData().setFoodLevel(20);
     }
 
     @SubscribeEvent
@@ -96,7 +93,10 @@ public final class HubProtection {
     }
 
     private static void arrive(ServerPlayer player) {
-        if (guest(player) && HubConfig.spawnOnJoin()) toSpawn(player, player.server.overworld());
+        if (HubService.isLobby(player.server)) {
+            if (HubConfig.spawnOnJoin() && guest(player)) toSpawn(player, player.server.overworld());
+            else enforceHubBounds(player);
+        }
         updateComfort(player, hasComfort(player));
     }
 
@@ -155,17 +155,30 @@ public final class HubProtection {
         }
     }
 
+    private static void enforceHubBounds(ServerPlayer player) {
+        ServerLevel overworld = player.server.overworld();
+        boolean inVoid = player.serverLevel() == overworld && player.getY() < overworld.getMinBuildHeight();
+        if (inVoid || outsideHub(player, overworld, HubConfig.hubRadius()) && guest(player)) {
+            toSpawn(player, overworld);
+            player.sendSystemMessage(Component.literal(inVoid
+                    ? "Вы вернулись из бездны на спавн хаба."
+                    : "Дальше хаба не уйти. Другие серверы доступны по клавише M."));
+        }
+    }
+
     private static boolean outsideHub(ServerPlayer player, ServerLevel overworld, int radius) {
+        if (player.serverLevel() != overworld) return true;
+        if (radius == 0) return false;
         BlockPos spawn = overworld.getSharedSpawnPos();
         double dx = player.getX() - (spawn.getX() + 0.5D);
         double dz = player.getZ() - (spawn.getZ() + 0.5D);
-        return player.serverLevel() != overworld || player.getY() < overworld.getMinBuildHeight()
-                || dx * dx + dz * dz > (double) radius * radius;
+        return dx * dx + dz * dz > (double) radius * radius;
     }
 
     private static void toSpawn(ServerPlayer player, ServerLevel overworld) {
         BlockPos spawn = overworld.getSharedSpawnPos();
         player.stopRiding();
+        player.setDeltaMovement(Vec3.ZERO);
         player.fallDistance = 0;
         player.teleportTo(overworld, spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D,
                 overworld.getSharedSpawnAngle(), 0.0F);
