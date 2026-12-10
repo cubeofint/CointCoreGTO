@@ -27,6 +27,8 @@
     "CointHideForgeServerListStatusMixin",
     "HubClientLoginMixin",
     "CointUiHubEntryMixin",
+    "CointUiWardrobeEntryMixin",
+    "CointUiWardrobeActionsMixin",
     "HubForgeHandshakeMixin",
     "BotaniaClientConfigMixin",
     "QuestButtonMixin"

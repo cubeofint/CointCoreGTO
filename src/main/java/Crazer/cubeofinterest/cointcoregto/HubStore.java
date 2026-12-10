@@ -28,11 +28,14 @@ final class HubStore {
     private static final String SELECT_NODE = "SELECT node_id, display_name, address, players, slots, tps10, "
             + "CASE WHEN seen_ms <= " + NOW + " - " + LEASE_MS + " THEN 'OFFLINE' ELSE phase END AS live_phase "
             + "FROM coint_gto_hub_nodes WHERE hub_id = ?";
+    private static final String EFFECTIVE_LOOK = "CASE WHEN w.revision > w.applied THEN w.desired ELSE c.worn END";
 
     record Node(String id, String name, String address, int players, Phase phase, int slots, int tps10) {}
     record Home(String node, boolean waiting) {}
     record View(List<Node> nodes, Map<UUID, Home> homes, Set<UUID> expertAccess) {}
     record Status(Phase phase, int players, int slots, int tps10) {}
+    record Wardrobe(HubWardrobe.Catalog catalog, String look) {}
+    record WardrobeEdit(long revision, String look) {}
 
     static final class Unavailable extends Exception {
         Unavailable(String text) {
@@ -142,6 +145,18 @@ final class HubStore {
                         PRIMARY KEY (hub_id, player_uuid, node_id)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_hub_wardrobe (
+                        hub_id VARCHAR(64) NOT NULL,
+                        player_uuid CHAR(36) NOT NULL,
+                        node_id VARCHAR(64) NOT NULL,
+                        catalog MEDIUMTEXT NOT NULL,
+                        desired VARCHAR(4096),
+                        revision BIGINT NOT NULL DEFAULT 0,
+                        applied BIGINT NOT NULL DEFAULT 0,
+                        PRIMARY KEY (hub_id, player_uuid, node_id)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                    """);
         }
         cosmeticsInitialized = true;
     }
@@ -150,19 +165,21 @@ final class HubStore {
         if (changes.isEmpty()) return;
         try (Connection connection = open()) {
             initializeCosmetics(connection);
-            try (PreparedStatement write = connection.prepareStatement("""
-                    INSERT INTO coint_gto_hub_cosmetics (hub_id, player_uuid, node_id, worn)
-                    VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE worn = VALUES(worn)
-                    """)) {
-                for (var entry : changes.entrySet()) {
-                    write.setString(1, settings.hub());
-                    write.setString(2, entry.getKey().toString());
-                    write.setString(3, settings.node());
-                    write.setString(4, entry.getValue());
-                    write.addBatch();
-                }
-                write.executeBatch();
+            writeCosmetics(connection, changes);
+        }
+    }
+
+    private void writeCosmetics(Connection connection, Map<UUID, String> changes) throws SQLException {
+        try (PreparedStatement write = connection.prepareStatement("""
+                INSERT INTO coint_gto_hub_cosmetics (hub_id, player_uuid, node_id, worn)
+                VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE worn = VALUES(worn)
+                """)) {
+            for (var entry : changes.entrySet()) {
+                wardrobeKey(write, entry.getKey(), settings.node());
+                write.setString(4, entry.getValue());
+                write.addBatch();
             }
+            write.executeBatch();
         }
     }
 
@@ -173,9 +190,10 @@ final class HubStore {
         try (Connection connection = open()) {
             initializeCosmetics(connection);
             try (PreparedStatement read = connection.prepareStatement("""
-                    SELECT player_uuid, node_id, worn FROM coint_gto_hub_cosmetics
+                    SELECT player_uuid, node_id, %s FROM coint_gto_hub_cosmetics c
+                    LEFT JOIN coint_gto_hub_wardrobe w USING (hub_id, player_uuid, node_id)
                     WHERE hub_id = ? AND player_uuid IN (%s)
-                    """.formatted(marks))) {
+                    """.formatted(EFFECTIVE_LOOK, marks))) {
                 read.setString(1, settings.hub());
                 int index = 2;
                 for (UUID uuid : profiles.keySet()) read.setString(index++, uuid.toString());
@@ -190,6 +208,122 @@ final class HubStore {
             }
         }
         return worn;
+    }
+
+    void publishWardrobes(Map<UUID, String> catalogs) throws SQLException {
+        if (catalogs.isEmpty()) return;
+        try (Connection connection = open()) {
+            initializeCosmetics(connection);
+            try (PreparedStatement write = connection.prepareStatement("""
+                    INSERT INTO coint_gto_hub_wardrobe (hub_id, player_uuid, node_id, catalog)
+                    VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE catalog = VALUES(catalog)
+                    """)) {
+                for (var entry : catalogs.entrySet()) {
+                    wardrobeKey(write, entry.getKey(), settings.node());
+                    write.setString(4, entry.getValue());
+                    write.addBatch();
+                }
+                write.executeBatch();
+            }
+        }
+    }
+
+    Wardrobe wardrobe(UUID player, String profile, HubWardrobeNetwork.Request request) throws SQLException, Unavailable {
+        try (Connection connection = open()) {
+            initializeCosmetics(connection);
+            String node = requestedGameDestination(settings, homes(connection, Set.of(player)).get(player), "home", profile,
+                    activeAccess(connection, Set.of(player)).contains(player));
+            boolean edit = request.action() != HubWardrobeNetwork.Action.OPEN && request.action() != HubWardrobeNetwork.Action.REFRESH;
+            if (edit) connection.setAutoCommit(false);
+            try {
+                Wardrobe wardrobe = readWardrobe(connection, player, node, edit);
+                if (!edit) return wardrobe;
+                if (wardrobe == null) {
+                    throw new Unavailable("Зайдите на игровой сервер этого профиля, чтобы загрузить коллекцию косметики.");
+                }
+                String look = wardrobe.catalog().edit(wardrobe.look(), request);
+                if (!look.equals(wardrobe.look())) {
+                    try (PreparedStatement update = connection.prepareStatement("""
+                            UPDATE coint_gto_hub_wardrobe SET revision = revision + 1, desired = ?
+                            WHERE hub_id = ? AND player_uuid = ? AND node_id = ?
+                            """)) {
+                        update.setString(1, look);
+                        update.setString(2, settings.hub());
+                        update.setString(3, player.toString());
+                        update.setString(4, node);
+                        update.executeUpdate();
+                    }
+                }
+                connection.commit();
+                return new Wardrobe(wardrobe.catalog(), look);
+            } catch (SQLException | Unavailable | RuntimeException error) {
+                if (edit) {
+                    try { connection.rollback(); } catch (SQLException rollback) { error.addSuppressed(rollback); }
+                }
+                throw error;
+            }
+        }
+    }
+
+    private Wardrobe readWardrobe(Connection connection, UUID player, String node, boolean lock) throws SQLException {
+        try (PreparedStatement read = connection.prepareStatement("""
+                SELECT w.catalog, COALESCE(%s, '{}') FROM coint_gto_hub_wardrobe w
+                LEFT JOIN coint_gto_hub_cosmetics c USING (hub_id, player_uuid, node_id)
+                WHERE hub_id = ? AND player_uuid = ? AND node_id = ?
+                """.formatted(EFFECTIVE_LOOK) + (lock ? "FOR UPDATE" : ""))) {
+            wardrobeKey(read, player, node);
+            try (ResultSet rows = read.executeQuery()) {
+                if (rows.next()) return new Wardrobe(HubWardrobe.Catalog.decode(rows.getString(1)), rows.getString(2));
+            }
+        }
+        return null;
+    }
+
+    WardrobeEdit readWardrobeEdit(UUID player, long localRevision) throws SQLException {
+        try (Connection connection = open()) {
+            initializeCosmetics(connection);
+            try (PreparedStatement read = connection.prepareStatement("""
+                    SELECT revision, desired FROM coint_gto_hub_wardrobe
+                    WHERE hub_id = ? AND player_uuid = ? AND node_id = ?
+                        AND (revision > ? OR (revision = ? AND applied < revision))
+                    """)) {
+                wardrobeKey(read, player, settings.node());
+                read.setLong(4, localRevision);
+                read.setLong(5, localRevision);
+                try (ResultSet rows = read.executeQuery()) {
+                    return rows.next() ? new WardrobeEdit(rows.getLong(1), rows.getString(2)) : null;
+                }
+            }
+        }
+    }
+
+    void completeWardrobe(UUID player, long revision, String look) throws SQLException {
+        try (Connection connection = open()) {
+            initializeCosmetics(connection);
+            connection.setAutoCommit(false);
+            try (PreparedStatement write = connection.prepareStatement("""
+                    UPDATE coint_gto_hub_wardrobe SET applied = ?, desired = ?
+                    WHERE hub_id = ? AND player_uuid = ? AND node_id = ? AND revision = ?
+                    """)) {
+                write.setLong(1, revision);
+                write.setString(2, look);
+                write.setString(3, settings.hub());
+                write.setString(4, player.toString());
+                write.setString(5, settings.node());
+                write.setLong(6, revision);
+                if (write.executeUpdate() > 0) writeCosmetics(connection, Map.of(player, look));
+                connection.commit();
+            } catch (SQLException error) {
+                try { connection.rollback(); } catch (SQLException rollback) { error.addSuppressed(rollback); }
+                throw error;
+            }
+        }
+    }
+
+    private void wardrobeKey(PreparedStatement statement, UUID player, String node) throws SQLException {
+        statement.setString(1, settings.hub());
+        statement.setString(2, player.toString());
+        statement.setString(3, node);
     }
 
     void heartbeat(Status status) throws SQLException {

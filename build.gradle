@@ -287,11 +287,17 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                 prefix + 'HubService.class',
                 prefix + 'HubStore.class',
                 prefix + 'HubTeamHistoryStore.class',
+                prefix + 'HubWardrobe.class',
+                prefix + 'HubWardrobeGame.class',
+                prefix + 'HubWardrobeNetwork.class',
+                prefix + 'client/ClientHubWardrobe.class',
                 prefix + 'MysqlDriver.class',
                 'crazer/cubeofinterest/cointcoregto/shadow/mysql/cj/jdbc/Driver.class'
         ]
         def artifacts = [
-                shadowJar: sharedEntries + [prefix + 'CointCoreGTO.class', prefix + 'client/ClientHubCosmetics.class', 'cointcoregto.mixins.json'],
+                shadowJar: sharedEntries + [prefix + 'CointCoreGTO.class', prefix + 'client/ClientHubCosmetics.class',
+                        prefix + 'mixin/CointUiWardrobeEntryMixin.class', prefix + 'mixin/CointUiWardrobeActionsMixin.class',
+                        'cointcoregto.mixins.json'],
                 hubJar: sharedEntries + [prefix + 'CointHubBootstrap.class']
         ]
         artifacts.each { name, requiredEntries ->

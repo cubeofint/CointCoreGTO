@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 public final class HubCosmeticLook {
     static final int MAX_LENGTH = 4096;
     static final String EMPTY = "{}";
-    private static final String ROOT_KEY = "coint_cosmetics";
+    static final String ROOT_KEY = "coint_cosmetics";
     private static final Pattern SLOT = Pattern.compile("[a-z0-9_]{1,32}");
     private static final Pattern VARIANT = Pattern.compile("[a-z0-9_.-]{1,32}");
 

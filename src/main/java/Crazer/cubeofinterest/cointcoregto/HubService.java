@@ -11,6 +11,7 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerNegotiationEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
@@ -117,7 +118,7 @@ public final class HubService {
         });
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         Session session = session(player.server);
@@ -133,6 +134,7 @@ public final class HubService {
                 session.store.arrived(uuid);
                 return null;
             }, ignored -> {}, ignored -> {});
+            session.restoreWardrobe(player);
         }
     }
 
@@ -142,6 +144,7 @@ public final class HubService {
         Session session = session(player.server);
         if (session == null) return;
         session.publishCosmetics(session.captureCosmetics(List.of(player), true));
+        session.publishWardrobes(List.of(player));
         session.forgetCosmetics(player.getUUID());
         session.requesting.remove(player.getUUID(), player);
         session.profiles.remove(player.getUUID());
@@ -283,6 +286,35 @@ public final class HubService {
         }
     }
 
+    static void wardrobe(ServerPlayer player, HubWardrobeNetwork.Request request) {
+        Session session = session(player.server);
+        if (session == null || !session.settings.lobby() || !session.online(player)) return;
+        boolean open = request.action() == HubWardrobeNetwork.Action.OPEN;
+        if (!session.settings.syncCosmetics()) {
+            if (open) HubWardrobeNetwork.send(player, HubWardrobeNetwork.Reply.error(true, "Гардероб на этом хабе пока недоступен."));
+            return;
+        }
+        UUID uuid = player.getUUID();
+        String profile = session.profiles.getOrDefault(uuid, "");
+        session.submit(() -> session.store.wardrobe(uuid, profile, request), response -> {
+            if (!session.online(player) || !profile.equals(session.profiles.getOrDefault(uuid, ""))) return;
+            if (response == null) {
+                HubWardrobeNetwork.send(player, HubWardrobeNetwork.Reply.menu(open, HubWardrobe.Catalog.EMPTY));
+                if (open) HubWardrobeNetwork.send(player, HubWardrobeNetwork.Reply.error(false,
+                        "Коллекция загрузится после первого входа на игровой сервер этого профиля."));
+                return;
+            }
+            session.displayCosmetics(player, response.look());
+            if (open || request.action() == HubWardrobeNetwork.Action.REFRESH) {
+                HubWardrobeNetwork.send(player, HubWardrobeNetwork.Reply.menu(open, response.catalog()));
+            }
+        }, error -> {
+            if (!session.online(player) || !profile.equals(session.profiles.getOrDefault(uuid, ""))) return;
+            String message = error instanceof HubStore.Unavailable ? error.getMessage() : "Гардероб временно недоступен. Попробуйте ещё раз.";
+            HubWardrobeNetwork.send(player, HubWardrobeNetwork.Reply.error(open, message));
+        });
+    }
+
     static void history(ServerPlayer player, String profile, long before, int request) {
         Session session = session(player.server);
         if (session == null || !session.begin(player)) return;
@@ -319,6 +351,7 @@ public final class HubService {
         if (ClusterTransferGuard.isLocked(player) || !session.begin(player)) return 0;
         UUID uuid = player.getUUID();
         session.publishCosmetics(session.captureCosmetics(List.of(player), true));
+        session.publishWardrobes(List.of(player));
         HubStore.Status status = session.status(session.restartAt > 0 ? Phase.RESTARTING : Phase.ONLINE);
         String profile = session.profiles.getOrDefault(uuid, "");
         session.submit(() -> session.settings.lobby() ? session.store.fromHub(uuid, id, profile)
@@ -406,6 +439,7 @@ public final class HubService {
         final Map<UUID, Set<UUID>> cosmeticViewers = new HashMap<>();
         long nextRefresh, nextEvacuation, restartAt, nextAccessRefresh;
         long nextErrorLog;
+        long nextWardrobeErrorLog;
         boolean refreshing, evacuating, readingAccess, historyStarted, readingCosmetics;
 
         Session(MinecraftServer server, HubStore store, HubConfig.Settings settings) {
@@ -440,6 +474,60 @@ public final class HubService {
             }, ignored -> {}, error -> changes.forEach((uuid, look) -> publishedCosmetics.remove(uuid, look)));
         }
 
+        private boolean usesGameWardrobe() {
+            return settings.syncCosmetics() && !settings.lobby() && ModList.get().isLoaded("coint_ui");
+        }
+
+        void publishWardrobes(Iterable<ServerPlayer> players) {
+            if (!usesGameWardrobe()) return;
+            Map<UUID, String> catalogs = new HashMap<>();
+            for (ServerPlayer player : players) {
+                try {
+                    catalogs.put(player.getUUID(), HubWardrobeGame.catalog(player).encode());
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                    logWardrobeError(error);
+                }
+            }
+            if (catalogs.isEmpty()) return;
+            submit(() -> {
+                store.publishWardrobes(catalogs);
+                return null;
+            }, ignored -> {}, ignored -> {});
+        }
+
+        void restoreWardrobe(ServerPlayer player) {
+            if (!usesGameWardrobe()) return;
+            UUID uuid = player.getUUID();
+            long revision = HubWardrobeGame.revision(player);
+            String initial = HubCosmeticLook.capture(player);
+            publishCosmetics(captureCosmetics(List.of(player), false));
+            publishWardrobes(List.of(player));
+            submit(() -> store.readWardrobeEdit(uuid, revision), edit -> {
+                if (edit == null || !online(player) || edit.revision() < HubWardrobeGame.revision(player)) return;
+                try {
+                    String current = HubCosmeticLook.capture(player);
+                    // A change made on the game server while the database was loading takes precedence.
+                    boolean newRevision = edit.revision() > HubWardrobeGame.revision(player);
+                    String look = newRevision && current.equals(initial)
+                            ? HubWardrobeGame.catalog(player).validate(current, edit.look()) : current;
+                    if (newRevision) HubWardrobeGame.apply(player, edit.revision(), look);
+                    submit(() -> {
+                        store.completeWardrobe(uuid, edit.revision(), look);
+                        return null;
+                    }, ignored -> {}, ignored -> {});
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                    logWardrobeError(error);
+                }
+            }, ignored -> {});
+        }
+
+        private void logWardrobeError(Throwable error) {
+            long now = System.currentTimeMillis();
+            if (now < nextWardrobeErrorLog) return;
+            nextWardrobeErrorLog = now + 60_000;
+            LOGGER.warn("Could not read or apply the Coint_UI wardrobe on node {}", settings.node(), error);
+        }
+
         void refreshCosmetics(HubStore.View view) {
             if (!settings.syncCosmetics() || readingCosmetics) return;
             Map<UUID, String> selected = Map.copyOf(profiles);
@@ -455,14 +543,18 @@ public final class HubService {
                 for (UUID uuid : destinations.keySet()) {
                     ServerPlayer player = server.getPlayerList().getPlayer(uuid);
                     if (player == null || !Objects.equals(selected.get(uuid), profiles.get(uuid))) continue;
-                    String look = looks.getOrDefault(uuid, HubCosmeticLook.EMPTY);
-                    String previous = displayedCosmetics.put(uuid, look);
-                    if (!look.equals(previous) && (previous != null || !look.equals(HubCosmeticLook.EMPTY))) {
-                        HubNetwork.sendCosmetics(player, uuid, look);
-                        notifyCosmeticViewers(uuid, look, cosmeticViewers.getOrDefault(uuid, Set.of()));
-                    }
+                    displayCosmetics(player, looks.getOrDefault(uuid, HubCosmeticLook.EMPTY));
                 }
             }, error -> readingCosmetics = false);
+        }
+
+        void displayCosmetics(ServerPlayer player, String look) {
+            UUID uuid = player.getUUID();
+            String previous = displayedCosmetics.put(uuid, look);
+            if (!look.equals(previous) && (previous != null || !look.equals(HubCosmeticLook.EMPTY))) {
+                HubNetwork.sendCosmetics(player, uuid, look);
+                notifyCosmeticViewers(uuid, look, cosmeticViewers.getOrDefault(uuid, Set.of()));
+            }
         }
 
         void watchCosmetics(ServerPlayer viewer, UUID player) {
@@ -594,6 +686,7 @@ public final class HubService {
             }
             if (batch.isEmpty()) return;
             publishCosmetics(captureCosmetics(batch.values(), true));
+            publishWardrobes(batch.values());
             HubStore.Status status = status(Phase.RESTARTING);
             evacuating = true;
             submit(() -> store.toHub(batch.keySet(), status), destination -> {
