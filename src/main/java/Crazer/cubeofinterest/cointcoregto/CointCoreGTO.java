@@ -580,6 +580,7 @@ public class CointCoreGTO {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, BuildingConfig.SPEC, BuildingConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, TradeConfig.SPEC, TradeConfig.FILE_NAME);
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, HubConfig.SPEC, HubConfig.FILE);
+        HubProtection.setBuildPermission(player -> hasPermissionNode(player, "cointcoregto.hub.build"));
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, DimensionQuestLockConfig.SPEC, "CointCoreGTO-FTBQuest-Dimension-Locking.toml");
         MinecraftForge.EVENT_BUS.register(this);
     }

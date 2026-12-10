@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.worldtravel;
 
+import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.DimensionQuestAccessHandler;
 import Crazer.cubeofinterest.cointcoregto.HubService;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Entry;
@@ -13,11 +14,23 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 
 import java.util.List;
 
-final class WorldTravelService {
+@Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.MOD)
+public final class WorldTravelService {
     private WorldTravelService() {}
+
+    @SubscribeEvent
+    public static void setup(FMLCommonSetupEvent event) {
+        event.enqueueWork(() -> WorldTravelNetwork.setGameRoutes((player, id, dimension) -> {
+            if (id == null) open(player);
+            else travel(player, id, dimension);
+        }));
+    }
 
     static int open(ServerPlayer player) {
         if (HubService.isLobby(player.server)) return HubService.open(player);

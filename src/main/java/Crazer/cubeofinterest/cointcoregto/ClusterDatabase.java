@@ -26,13 +26,6 @@ import java.util.TreeSet;
 import java.util.UUID;
 
 public final class ClusterDatabase {
-    private static final String SHADED_MYSQL_DRIVER =
-            "crazer.cubeofinterest.cointcoregto.shadow.mysql.cj.jdbc.Driver";
-
-    private static final String DEVELOPMENT_MYSQL_DRIVER =
-            "com.mysql.cj.jdbc.Driver";
-
-    private static volatile boolean driverLoaded;
     private static volatile String initializedSchemaKey;
 
     private ClusterDatabase() {
@@ -10367,7 +10360,7 @@ public final class ClusterDatabase {
     private static Connection open(
             ClusterConfig config
     ) throws SQLException {
-        ensureDriverLoaded();
+        MysqlDriver.ensureLoaded();
 
         Connection connection = DriverManager.getConnection(
                 config.jdbcUrl(),
@@ -10411,45 +10404,6 @@ public final class ClusterDatabase {
             }
 
             initializedSchemaKey = schemaKey;
-        }
-    }
-
-    static void ensureDriverLoaded()
-            throws SQLException {
-        if (driverLoaded) {
-            return;
-        }
-
-        synchronized (ClusterDatabase.class) {
-            if (driverLoaded) {
-                return;
-            }
-
-            ClassLoader modClassLoader =
-                    ClusterDatabase.class.getClassLoader();
-
-            try {
-                try {
-                    Class.forName(
-                            SHADED_MYSQL_DRIVER,
-                            true,
-                            modClassLoader
-                    );
-                } catch (ClassNotFoundException ignored) {
-                    Class.forName(
-                            DEVELOPMENT_MYSQL_DRIVER,
-                            true,
-                            modClassLoader
-                    );
-                }
-
-                driverLoaded = true;
-            } catch (ClassNotFoundException exception) {
-                throw new SQLException(
-                        "MySQL JDBC driver was not found in CointCoreGTO",
-                        exception
-                );
-            }
         }
     }
 

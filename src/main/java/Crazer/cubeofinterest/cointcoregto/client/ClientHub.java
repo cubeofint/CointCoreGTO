@@ -4,6 +4,10 @@ import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubNetwork.Entry;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.Connection;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -33,6 +37,16 @@ public final class ClientHub {
 
     public static void request() {
         if (available()) HubNetwork.request("");
+    }
+
+    public static void transfer(Connection connection, String name, String address) {
+        Minecraft client = Minecraft.getInstance();
+        if (connection() != connection || !connection.isConnected() || client.level == null
+                || !ServerAddress.isValidAddress(address)) return;
+        ServerData target = new ServerData(name, address, false);
+        client.level.disconnect();
+        ClientHubLogin.expect(target);
+        ConnectScreen.startConnecting(new TitleScreen(), client, ServerAddress.parseString(address), target, false);
     }
 
     static Connection connection() {

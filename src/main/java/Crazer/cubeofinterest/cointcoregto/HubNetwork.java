@@ -31,6 +31,9 @@ public final class HubNetwork {
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub"), () -> VERSION,
             HubNetwork::accepts, HubNetwork::accepts);
+    private static final SimpleChannel TRANSFERS = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_transfer"), () -> VERSION,
+            HubNetwork::accepts, HubNetwork::accepts);
     private static final Set<Connection> PENDING = ConcurrentHashMap.newKeySet();
 
     private HubNetwork() {}
@@ -57,6 +60,10 @@ public final class HubNetwork {
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(2, Request.class, Request::encode, Request::decode, HubNetwork::handle,
                     Optional.of(NetworkDirection.PLAY_TO_SERVER));
+            TRANSFERS.registerMessage(0, Transfer.class, Transfer::encode, Transfer::decode,
+                    (transfer, context) -> client(context,
+                            connection -> ClientHub.transfer(connection, transfer.name(), transfer.address())),
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         });
     }
 
@@ -78,6 +85,15 @@ public final class HubNetwork {
 
     static void open(ServerPlayer player, List<Entry> entries) {
         if (supports(player)) CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Menu(entries));
+    }
+
+    static boolean supportsTransfer(ServerPlayer player) {
+        return player.connection != null && player.connection.connection.isConnected()
+                && TRANSFERS.isRemotePresent(player.connection.connection);
+    }
+
+    static void transfer(ServerPlayer player, String name, String address) {
+        TRANSFERS.send(PacketDistributor.PLAYER.with(() -> player), new Transfer(name, address));
     }
 
     public static void request(String id) {
@@ -112,6 +128,17 @@ public final class HubNetwork {
     private record Available() {
         void encode(FriendlyByteBuf buffer) {}
         static Available decode(FriendlyByteBuf buffer) { return new Available(); }
+    }
+
+    private record Transfer(String name, String address) {
+        void encode(FriendlyByteBuf buffer) {
+            buffer.writeUtf(name, 64);
+            buffer.writeUtf(address, 255);
+        }
+
+        static Transfer decode(FriendlyByteBuf buffer) {
+            return new Transfer(buffer.readUtf(64), buffer.readUtf(255));
+        }
     }
 
     private record Menu(List<Entry> entries) {

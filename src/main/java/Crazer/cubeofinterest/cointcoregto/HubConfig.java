@@ -13,6 +13,9 @@ final class HubConfig {
     private static final ForgeConfigSpec.ConfigValue<String> DEFAULT_GAME;
     private static final ForgeConfigSpec.ConfigValue<String> NODE_NAME;
     private static final ForgeConfigSpec.IntValue EVACUATION_SECONDS;
+    private static final ForgeConfigSpec.IntValue HUB_RADIUS;
+    private static final ForgeConfigSpec.BooleanValue SPAWN_ON_JOIN;
+    private static final ForgeConfigSpec.BooleanValue GUEST_BUFFS;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -24,6 +27,12 @@ final class HubConfig {
                 .define("nodeName", "", value -> value instanceof String name && name.length() <= 64 && name.lines().count() <= 1);
         EVACUATION_SECONDS = builder.comment("Start sending players to the hub this many seconds before a restart.")
                 .defineInRange("evacuationSeconds", 30, 15, 120);
+        HUB_RADIUS = builder.comment("Maximum horizontal distance from world spawn for hub guests. Zero disables the limit.")
+                .defineInRange("hubRadius", 0, 0, 4096);
+        SPAWN_ON_JOIN = builder.comment("Bring hub guests to world spawn when they join or respawn.")
+                .define("spawnOnJoin", false);
+        GUEST_BUFFS = builder.comment("Give hub guests flight and night vision, and prevent item pickup and dropping.")
+                .define("guestBuffs", false);
         SPEC = builder.build();
     }
 
@@ -47,6 +56,18 @@ final class HubConfig {
 
     static String hubId() {
         return SPEC.isLoaded() ? normalize(HUB_ID.get()) : "";
+    }
+
+    static int hubRadius() {
+        return HUB_RADIUS.get();
+    }
+
+    static boolean spawnOnJoin() {
+        return SPAWN_ON_JOIN.get();
+    }
+
+    static boolean guestBuffs() {
+        return GUEST_BUFFS.get();
     }
 
     static Settings read(ClusterConfig cluster) {

@@ -1,12 +1,21 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.cards.CardTableRegistry;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.player.Abilities;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
+import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
@@ -14,25 +23,121 @@ import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import java.util.function.Predicate;
+
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class HubProtection {
-    private static final String BUILD = "cointcoregto.hub.build";
+    private static final String GRANTED_FLIGHT = "CointCoreGTOHubGrantedFlight";
+    private static Predicate<ServerPlayer> buildPermission = player -> false;
 
     private HubProtection() {}
 
+    static void setBuildPermission(Predicate<ServerPlayer> permission) {
+        buildPermission = permission;
+    }
+
     private static boolean guest(ServerPlayer player) {
-        return HubService.isLobby(player.server) && !player.hasPermissions(2) && !CointCoreGTO.hasPermissionNode(player, BUILD);
+        return HubService.isLobby(player.server) && !player.hasPermissions(2) && !buildPermission.test(player);
     }
 
     @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && guest(player)) player.setGameMode(GameType.ADVENTURE);
+        if (!(event.getEntity() instanceof ServerPlayer player) || !guest(player)) return;
+        player.setGameMode(GameType.ADVENTURE);
+        arrive(player);
     }
 
     @SubscribeEvent
-    public static void food(TickEvent.PlayerTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && event.player.tickCount % 20 == 0
-                && event.player instanceof ServerPlayer player && guest(player)) player.getFoodData().setFoodLevel(20);
+    public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && guest(player)) arrive(player);
+    }
+
+    @SubscribeEvent
+    public static void tick(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || event.player.tickCount % 20 != 0
+                || !(event.player instanceof ServerPlayer player) || !player.isAlive()) return;
+        if (!guest(player)) {
+            restoreFlight(player);
+            return;
+        }
+        player.getFoodData().setFoodLevel(20);
+        if (HubConfig.guestBuffs()) grantComfort(player);
+        else restoreFlight(player);
+
+        ServerLevel overworld = player.server.overworld();
+        int radius = HubConfig.hubRadius();
+        if (radius > 0 && outsideHub(player, overworld, radius)) {
+            toSpawn(player, overworld);
+            player.sendSystemMessage(Component.literal("Дальше хаба не уйти. Другие серверы доступны по клавише M."));
+        }
+    }
+
+    @SubscribeEvent
+    public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) restoreFlight(player);
+    }
+
+    private static void arrive(ServerPlayer player) {
+        if (HubConfig.spawnOnJoin()) toSpawn(player, player.server.overworld());
+        if (HubConfig.guestBuffs()) grantComfort(player);
+    }
+
+    private static void grantComfort(ServerPlayer player) {
+        Abilities abilities = player.getAbilities();
+        if (!abilities.mayfly) {
+            player.getPersistentData().putBoolean(GRANTED_FLIGHT, true);
+            abilities.mayfly = true;
+            player.onUpdateAbilities();
+        }
+        MobEffectInstance vision = player.getEffect(MobEffects.NIGHT_VISION);
+        if (vision == null || vision.getDuration() >= 0 && vision.getDuration() < 220) {
+            player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 400, 0, true, false));
+        }
+        player.clearFire();
+    }
+
+    private static void restoreFlight(ServerPlayer player) {
+        var data = player.getPersistentData();
+        if (!data.getBoolean(GRANTED_FLIGHT)) return;
+        data.remove(GRANTED_FLIGHT);
+        if (player.isCreative() || player.isSpectator()) return;
+        Abilities abilities = player.getAbilities();
+        abilities.mayfly = false;
+        abilities.flying = false;
+        player.onUpdateAbilities();
+    }
+
+    private static boolean outsideHub(ServerPlayer player, ServerLevel overworld, int radius) {
+        BlockPos spawn = overworld.getSharedSpawnPos();
+        double dx = player.getX() - (spawn.getX() + 0.5D);
+        double dz = player.getZ() - (spawn.getZ() + 0.5D);
+        return player.serverLevel() != overworld || player.getY() < overworld.getMinBuildHeight()
+                || dx * dx + dz * dz > (double) radius * radius;
+    }
+
+    private static void toSpawn(ServerPlayer player, ServerLevel overworld) {
+        BlockPos spawn = overworld.getSharedSpawnPos();
+        player.stopRiding();
+        player.fallDistance = 0;
+        player.teleportTo(overworld, spawn.getX() + 0.5D, spawn.getY(), spawn.getZ() + 0.5D,
+                overworld.getSharedSpawnAngle(), 0.0F);
+    }
+
+    @SubscribeEvent
+    public static void pickup(EntityItemPickupEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && guest(player) && HubConfig.guestBuffs()) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void toss(ItemTossEvent event) {
+        if (!(event.getPlayer() instanceof ServerPlayer player) || !guest(player) || !HubConfig.guestBuffs()) return;
+        // Forge calls this event after the stack is removed from the inventory.
+        ItemStack stack = event.getEntity().getItem();
+        player.getInventory().add(stack);
+        if (stack.isEmpty()) event.setCanceled(true);
+        player.containerMenu.broadcastChanges();
     }
 
     @SubscribeEvent

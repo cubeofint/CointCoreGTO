@@ -25,6 +25,8 @@
   "client": [
     "CointCoreGTOChatComponentMixin",
     "CointHideForgeServerListStatusMixin",
+    "HubClientLoginMixin",
+    "HubForgeHandshakeMixin",
     "BotaniaClientConfigMixin",
     "QuestButtonMixin"
   ],

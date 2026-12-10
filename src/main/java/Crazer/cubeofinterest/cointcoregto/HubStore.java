@@ -47,7 +47,7 @@ final class HubStore {
     }
 
     private Connection open() throws SQLException {
-        ClusterDatabase.ensureDriverLoaded();
+        MysqlDriver.ensureLoaded();
         Properties credentials = new Properties();
         credentials.setProperty("user", cluster.username());
         credentials.setProperty("password", cluster.password());

@@ -122,8 +122,7 @@ public final class HubService {
         if (session.settings.lobby()) {
             for (ServerPlayer player : session.server.getPlayerList().getPlayers()) players.add(player.getUUID());
         }
-        Phase phase = session.restartAt > 0 ? Phase.RESTARTING
-                : session.settings.lobby() && !hasRedirect(session.server) ? Phase.OFFLINE : Phase.ONLINE;
+        Phase phase = session.restartAt > 0 ? Phase.RESTARTING : Phase.ONLINE;
         session.submit(() -> {
             session.store.heartbeat(phase, population);
             return players.isEmpty() ? null : session.store.view(players);
@@ -160,7 +159,7 @@ public final class HubService {
             session.nextRefresh = 0;
             session.nextEvacuation = 0;
         }
-        if (restartAt - now <= 2_000 || !hasRedirect(server)) return false;
+        if (restartAt - now <= 2_000) return false;
         if (session.evacuating) return true;
         if (now >= session.nextEvacuation) {
             session.nextEvacuation = now + EVACUATION_RETRY_MS;
@@ -208,7 +207,7 @@ public final class HubService {
         if (!returnHome && id.equals(session.settings.node())) return unavailable(player, "Вы уже на этом сервере.");
         if (!session.settings.lobby() && !id.equals(session.settings.hub()))
             return unavailable(player, "С игрового сервера можно перейти на хаб командой /hub.");
-        if (!hasRedirect(player.server)) return unavailable(player, "На сервере не настроена команда redirect.");
+        if (!canTransfer(player)) return unavailable(player, "Обновите клиент через лаунчер для перехода между серверами.");
         if (ClusterTransferGuard.isLocked(player) || !session.begin(player)) return 0;
         UUID uuid = player.getUUID();
         int population = session.server.getPlayerList().getPlayerCount();
@@ -224,22 +223,35 @@ public final class HubService {
         return server.getCommands().getDispatcher().getRoot().getChild("redirect") != null;
     }
 
+    private static boolean canTransfer(ServerPlayer player) {
+        return HubNetwork.supportsTransfer(player) || hasRedirect(player.server);
+    }
+
     private static boolean validAddress(String address) {
         return address != null && ADDRESS.matcher(address).matches();
     }
 
     private static boolean send(ServerPlayer player, HubStore.Node destination) {
-        if (!hasRedirect(player.server) || !validAddress(destination.address())
-                || !PLAYER_NAME.matcher(player.getGameProfile().getName()).matches()) {
+        if (!canTransfer(player) || !validAddress(destination.address())) {
             unavailable(player, "Переход не настроен для сервера " + destination.id() + ".");
             return false;
         }
         if (!ClusterTransferGuard.lock(player, 8, "Переход на " + destination.name())) return false;
         try {
             player.sendSystemMessage(Component.literal("Переходим на " + destination.name() + "…"));
-            // Some versions of Server Redirect return zero after dispatching the packet.
-            player.server.getCommands().performPrefixedCommand(player.server.createCommandSourceStack(),
-                    "redirect " + player.getGameProfile().getName() + " " + destination.address());
+            if (HubNetwork.supportsTransfer(player)) {
+                HubNetwork.transfer(player, destination.name(), destination.address());
+            } else {
+                // Older clients may already use Server Redirect for this hub.
+                String name = player.getGameProfile().getName();
+                if (!PLAYER_NAME.matcher(name).matches()) {
+                    ClusterTransferGuard.unlock(player);
+                    unavailable(player, "Не удалось определить имя игрока для перехода.");
+                    return false;
+                }
+                player.server.getCommands().performPrefixedCommand(player.server.createCommandSourceStack(),
+                        "redirect " + name + " " + destination.address());
+            }
             return true;
         } catch (RuntimeException error) {
             ClusterTransferGuard.unlock(player);
@@ -350,7 +362,8 @@ public final class HubService {
             Map<UUID, ServerPlayer> batch = new HashMap<>();
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 UUID uuid = player.getUUID();
-                if (!evacuees.containsKey(uuid) && !requesting.containsKey(uuid) && !ClusterTransferGuard.isLocked(player))
+                if (!evacuees.containsKey(uuid) && !requesting.containsKey(uuid) && !ClusterTransferGuard.isLocked(player)
+                        && canTransfer(player))
                     batch.put(uuid, player);
             }
             if (batch.isEmpty()) return;

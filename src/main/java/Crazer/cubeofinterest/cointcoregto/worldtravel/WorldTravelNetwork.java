@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.worldtravel;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubService;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.client.WorldTravelClient;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.Connection;
@@ -38,8 +39,18 @@ public final class WorldTravelNetwork {
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(CointCoreGTO.MODID, "world_travel"), () -> VERSION,
             WorldTravelNetwork::acceptsVersion, WorldTravelNetwork::acceptsVersion);
+    private static GameRoutes gameRoutes;
 
     private WorldTravelNetwork() {}
+
+    @FunctionalInterface
+    interface GameRoutes {
+        void handle(ServerPlayer player, String id, ResourceLocation dimension);
+    }
+
+    static void setGameRoutes(GameRoutes routes) {
+        gameRoutes = routes;
+    }
 
     public enum Status { OPEN, LOCKED, UNAVAILABLE }
 
@@ -111,8 +122,11 @@ public final class WorldTravelNetwork {
             Long last = lastRequests.get(connection);
             if (last != null && now - last < TimeUnit.MILLISECONDS.toNanos(300)) return;
             lastRequests.put(connection, now);
-            if (id == null) WorldTravelService.open(player);
-            else WorldTravelService.travel(player, id, dimension);
+            if (HubService.isLobby(player.server)) {
+                if (id == null) HubService.open(player);
+            } else if (gameRoutes != null) {
+                gameRoutes.handle(player, id, dimension);
+            }
         }
     }
 
