@@ -264,7 +264,8 @@ public final class ReservedSlots {
             return true;
         }
 
-        return CointCoreGTO.hasPermissionNode(player, getPermission());
+        return HubService.hasExpertReservedSlot(player.server, player.getUUID())
+                || CointCoreGTO.hasPermissionNode(player, getPermission());
     }
 
     private static int getPublicSlots() {

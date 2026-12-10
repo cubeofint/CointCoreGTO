@@ -22,6 +22,8 @@ import java.util.concurrent.CompletableFuture;
 final class HubExpertAccess {
     static final String PASS = "cointcoregto.expert.pass";
     static final String ADMIN = "cointcoregto.expert.admin";
+    private static final String MONTH_PASS = "group.gto_expert_pass_month";
+    private static final String SEASON_PASS_PREFIX = "group.gto_expert_pass_s";
 
     private HubExpertAccess() {}
 
@@ -36,7 +38,8 @@ final class HubExpertAccess {
         return operators;
     }
 
-    static CompletableFuture<Map<UUID, Long>> collect(Set<UUID> operators, List<String> adminGroups) {
+    static CompletableFuture<Map<UUID, HubStore.ExpertGrant>> collect(Set<UUID> operators, List<String> adminGroups,
+                                                                     int season) {
         var luckPerms = LuckPermsProvider.get();
         var global = luckPerms.getContextManager().getStaticQueryOptions();
         Set<String> allowedGroups = new HashSet<>(adminGroups);
@@ -52,18 +55,22 @@ final class HubExpertAccess {
                 keys.add("group." + group.getName());
             }
         }
-        List<CompletableFuture<Map<UUID, Collection<Node>>>> searches = keys.stream()
-                .map(key -> luckPerms.getUserManager().searchAll(NodeMatcher.key(key))).toList();
-        return CompletableFuture.allOf(searches.toArray(CompletableFuture[]::new)).thenApply(unused -> {
-            Map<UUID, Long> allowed = new HashMap<>();
-            operators.forEach(uuid -> allowed.put(uuid, Long.MAX_VALUE));
-            for (var search : searches) {
-                search.join().forEach((uuid, nodes) -> {
-                    nodes.stream().filter(node -> node.getValue() && !node.hasExpired()
-                            && node.getContexts().isSatisfiedBy(global.context())).forEach(node ->
-                            allowed.merge(uuid, node.hasExpiry() ? node.getExpiry().toEpochMilli() : Long.MAX_VALUE, Math::max));
-                });
-            }
+        keys.removeIf(key -> key.startsWith(SEASON_PASS_PREFIX));
+        Set<String> shopPasses = season == 0 ? Set.of(MONTH_PASS) : Set.of(MONTH_PASS, SEASON_PASS_PREFIX + season);
+        keys.addAll(shopPasses);
+        Map<String, CompletableFuture<Map<UUID, Collection<Node>>>> searches = new HashMap<>();
+        keys.forEach(key -> searches.put(key, luckPerms.getUserManager().searchAll(NodeMatcher.key(key))));
+        return CompletableFuture.allOf(searches.values().toArray(CompletableFuture[]::new)).thenApply(unused -> {
+            Map<UUID, HubStore.ExpertGrant> allowed = new HashMap<>();
+            operators.forEach(uuid -> allowed.put(uuid, new HubStore.ExpertGrant(Long.MAX_VALUE, 0)));
+            searches.forEach((key, search) -> search.join().forEach((uuid, nodes) -> {
+                for (Node node : nodes) {
+                    if (!node.getValue() || node.hasExpired() || !node.getContexts().isSatisfiedBy(global.context())) continue;
+                    long expires = node.hasExpiry() ? node.getExpiry().toEpochMilli() : Long.MAX_VALUE;
+                    long reservedUntil = shopPasses.contains(key) ? expires : 0;
+                    allowed.merge(uuid, new HubStore.ExpertGrant(expires, reservedUntil), HubStore.ExpertGrant::merge);
+                }
+            }));
             return Map.copyOf(allowed);
         });
     }

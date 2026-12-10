@@ -66,10 +66,13 @@ defaultGameNodeId = "gto-normal"
 expertNodeId = "gto-expert"
 expertAccessAuthority = "gto-normal"
 expertAdminGroups = ["admin"]
+expertPassSeason = 1
 requireHubEntry = true
 ```
 
-Источник допусков — LuckPerms на `expertAccessAuthority`. В Expert проходят участники группы `sg`, владельцы активной проходки `cointcoregto.expert.pass`, операторы с уровнем 3 и выше, группы из `expertAdminGroups` и аккаунты с `cointcoregto.expert.admin`. При покупке проходки AzLink может выдать право командой LuckPerms. Используйте `lp user <UUID> permission set cointcoregto.expert.pass true` для бессрочного права или `lp user <UUID> permission settemp cointcoregto.expert.pass true <срок>` для временного. Данные сверяются примерно раз в 20 секунд, срок прямого временного права сохраняется.
+LuckPerms на `expertAccessAuthority` подтверждает допуск участникам `sg`, владельцам проходок, операторам с уровнем 3 и выше, группам из `expertAdminGroups` и аккаунтам с `cointcoregto.expert.admin`. Для ручной выдачи действует право `cointcoregto.expert.pass`.
+
+Магазин выдаёт группу `gto_expert_pass_month` с датой окончания или постоянную группу `gto_expert_pass_s1` для сезона 1. Обе группы дают вход и резервный слот на Expert. Параметр `expertPassSeason` на узле LuckPerms задаёт действующий номер сезона. Значение `0` выключает сезонные проходки. Узлы сверяют доступ по UUID примерно раз в 20 секунд. Expert учитывает этот допуск в своей проверке белого списка.
 
 Положите `config/cointcoregto-hub-client.properties` в папку каждого профиля Gravit. **Play Now** открывает прямой адрес хаба через текущую авторизацию. Кнопка **Mirror** использует зеркало и сохраняет этот маршрут при переходах из хаба и обратно. Из хаба игрок выбирает сервер своего профиля. Normal и Expert используют разные конфиги сложности и отдельные профили.
 

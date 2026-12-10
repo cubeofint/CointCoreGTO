@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -108,10 +109,10 @@ public final class HubService {
         }
         var checking = new CompletableFuture<Void>();
         event.enqueueWork(checking);
-        session.submit(() -> {
-            session.store.checkAdmission(player);
-            return null;
-        }, ignored -> checking.complete(null), error -> {
+        session.submit(() -> session.store.checkAdmission(player), grant -> {
+            if (grant != null) session.expertWhitelist.put(player, grant);
+            checking.complete(null);
+        }, error -> {
             event.getConnection().disconnect(Component.literal(error instanceof HubStore.Unavailable
                     ? error.getMessage() : "Проверка доступа временно недоступна."));
             checking.complete(null);
@@ -187,6 +188,12 @@ public final class HubService {
         }, view -> {
             session.refreshing = false;
             session.refreshExpertAccess(now);
+            if (session.settings.expertNode(session.settings.node())) {
+                session.submit(session.store::expertWhitelist, allowed -> {
+                    session.expertWhitelist.clear();
+                    session.expertWhitelist.putAll(allowed);
+                }, error -> {});
+            }
             if (!session.historyStarted && !session.settings.lobby() && ModList.get().isLoaded("ftbteams")) {
                 session.historyStarted = true;
                 HubTeamHistory.start(session.server);
@@ -205,6 +212,21 @@ public final class HubService {
     public static boolean isLobby(MinecraftServer server) {
         Session session = session(server);
         return session != null && session.settings.lobby();
+    }
+
+    public static boolean hasExpertWhitelist(MinecraftServer server, UUID player) {
+        HubStore.ExpertGrant grant = expertGrant(server, player);
+        return grant != null && grant.expiresMs() > System.currentTimeMillis();
+    }
+
+    static boolean hasExpertReservedSlot(MinecraftServer server, UUID player) {
+        HubStore.ExpertGrant grant = expertGrant(server, player);
+        return grant != null && Math.min(grant.expiresMs(), grant.reservedUntilMs()) > System.currentTimeMillis();
+    }
+
+    private static HubStore.ExpertGrant expertGrant(MinecraftServer server, UUID player) {
+        Session session = session(server);
+        return session != null && session.settings.expertNode(session.settings.node()) ? session.expertWhitelist.get(player) : null;
     }
 
     private static Session session(MinecraftServer server) {
@@ -437,6 +459,7 @@ public final class HubService {
         final Map<UUID, String> publishedCosmetics = new HashMap<>();
         final Map<UUID, String> displayedCosmetics = new HashMap<>();
         final Map<UUID, Set<UUID>> cosmeticViewers = new HashMap<>();
+        final Map<UUID, HubStore.ExpertGrant> expertWhitelist = new ConcurrentHashMap<>();
         long nextRefresh, nextEvacuation, restartAt, nextAccessRefresh;
         long nextErrorLog;
         long nextWardrobeErrorLog;
@@ -599,7 +622,8 @@ public final class HubService {
             try {
                 Set<UUID> operators = HubExpertAccess.operators(server.getPlayerList().getOps());
                 readingAccess = true;
-                HubExpertAccess.collect(operators, settings.adminGroups()).orTimeout(12, TimeUnit.SECONDS).whenComplete((access, error) ->
+                HubExpertAccess.collect(operators, settings.adminGroups(), HubConfig.expertPassSeason())
+                        .orTimeout(12, TimeUnit.SECONDS).whenComplete((access, error) ->
                         callback(() -> {
                             if (error != null) {
                                 readingAccess = false;

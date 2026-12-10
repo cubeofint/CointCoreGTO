@@ -6,6 +6,7 @@
   "mixins": [
     "ServerStatusPlayersMixin",
     "ServerStatusDescriptionMixin",
+    "ExpertWhitelistMixin",
     "AdAstraLandPacketMixin",
     "FtbEssentialsTeleportPosMixin",
     "FtbDonorCommandsMixin",

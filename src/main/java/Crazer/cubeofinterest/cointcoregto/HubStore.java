@@ -34,6 +34,11 @@ final class HubStore {
     record Home(String node, boolean waiting) {}
     record View(List<Node> nodes, Map<UUID, Home> homes, Set<UUID> expertAccess) {}
     record Status(Phase phase, int players, int slots, int tps10) {}
+    record ExpertGrant(long expiresMs, long reservedUntilMs) {
+        ExpertGrant merge(ExpertGrant other) {
+            return new ExpertGrant(Math.max(expiresMs, other.expiresMs), Math.max(reservedUntilMs, other.reservedUntilMs));
+        }
+    }
     record Wardrobe(HubWardrobe.Catalog catalog, String look) {}
     record WardrobeEdit(long revision, String look) {}
 
@@ -79,8 +84,8 @@ final class HubStore {
                         PRIMARY KEY (hub_id, node_id)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
-            addMetric(connection, statement, "slots");
-            addMetric(connection, statement, "tps10");
+            addColumn(connection, statement, "coint_gto_hub_nodes", "slots", "INT NOT NULL DEFAULT 0");
+            addColumn(connection, statement, "coint_gto_hub_nodes", "tps10", "INT NOT NULL DEFAULT 0");
             statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS coint_gto_hub_homes (
                         hub_id VARCHAR(64) NOT NULL,
@@ -95,9 +100,11 @@ final class HubStore {
                         hub_id VARCHAR(64) NOT NULL,
                         player_uuid CHAR(36) NOT NULL,
                         expires_ms BIGINT NOT NULL,
+                        reserved_until_ms BIGINT NOT NULL DEFAULT 0,
                         PRIMARY KEY (hub_id, player_uuid)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
+            addColumn(connection, statement, "coint_gto_hub_expert_access", "reserved_until_ms", "BIGINT NOT NULL DEFAULT 0");
             statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS coint_gto_hub_arrivals (
                         hub_id VARCHAR(64) NOT NULL,
@@ -122,12 +129,13 @@ final class HubStore {
         }
     }
 
-    private static void addMetric(Connection connection, Statement statement, String name) throws SQLException {
-        try (ResultSet columns = connection.getMetaData().getColumns(connection.getCatalog(), null, "coint_gto_hub_nodes", name)) {
+    private static void addColumn(Connection connection, Statement statement, String table, String name, String definition)
+            throws SQLException {
+        try (ResultSet columns = connection.getMetaData().getColumns(connection.getCatalog(), null, table, name)) {
             if (columns.next()) return;
         }
         try {
-            statement.executeUpdate("ALTER TABLE coint_gto_hub_nodes ADD COLUMN " + name + " INT NOT NULL DEFAULT 0");
+            statement.executeUpdate("ALTER TABLE " + table + " ADD COLUMN " + name + " " + definition);
         } catch (SQLException simultaneousMigration) {
             if (!"42S21".equals(simultaneousMigration.getSQLState())) throw simultaneousMigration;
         }
@@ -496,11 +504,14 @@ final class HubStore {
         }
     }
 
-    void checkAdmission(UUID player) throws SQLException, Unavailable {
+    ExpertGrant checkAdmission(UUID player) throws SQLException, Unavailable {
         try (Connection connection = open()) {
-            if (settings.expertNode(settings.node()) && !activeAccess(connection, Set.of(player)).contains(player))
-                throw new Unavailable("Для входа в Expert нужна роль SG, проходка или допуск администрации.");
-            if (!settings.requireHubEntry()) return;
+            ExpertGrant grant = null;
+            if (settings.expertNode(settings.node())) {
+                grant = expertWhitelist(connection, player).get(player);
+                if (grant == null) throw new Unavailable("Для входа в Expert нужна роль SG, проходка или допуск администрации.");
+            }
+            if (!settings.requireHubEntry()) return grant;
             try (PreparedStatement statement = connection.prepareStatement("""
                     DELETE FROM coint_gto_hub_arrivals
                     WHERE hub_id = ? AND player_uuid = ? AND node_id = ? AND expires_ms > %s
@@ -510,6 +521,31 @@ final class HubStore {
                 statement.setString(3, settings.node());
                 if (statement.executeUpdate() == 0) throw new Unavailable("Войди через хаб GTO и выбери свой сервер в меню M.");
             }
+            return grant;
+        }
+    }
+
+    Map<UUID, ExpertGrant> expertWhitelist() throws SQLException {
+        try (Connection connection = open()) {
+            return expertWhitelist(connection, null);
+        }
+    }
+
+    private Map<UUID, ExpertGrant> expertWhitelist(Connection connection, UUID player) throws SQLException {
+        String query = """
+                SELECT player_uuid, expires_ms, reserved_until_ms FROM coint_gto_hub_expert_access
+                WHERE hub_id = ? AND expires_ms > %s
+                """.formatted(NOW);
+        try (PreparedStatement statement = connection.prepareStatement(player == null ? query : query + " AND player_uuid = ?")) {
+            statement.setString(1, settings.hub());
+            if (player != null) statement.setString(2, player.toString());
+            Map<UUID, ExpertGrant> allowed = new HashMap<>();
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    allowed.put(UUID.fromString(result.getString(1)), new ExpertGrant(result.getLong(2), result.getLong(3)));
+                }
+            }
+            return allowed;
         }
     }
 
@@ -530,15 +566,15 @@ final class HubStore {
         }
     }
 
-    void publishExpertAccess(Map<UUID, Long> access) throws SQLException, Unavailable {
+    void publishExpertAccess(Map<UUID, ExpertGrant> access) throws SQLException, Unavailable {
         try (Connection connection = open()) {
             requireLease(connection);
             connection.setAutoCommit(false);
             try (PreparedStatement clean = connection.prepareStatement("DELETE FROM coint_gto_hub_expert_access WHERE hub_id = ?");
                  PreparedStatement insert = connection.prepareStatement("""
-                         INSERT INTO coint_gto_hub_expert_access (hub_id, player_uuid, expires_ms)
-                         VALUES (?, ?, LEAST(?, %s + %d))
-                         """.formatted(NOW, ACCESS_LEASE_MS));
+                         INSERT INTO coint_gto_hub_expert_access (hub_id, player_uuid, expires_ms, reserved_until_ms)
+                         VALUES (?, ?, LEAST(?, %s + %d), LEAST(?, %s + %d))
+                         """.formatted(NOW, ACCESS_LEASE_MS, NOW, ACCESS_LEASE_MS));
                  PreparedStatement snapshot = connection.prepareStatement("""
                          INSERT INTO coint_gto_hub_expert_snapshot (hub_id, expires_ms) VALUES (?, %s + %d)
                          ON DUPLICATE KEY UPDATE expires_ms = VALUES(expires_ms)
@@ -548,7 +584,8 @@ final class HubStore {
                 for (var entry : access.entrySet()) {
                     insert.setString(1, settings.hub());
                     insert.setString(2, entry.getKey().toString());
-                    insert.setLong(3, entry.getValue());
+                    insert.setLong(3, entry.getValue().expiresMs());
+                    insert.setLong(4, entry.getValue().reservedUntilMs());
                     insert.addBatch();
                 }
                 insert.executeBatch();

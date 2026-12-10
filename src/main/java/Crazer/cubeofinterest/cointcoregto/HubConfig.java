@@ -20,6 +20,7 @@ final class HubConfig {
     private static final ForgeConfigSpec.ConfigValue<String> EXPERT_ID;
     private static final ForgeConfigSpec.ConfigValue<String> ACCESS_AUTHORITY;
     private static final ForgeConfigSpec.ConfigValue<List<? extends String>> ADMIN_GROUPS;
+    private static final ForgeConfigSpec.IntValue EXPERT_PASS_SEASON;
     private static final ForgeConfigSpec.BooleanValue REQUIRE_HUB_ENTRY;
     private static final ForgeConfigSpec.BooleanValue SYNC_COSMETICS;
 
@@ -35,6 +36,8 @@ final class HubConfig {
                 .define("expertAccessAuthority", "", HubConfig::validOptionalId);
         ADMIN_GROUPS = builder.comment("LuckPerms groups with Expert access in addition to sg and paid passes.")
                 .defineListAllowEmpty("expertAdminGroups", List.of("admin"), value -> value instanceof String name && validId(name));
+        EXPERT_PASS_SEASON = builder.comment("Season whose paid Expert passes are valid. Zero disables seasonal passes.")
+                .defineInRange("expertPassSeason", 1, 0, 9999);
         REQUIRE_HUB_ENTRY = builder.comment("Require a recent transfer from the hub before joining a game node.")
                 .define("requireHubEntry", false);
         SYNC_COSMETICS = builder.comment("Show each game profile's equipped Coint_UI cosmetics on the shared hub.")
@@ -88,6 +91,10 @@ final class HubConfig {
 
     static boolean requireHubEntry() {
         return SPEC.isLoaded() && REQUIRE_HUB_ENTRY.get();
+    }
+
+    static int expertPassSeason() {
+        return EXPERT_PASS_SEASON.get();
     }
 
     static Settings read(ClusterConfig cluster) {
