@@ -17,6 +17,8 @@ import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 
+import java.util.List;
+
 @Mod(CointCoreGTO.MODID)
 public final class CointHubBootstrap {
     private static final String RECIPE_BOOK_FILTER = "coint_hub_recipe_book";
@@ -28,7 +30,7 @@ public final class CointHubBootstrap {
         CardTableRegistry.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, HubConfig.SPEC, HubConfig.FILE);
         ClusterTransferGuard.register();
-        MinecraftForge.EVENT_BUS.addListener(CointHubBootstrap::registerWorlds);
+        MinecraftForge.EVENT_BUS.addListener(CointHubBootstrap::registerCommands);
         MinecraftForge.EVENT_BUS.addListener(CointHubBootstrap::skipRecipeBookSync);
         HubProtocol.registerMarker();
     }
@@ -51,9 +53,14 @@ public final class CointHubBootstrap {
         });
     }
 
-    private static void registerWorlds(RegisterCommandsEvent event) {
+    private static void registerCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("worlds")
                 .requires(source -> source.getEntity() instanceof ServerPlayer && HubService.isLobby(source.getServer()))
                 .executes(context -> HubService.open(context.getSource().getPlayerOrException())));
+        for (String command : List.of("fly", "god", "nv")) {
+            event.getDispatcher().register(Commands.literal(command)
+                    .requires(source -> source.getEntity() instanceof ServerPlayer player && HubProtection.hasComfort(player))
+                    .executes(context -> HubProtection.toggleComfort(context.getSource().getPlayerOrException(), command)));
+        }
     }
 }

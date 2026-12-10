@@ -44,7 +44,7 @@ final class HubConfig {
                 .defineInRange("hubRadius", 0, 0, 4096);
         SPAWN_ON_JOIN = builder.comment("Bring hub guests to world spawn when they join or respawn.")
                 .define("spawnOnJoin", false);
-        GUEST_BUFFS = builder.comment("Give hub guests flight and night vision, and prevent item pickup and dropping.")
+        GUEST_BUFFS = builder.comment("Give hub players flight, invulnerability and night vision, and prevent item pickup and dropping by guests.")
                 .define("guestBuffs", false);
         SPEC = builder.build();
     }

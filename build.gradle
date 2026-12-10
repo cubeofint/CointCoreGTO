@@ -281,6 +281,7 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                 'META-INF/mods.toml',
                 prefix + 'HubConfig.class',
                 prefix + 'HubNetwork.class',
+                prefix + 'HubProtection.class',
                 prefix + 'HubService.class',
                 prefix + 'HubStore.class',
                 prefix + 'HubTeamHistoryStore.class',

@@ -20,6 +20,7 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.Event;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -28,6 +29,10 @@ import java.util.function.Predicate;
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class HubProtection {
     private static final String GRANTED_FLIGHT = "CointCoreGTOHubGrantedFlight";
+    private static final String GRANTED_GOD = "CointCoreGTOHubGrantedGod";
+    private static final String GRANTED_VISION = "CointCoreGTOHubGrantedVision";
+    private static final String DISABLED_COMFORT = "CointCoreGTOHubDisabledComfort";
+    private static final int VISION_TICKS = 400;
     private static Predicate<ServerPlayer> buildPermission = player -> false;
 
     private HubProtection() {}
@@ -40,29 +45,40 @@ public final class HubProtection {
         return HubService.isLobby(player.server) && !player.hasPermissions(2) && !buildPermission.test(player);
     }
 
+    static boolean hasComfort(ServerPlayer player) {
+        return HubService.isLobby(player.server) && HubConfig.guestBuffs() && !player.isCreative() && !player.isSpectator();
+    }
+
+    static int toggleComfort(ServerPlayer player, String command) {
+        var data = player.getPersistentData();
+        var disabled = data.getCompound(DISABLED_COMFORT);
+        boolean enable = disabled.getBoolean(command);
+        disabled.putBoolean(command, !enable);
+        data.put(DISABLED_COMFORT, disabled);
+        updateComfort(player, true);
+        player.sendSystemMessage(Component.literal("/" + command + (enable ? " включено в хабе." : " выключено в хабе.")));
+        return 1;
+    }
+
     @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || !guest(player)) return;
-        player.setGameMode(GameType.ADVENTURE);
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        if (guest(player)) player.setGameMode(GameType.ADVENTURE);
         arrive(player);
     }
 
     @SubscribeEvent
     public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && guest(player)) arrive(player);
+        if (event.getEntity() instanceof ServerPlayer player) arrive(player);
     }
 
     @SubscribeEvent
     public static void tick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || event.player.tickCount % 20 != 0
                 || !(event.player instanceof ServerPlayer player) || !player.isAlive()) return;
-        if (!guest(player)) {
-            restoreFlight(player);
-            return;
-        }
+        updateComfort(player, hasComfort(player));
+        if (!guest(player)) return;
         player.getFoodData().setFoodLevel(20);
-        if (HubConfig.guestBuffs()) grantComfort(player);
-        else restoreFlight(player);
 
         ServerLevel overworld = player.server.overworld();
         int radius = HubConfig.hubRadius();
@@ -74,37 +90,69 @@ public final class HubProtection {
 
     @SubscribeEvent
     public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) restoreFlight(player);
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        updateComfort(player, false);
+        player.getPersistentData().remove(DISABLED_COMFORT);
     }
 
     private static void arrive(ServerPlayer player) {
-        if (HubConfig.spawnOnJoin()) toSpawn(player, player.server.overworld());
-        if (HubConfig.guestBuffs()) grantComfort(player);
+        if (guest(player) && HubConfig.spawnOnJoin()) toSpawn(player, player.server.overworld());
+        updateComfort(player, hasComfort(player));
     }
 
-    private static void grantComfort(ServerPlayer player) {
+    private static void updateComfort(ServerPlayer player, boolean active) {
+        var disabled = player.getPersistentData().getCompound(DISABLED_COMFORT);
+        boolean god = active && !disabled.getBoolean("god");
+        updateAbilities(player, active && !disabled.getBoolean("fly"), god);
+        updateVision(player, active && !disabled.getBoolean("nv"));
+        if (god) player.clearFire();
+    }
+
+    private static void updateAbilities(ServerPlayer player, boolean flight, boolean god) {
+        var data = player.getPersistentData();
         Abilities abilities = player.getAbilities();
-        if (!abilities.mayfly) {
-            player.getPersistentData().putBoolean(GRANTED_FLIGHT, true);
+        boolean hadFlight = abilities.mayfly;
+        boolean wasFlying = abilities.flying;
+        boolean wasInvulnerable = abilities.invulnerable;
+        boolean nativeAbilities = player.isCreative() || player.isSpectator();
+        if (flight && !abilities.mayfly) {
+            data.putBoolean(GRANTED_FLIGHT, true);
             abilities.mayfly = true;
+        } else if (!flight && data.getBoolean(GRANTED_FLIGHT)) {
+            data.remove(GRANTED_FLIGHT);
+            if (!nativeAbilities) {
+                abilities.mayfly = false;
+                abilities.flying = false;
+            }
+        }
+        if (god && !abilities.invulnerable) {
+            data.putBoolean(GRANTED_GOD, true);
+            abilities.invulnerable = true;
+        } else if (!god && data.getBoolean(GRANTED_GOD)) {
+            data.remove(GRANTED_GOD);
+            if (!nativeAbilities) abilities.invulnerable = false;
+        }
+        if (abilities.mayfly != hadFlight || abilities.flying != wasFlying || abilities.invulnerable != wasInvulnerable) {
             player.onUpdateAbilities();
         }
-        MobEffectInstance vision = player.getEffect(MobEffects.NIGHT_VISION);
-        if (vision == null || vision.getDuration() >= 0 && vision.getDuration() < 220) {
-            player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 400, 0, true, false));
-        }
-        player.clearFire();
     }
 
-    private static void restoreFlight(ServerPlayer player) {
+    private static void updateVision(ServerPlayer player, boolean enabled) {
         var data = player.getPersistentData();
-        if (!data.getBoolean(GRANTED_FLIGHT)) return;
-        data.remove(GRANTED_FLIGHT);
-        if (player.isCreative() || player.isSpectator()) return;
-        Abilities abilities = player.getAbilities();
-        abilities.mayfly = false;
-        abilities.flying = false;
-        player.onUpdateAbilities();
+        boolean wasGranted = data.getBoolean(GRANTED_VISION);
+        if (!enabled && !wasGranted) return;
+        MobEffectInstance vision = player.getEffect(MobEffects.NIGHT_VISION);
+        boolean hubVision = wasGranted && vision != null && vision.getAmplifier() == 0
+                && vision.isAmbient() && !vision.isVisible() && vision.showIcon()
+                && vision.getDuration() >= 0 && vision.getDuration() <= VISION_TICKS;
+        if (enabled && (vision == null || hubVision && vision.getDuration() < 220)) {
+            if (player.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, VISION_TICKS, 0, true, false, true))) {
+                data.putBoolean(GRANTED_VISION, true);
+            }
+        } else if (!enabled) {
+            data.remove(GRANTED_VISION);
+            if (hubVision) player.removeEffect(MobEffects.NIGHT_VISION);
+        }
     }
 
     private static boolean outsideHub(ServerPlayer player, ServerLevel overworld, int radius) {
@@ -168,8 +216,12 @@ public final class HubProtection {
         if (event.getEntity() instanceof ServerPlayer player && guest(player)) event.setCanceled(true);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void damage(LivingAttackEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && guest(player)) event.setCanceled(true);
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        boolean protectedFromDamage = hasComfort(player)
+                ? !player.getPersistentData().getCompound(DISABLED_COMFORT).getBoolean("god")
+                : guest(player);
+        if (protectedFromDamage) event.setCanceled(true);
     }
 }
