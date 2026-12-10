@@ -266,19 +266,7 @@ public final class HubService {
         String profile = session.profiles.getOrDefault(uuid, "");
         session.submit(() -> session.store.view(Set.of(uuid)), view -> {
             if (!session.finish(player)) return;
-            String home = lobby ? HubStore.profileDestination(session.settings, view.homes().get(uuid), profile) : session.settings.node();
-            String destination = lobby ? home : session.settings.hub();
-            List<HubNetwork.Entry> entries = new ArrayList<>();
-            for (HubStore.Node node : view.nodes()) {
-                if (session.settings.expertNode(node.id()) && !view.expertAccess().contains(uuid)) continue;
-                boolean otherProfile = lobby && !node.id().equals(destination)
-                        && (node.id().equals(session.settings.defaultGame()) || session.settings.expertNode(node.id()));
-                entries.add(new HubNetwork.Entry(node.id(), node.name(), node.players(), node.phase(),
-                        node.id().equals(session.settings.node()), node.id().equals(home), node.id().equals(destination),
-                        node.slots(), node.tps10(), otherProfile));
-            }
-            entries.sort(Comparator.comparingInt(entry -> entry.id().equals(session.settings.defaultGame()) ? 0
-                    : session.settings.expertNode(entry.id()) ? 1 : entry.id().equals(session.settings.hub()) ? 3 : 2));
+            List<HubNetwork.Entry> entries = directoryEntries(session.settings, view, uuid, profile);
             if (HubNetwork.supports(player)) HubNetwork.open(player, entries, !lobby);
             else {
                 for (HubNetwork.Entry entry : entries) {
@@ -290,6 +278,26 @@ public final class HubService {
             }
         }, error -> session.report(player, error));
         return 1;
+    }
+
+    static List<HubNetwork.Entry> directoryEntries(HubConfig.Settings settings, HubStore.View view, UUID player, String profile) {
+        boolean lobby = settings.lobby();
+        String home = lobby ? HubStore.profileDestination(settings, view.homes().get(player), profile) : settings.node();
+        String destination = lobby ? home : settings.hub();
+        boolean expertAllowed = view.expertAccess().contains(player);
+        List<HubNetwork.Entry> entries = new ArrayList<>();
+        for (HubStore.Node node : view.nodes()) {
+            String id = node.id();
+            boolean expert = settings.expertNode(id);
+            boolean ownDestination = id.equals(destination);
+            boolean otherProfile = lobby && !ownDestination && (id.equals(settings.defaultGame()) || expert);
+            boolean route = ownDestination && (!expert || expertAllowed);
+            entries.add(new HubNetwork.Entry(id, node.name(), node.players(), node.phase(), id.equals(settings.node()),
+                    id.equals(home), route, node.slots(), node.tps10(), otherProfile));
+        }
+        entries.sort(Comparator.comparingInt(entry -> entry.id().equals(settings.defaultGame()) ? 0
+                : settings.expertNode(entry.id()) ? 1 : entry.id().equals(settings.hub()) ? 3 : 2));
+        return entries;
     }
 
     static void menuRequest(ServerPlayer player, String id, String profile) {
