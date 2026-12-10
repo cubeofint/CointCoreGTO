@@ -75,14 +75,20 @@ public final class HubProtection {
 
     @SubscribeEvent
     public static void tick(TickEvent.PlayerTickEvent event) {
-        if (!(event.player instanceof ServerPlayer player) || !player.isAlive()) return;
-        if (event.phase == TickEvent.Phase.START) {
-            if (HubService.isLobby(player.server)) enforceHubBounds(player);
-            return;
-        }
-        if (player.tickCount % 20 != 0) return;
+        if (event.phase != TickEvent.Phase.END || event.player.tickCount % 20 != 0
+                || !(event.player instanceof ServerPlayer player) || !player.isAlive()) return;
         updateComfort(player, hasComfort(player));
         if (guest(player)) player.getFoodData().setFoodLevel(20);
+    }
+
+    @SubscribeEvent
+    public static void checkBounds(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.START || !HubService.isLobby(event.getServer())) return;
+        // The connection restores the coordinates it saved before running the player tick.
+        // Correct positions before that snapshot is taken.
+        for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+            if (player.isAlive()) enforceHubBounds(player);
+        }
     }
 
     @SubscribeEvent
@@ -160,9 +166,9 @@ public final class HubProtection {
         boolean inVoid = player.serverLevel() == overworld && player.getY() < overworld.getMinBuildHeight();
         if (inVoid || outsideHub(player, overworld, HubConfig.hubRadius()) && guest(player)) {
             toSpawn(player, overworld);
-            player.sendSystemMessage(Component.literal(inVoid
+            player.displayClientMessage(Component.literal(inVoid
                     ? "Вы вернулись из бездны на спавн хаба."
-                    : "Дальше хаба не уйти. Другие серверы доступны по клавише M."));
+                    : "Дальше хаба не уйти. Другие серверы доступны по клавише M."), true);
         }
     }
 
