@@ -250,6 +250,8 @@ tasks.register('hubJar', com.github.jengelman.gradle.plugins.shadow.tasks.Shadow
                 'Crazer/cubeofinterest/cointcoregto/MysqlDriver.class',
                 'Crazer/cubeofinterest/cointcoregto/client/ClientHub*.class',
                 'Crazer/cubeofinterest/cointcoregto/client/HubScreen*.class',
+                'Crazer/cubeofinterest/cointcoregto/client/HubHistoryScreen*.class',
+                'Crazer/cubeofinterest/cointcoregto/client/TravelUi*.class',
                 'Crazer/cubeofinterest/cointcoregto/worldtravel/WorldTravelNetwork*.class',
                 'Crazer/cubeofinterest/cointcoregto/worldtravel/client/**',
                 'Crazer/cubeofinterest/cointcoregto/cards/**',

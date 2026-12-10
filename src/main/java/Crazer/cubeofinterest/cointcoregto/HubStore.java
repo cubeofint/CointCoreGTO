@@ -11,6 +11,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -21,14 +22,17 @@ import java.util.UUID;
 final class HubStore {
     static final int MAX_NODES = 64;
     private static final int LEASE_MS = 20_000;
+    private static final int ACCESS_LEASE_MS = 90_000;
+    private static final int JOIN_MS = 45_000;
     private static final String NOW = "CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS SIGNED)";
-    private static final String SELECT_NODE = "SELECT node_id, display_name, address, players, "
-            + "CASE WHEN seen_ms <= " + NOW + " - " + LEASE_MS + " THEN 'OFFLINE' ELSE phase END "
+    private static final String SELECT_NODE = "SELECT node_id, display_name, address, players, slots, tps10, "
+            + "CASE WHEN seen_ms <= " + NOW + " - " + LEASE_MS + " THEN 'OFFLINE' ELSE phase END AS live_phase "
             + "FROM coint_gto_hub_nodes WHERE hub_id = ?";
 
-    record Node(String id, String name, String address, int players, Phase phase) {}
+    record Node(String id, String name, String address, int players, Phase phase, int slots, int tps10) {}
     record Home(String node, boolean waiting) {}
-    record View(List<Node> nodes, Map<UUID, Home> homes) {}
+    record View(List<Node> nodes, Map<UUID, Home> homes, Set<UUID> expertAccess) {}
+    record Status(Phase phase, int players, int slots, int tps10) {}
 
     static final class Unavailable extends Exception {
         Unavailable(String text) {
@@ -65,10 +69,14 @@ final class HubStore {
                         instance_id CHAR(36) NOT NULL,
                         phase VARCHAR(12) NOT NULL,
                         players INT NOT NULL,
+                        slots INT NOT NULL DEFAULT 0,
+                        tps10 INT NOT NULL DEFAULT 0,
                         seen_ms BIGINT NOT NULL,
                         PRIMARY KEY (hub_id, node_id)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
+            addMetric(connection, statement, "slots");
+            addMetric(connection, statement, "tps10");
             statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS coint_gto_hub_homes (
                         hub_id VARCHAR(64) NOT NULL,
@@ -78,6 +86,30 @@ final class HubStore {
                         PRIMARY KEY (hub_id, player_uuid)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_hub_expert_access (
+                        hub_id VARCHAR(64) NOT NULL,
+                        player_uuid CHAR(36) NOT NULL,
+                        expires_ms BIGINT NOT NULL,
+                        PRIMARY KEY (hub_id, player_uuid)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_hub_arrivals (
+                        hub_id VARCHAR(64) NOT NULL,
+                        player_uuid CHAR(36) NOT NULL,
+                        node_id VARCHAR(64) NOT NULL,
+                        expires_ms BIGINT NOT NULL,
+                        PRIMARY KEY (hub_id, player_uuid)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                    """);
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_hub_expert_snapshot (
+                        hub_id VARCHAR(64) NOT NULL PRIMARY KEY,
+                        expires_ms BIGINT NOT NULL
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                    """);
+            HubTeamHistoryStore.initialize(statement);
             initialized = true;
             return connection;
         } catch (SQLException failure) {
@@ -86,42 +118,57 @@ final class HubStore {
         }
     }
 
-    void heartbeat(Phase phase, int players) throws SQLException {
-        try (Connection connection = open()) {
-            heartbeat(connection, phase, players);
+    private static void addMetric(Connection connection, Statement statement, String name) throws SQLException {
+        try (ResultSet columns = connection.getMetaData().getColumns(connection.getCatalog(), null, "coint_gto_hub_nodes", name)) {
+            if (columns.next()) return;
+        }
+        try {
+            statement.executeUpdate("ALTER TABLE coint_gto_hub_nodes ADD COLUMN " + name + " INT NOT NULL DEFAULT 0");
+        } catch (SQLException simultaneousMigration) {
+            if (!"42S21".equals(simultaneousMigration.getSQLState())) throw simultaneousMigration;
         }
     }
 
-    private void heartbeat(Connection connection, Phase phase, int players) throws SQLException {
+    void heartbeat(Status status) throws SQLException {
+        try (Connection connection = open()) {
+            heartbeat(connection, status);
+        }
+    }
+
+    private void heartbeat(Connection connection, Status status) throws SQLException {
         // A live process keeps its node ID until it stops or its heartbeat expires.
         try (PreparedStatement update = connection.prepareStatement("""
                 UPDATE coint_gto_hub_nodes SET display_name = ?, address = ?, instance_id = ?, phase = ?,
-                    players = ?, seen_ms = GREATEST(seen_ms + 1, %s)
+                    players = ?, slots = ?, tps10 = ?, seen_ms = GREATEST(seen_ms + 1, %s)
                 WHERE hub_id = ? AND node_id = ?
                     AND (instance_id = ? OR phase = 'OFFLINE' OR seen_ms <= %s - %d)
                 """.formatted(NOW, NOW, LEASE_MS))) {
             update.setString(1, settings.name());
             update.setString(2, settings.address());
             update.setString(3, instance);
-            update.setString(4, phase.name());
-            update.setInt(5, players);
-            update.setString(6, settings.hub());
-            update.setString(7, settings.node());
-            update.setString(8, instance);
+            update.setString(4, status.phase().name());
+            update.setInt(5, status.players());
+            update.setInt(6, status.slots());
+            update.setInt(7, status.tps10());
+            update.setString(8, settings.hub());
+            update.setString(9, settings.node());
+            update.setString(10, instance);
             if (update.executeUpdate() > 0) return;
         }
         try (PreparedStatement insert = connection.prepareStatement("""
                 INSERT IGNORE INTO coint_gto_hub_nodes
-                    (hub_id, node_id, display_name, address, instance_id, phase, players, seen_ms)
-                VALUES (?, ?, ?, ?, ?, ?, ?, %s)
+                    (hub_id, node_id, display_name, address, instance_id, phase, players, slots, tps10, seen_ms)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, %s)
                 """.formatted(NOW))) {
             insert.setString(1, settings.hub());
             insert.setString(2, settings.node());
             insert.setString(3, settings.name());
             insert.setString(4, settings.address());
             insert.setString(5, instance);
-            insert.setString(6, phase.name());
-            insert.setInt(7, players);
+            insert.setString(6, status.phase().name());
+            insert.setInt(7, status.players());
+            insert.setInt(8, status.slots());
+            insert.setInt(9, status.tps10());
             if (insert.executeUpdate() == 0) throw new SQLException("Another running server is using node ID " + settings.node());
         }
     }
@@ -164,14 +211,16 @@ final class HubStore {
                     while (result.next()) nodes.add(readNode(result));
                 }
             }
-            return new View(List.copyOf(nodes), homes);
+            Set<UUID> expertAccess = settings.expert().isEmpty() ? Set.of() : activeAccess(connection, players);
+            return new View(List.copyOf(nodes), homes, expertAccess);
         }
     }
 
-    Node toHub(Set<UUID> players, boolean restart, int population) throws SQLException, Unavailable {
+    Node toHub(Set<UUID> players, Status status) throws SQLException, Unavailable {
         try (Connection connection = open()) {
             // Going to the lobby is allowed during a restart even if the gameplay cluster is disabled.
-            if (restart) heartbeat(connection, Phase.RESTARTING, population);
+            boolean restart = status.phase() == Phase.RESTARTING;
+            if (restart) heartbeat(connection, status);
             else requireLease(connection);
             Node target = find(connection, settings.hub());
             if (target == null || target.phase() != Phase.ONLINE) throw new Unavailable("Хаб сейчас недоступен.");
@@ -199,13 +248,16 @@ final class HubStore {
         }
     }
 
-    Node fromHub(UUID player, String requested) throws SQLException, Unavailable {
+    Node fromHub(UUID player, String requested, String profile) throws SQLException, Unavailable {
         try (Connection connection = open()) {
             requireLease(connection);
-            String id = requestedGameDestination(settings, homes(connection, Set.of(player)).get(player), requested);
+            var home = homes(connection, Set.of(player)).get(player);
+            boolean allowed = settings.expert().isEmpty() || activeAccess(connection, Set.of(player)).contains(player);
+            String id = requestedGameDestination(settings, home, requested, profile, allowed);
             Node target = find(connection, id);
             if (target == null || target.phase() != Phase.ONLINE)
                 throw new Unavailable("Сервер " + id + " сейчас недоступен. Можно подождать на хабе.");
+            if (settings.requireHubEntry()) issueArrival(connection, player, id);
             return target;
         }
     }
@@ -215,17 +267,126 @@ final class HubStore {
         return settings.hub().equals(id) ? "" : id;
     }
 
-    static String requestedGameDestination(HubConfig.Settings settings, Home home, String requested) throws Unavailable {
-        String id = gameDestination(settings, home);
+    static String profileDestination(HubConfig.Settings settings, Home home, String profile) {
+        if (!profile.isEmpty() && (settings.defaultGame().equals(profile) || settings.expertNode(profile))) return profile;
+        return gameDestination(settings, home);
+    }
+
+    static String requestedGameDestination(HubConfig.Settings settings, Home home, String requested,
+                                           String profile, boolean expertAllowed) throws Unavailable {
+        String id = profileDestination(settings, home, profile);
+        if (!"home".equals(requested) && !id.equals(requested)
+                && (settings.expertNode(requested) || settings.defaultGame().equals(requested))) {
+            throw new Unavailable("Запустите профиль для сервера " + requested + " через лаунчер.");
+        }
         if (id.isEmpty()) throw new Unavailable("Игровой сервер для первого входа ещё не настроен.");
         if (!"home".equals(requested) && !id.equals(requested))
             throw new Unavailable("Ваш игровой сервер — " + id + ". Используйте /cointserver home.");
+        if (settings.expertNode(id) && !expertAllowed)
+            throw new Unavailable("Для входа в Expert нужна роль SG, проходка или допуск администрации.");
         return id;
+    }
+
+    private void issueArrival(Connection connection, UUID player, String id) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO coint_gto_hub_arrivals (hub_id, player_uuid, node_id, expires_ms) VALUES (?, ?, ?, %s + %d)
+                ON DUPLICATE KEY UPDATE node_id = VALUES(node_id), expires_ms = VALUES(expires_ms)
+                """.formatted(NOW, JOIN_MS))) {
+            statement.setString(1, settings.hub());
+            statement.setString(2, player.toString());
+            statement.setString(3, id);
+            statement.executeUpdate();
+        }
+    }
+
+    void checkAdmission(UUID player) throws SQLException, Unavailable {
+        try (Connection connection = open()) {
+            if (settings.expertNode(settings.node()) && !activeAccess(connection, Set.of(player)).contains(player))
+                throw new Unavailable("Для входа в Expert нужна роль SG, проходка или допуск администрации.");
+            if (!settings.requireHubEntry()) return;
+            try (PreparedStatement statement = connection.prepareStatement("""
+                    DELETE FROM coint_gto_hub_arrivals
+                    WHERE hub_id = ? AND player_uuid = ? AND node_id = ? AND expires_ms > %s
+                    """.formatted(NOW))) {
+                statement.setString(1, settings.hub());
+                statement.setString(2, player.toString());
+                statement.setString(3, settings.node());
+                if (statement.executeUpdate() == 0) throw new Unavailable("Войди через хаб GTO и выбери свой сервер в меню M.");
+            }
+        }
+    }
+
+    void saveHistory(List<HubTeamHistoryStore.Change> changes, boolean initial) throws SQLException, Unavailable {
+        try (Connection connection = open()) {
+            requireLease(connection);
+            HubTeamHistoryStore.save(connection, settings, changes, initial);
+        }
+    }
+
+    HubNetwork.HistoryPage history(UUID player, String profile, long before) throws SQLException {
+        try (Connection connection = open()) {
+            String node = settings.lobby()
+                    ? profileDestination(settings, homes(connection, Set.of(player)).get(player), profile) : settings.node();
+            if (node.isEmpty() || (settings.expertNode(node) && !activeAccess(connection, Set.of(player)).contains(player)))
+                return new HubNetwork.HistoryPage("", false, List.of(), false);
+            return HubTeamHistoryStore.read(connection, settings.hub(), node, player, before);
+        }
+    }
+
+    void publishExpertAccess(Map<UUID, Long> access) throws SQLException, Unavailable {
+        try (Connection connection = open()) {
+            requireLease(connection);
+            connection.setAutoCommit(false);
+            try (PreparedStatement clean = connection.prepareStatement("DELETE FROM coint_gto_hub_expert_access WHERE hub_id = ?");
+                 PreparedStatement insert = connection.prepareStatement("""
+                         INSERT INTO coint_gto_hub_expert_access (hub_id, player_uuid, expires_ms)
+                         VALUES (?, ?, LEAST(?, %s + %d))
+                         """.formatted(NOW, ACCESS_LEASE_MS));
+                 PreparedStatement snapshot = connection.prepareStatement("""
+                         INSERT INTO coint_gto_hub_expert_snapshot (hub_id, expires_ms) VALUES (?, %s + %d)
+                         ON DUPLICATE KEY UPDATE expires_ms = VALUES(expires_ms)
+                         """.formatted(NOW, ACCESS_LEASE_MS))) {
+                clean.setString(1, settings.hub());
+                clean.executeUpdate();
+                for (var entry : access.entrySet()) {
+                    insert.setString(1, settings.hub());
+                    insert.setString(2, entry.getKey().toString());
+                    insert.setLong(3, entry.getValue());
+                    insert.addBatch();
+                }
+                insert.executeBatch();
+                snapshot.setString(1, settings.hub());
+                snapshot.executeUpdate();
+                connection.commit();
+            } catch (SQLException failure) {
+                try { connection.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
+                throw failure;
+            }
+        }
+    }
+
+    private Set<UUID> activeAccess(Connection connection, Set<UUID> players) throws SQLException {
+        if (players.isEmpty()) return Set.of();
+        String slots = String.join(",", Collections.nCopies(players.size(), "?"));
+        try (PreparedStatement statement = connection.prepareStatement("""
+                SELECT player_uuid FROM coint_gto_hub_expert_access
+                WHERE hub_id = ? AND expires_ms > %s AND player_uuid IN (%s)
+                """.formatted(NOW, slots))) {
+            statement.setString(1, settings.hub());
+            int position = 2;
+            for (UUID player : players) statement.setString(position++, player.toString());
+            Set<UUID> allowed = new HashSet<>();
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) allowed.add(UUID.fromString(result.getString(1)));
+            }
+            return allowed;
+        }
     }
 
     void arrived(UUID player) throws SQLException {
         try (Connection connection = open(); PreparedStatement update = connection.prepareStatement("""
-                UPDATE coint_gto_hub_homes SET waiting = 0 WHERE hub_id = ? AND player_uuid = ? AND node_id = ? AND waiting = 1
+                INSERT INTO coint_gto_hub_homes (hub_id, player_uuid, node_id, waiting) VALUES (?, ?, ?, 0)
+                ON DUPLICATE KEY UPDATE node_id = VALUES(node_id), waiting = 0
                 """)) {
             update.setString(1, settings.hub());
             update.setString(2, player.toString());
@@ -245,8 +406,8 @@ final class HubStore {
     }
 
     private static Node readNode(ResultSet result) throws SQLException {
-        return new Node(result.getString(1), result.getString(2), result.getString(3), result.getInt(4),
-                Phase.valueOf(result.getString(5)));
+        return new Node(result.getString("node_id"), result.getString("display_name"), result.getString("address"),
+                result.getInt("players"), Phase.valueOf(result.getString("live_phase")), result.getInt("slots"), result.getInt("tps10"));
     }
 
     private Map<UUID, Home> homes(Connection connection, Set<UUID> players) throws SQLException {

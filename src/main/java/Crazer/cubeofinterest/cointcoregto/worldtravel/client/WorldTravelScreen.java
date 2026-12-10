@@ -6,7 +6,6 @@ import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Entry;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Status;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
@@ -24,18 +23,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static Crazer.cubeofinterest.cointcoregto.client.GuiText.label;
+import static Crazer.cubeofinterest.cointcoregto.client.TravelUi.*;
 
 final class WorldTravelScreen extends Screen {
-    private static final int PANEL = 0xEE1B2028;
-    private static final int CARD = 0xFF2D3440;
-    private static final int CARD_HOVER = 0xFF425264;
-    private static final int ACCENT = 0xFF78DACC;
-    private static final int LOCKED = 0xFFFF9C81;
-    private static final int MUTED = 0xFFBEC7D5;
-    private static final int HEADER = 31;
-    private static final int FOOTER = 30;
-    private static final int CARD_HEIGHT = 56;
-    private static final int GAP = 6;
+    private static final int HEADER = 48;
+    private static final int CARD_HEIGHT = 61;
 
     private final Connection connection;
     private final List<Entry> entries;
@@ -44,7 +36,7 @@ final class WorldTravelScreen extends Screen {
     private int tier = -1;
     private int page;
     private int left, top, panelWidth, panelHeight, pageY;
-    private Button previous, next;
+    private Control previous, next;
 
     WorldTravelScreen(Connection connection, List<Entry> entries) {
         super(label("world_travel.title"));
@@ -55,49 +47,78 @@ final class WorldTravelScreen extends Screen {
 
     @Override
     protected void init() {
-        panelWidth = Math.min(570, width - 16);
-        int contentWidth = panelWidth - 20;
-        int columns = Math.max(1, Math.min(3, (contentWidth + GAP) / (120 + GAP)));
-        int rows = Math.max(1, Math.min(4, (height - HEADER - FOOTER - 12) / (CARD_HEIGHT + GAP)));
+        panelWidth = Math.min(700, width - 16);
+        int contentWidth = panelWidth - 24;
+        List<Integer> tiers = new ArrayList<>();
+        tiers.add(-1);
+        entries.stream().map(Entry::tier).distinct().sorted().forEach(tiers::add);
+        int filterColumns = Math.max(1, (contentWidth + 4) / 37);
+        int filterRows = (tiers.size() + filterColumns - 1) / filterColumns;
+        boolean compactFilter = filterRows > 2 || (filterRows > 1 && height < 215);
+        int footer = 41 + 24 * (compactFilter ? 1 : filterRows);
+        int columns = Math.max(1, Math.min(3, (contentWidth + GAP) / (126 + GAP)));
+        int rows = Math.max(1, Math.min(3, (height - HEADER - footer - 14) / (CARD_HEIGHT + GAP)));
         int cardWidth = (contentWidth - (columns - 1) * GAP) / columns;
-        panelHeight = HEADER + rows * (CARD_HEIGHT + GAP) + FOOTER;
+        panelHeight = HEADER + rows * (CARD_HEIGHT + GAP) + footer;
         left = (width - panelWidth) / 2;
         top = Math.max(4, (height - panelHeight) / 2);
-        pageY = top + panelHeight - 24;
+        pageY = top + panelHeight - 32;
         int right = left + panelWidth;
 
-        addRenderableWidget(Button.builder(label("common.close"), button -> onClose())
-                .bounds(right - 70, top + 6, 60, 18).build());
-        if (ClientHub.available())
-            addRenderableWidget(Button.builder(label("hub.title"), button -> ClientHub.request())
-                    .bounds(right - 136, top + 6, 60, 18).build());
+        var commands = minecraft.getConnection();
+        if (commands != null && commands.getCommands().getRoot().getChild("dset") != null) {
+            addRenderableWidget(new Control(label("world_travel.build"), right - 83, top + 9, 70,
+                    () -> commands.sendCommand("dset")));
+        }
 
         cards.clear();
         for (int i = 0; i < columns * rows; i++) {
-            int x = left + 10 + (i % columns) * (cardWidth + GAP);
+            int x = left + 12 + (i % columns) * (cardWidth + GAP);
             int y = top + HEADER + (i / columns) * (CARD_HEIGHT + GAP);
             cards.add(addRenderableWidget(new DestinationCard(x, y, cardWidth)));
         }
 
-        List<Integer> tiers = new ArrayList<>();
-        tiers.add(-1);
-        entries.stream().map(Entry::tier).distinct().sorted().forEach(tiers::add);
-        CycleButton<Integer> filter = CycleButton.<Integer>builder(value ->
-                        value < 0 ? label("world_travel.all") : label("world_travel.tier_value", value))
-                .withValues(tiers).withInitialValue(tier).displayOnlyValue()
-                .create(left + 10, pageY, 78, 18, label("world_travel.tier"), (button, value) -> {
-                    tier = value;
-                    filtered = tier < 0 ? entries : entries.stream().filter(entry -> entry.tier() == tier).toList();
-                    setPage(0);
-                });
-        filter.active = tiers.size() > 1;
-        addRenderableWidget(filter);
+        if (compactFilter) {
+            addRenderableWidget(CycleButton.<Integer>builder(WorldTravelScreen::tierLabel)
+                    .withValues(tiers).withInitialValue(tier).displayOnlyValue()
+                    .create(width / 2 - 40, pageY - 25, 80, 20, label("world_travel.tier"), (button, value) -> selectTier(value)));
+        } else {
+            for (int i = 0; i < tiers.size(); i++) {
+                int row = i / filterColumns;
+                int count = Math.min(filterColumns, tiers.size() - row * filterColumns);
+                int x = (width - (count * 37 - 4)) / 2 + i % filterColumns * 37;
+                int selected = tiers.get(i);
+                var button = new Control(tierLabel(selected), x, pageY - 25 - (filterRows - 1 - row) * 24,
+                        33, tier == selected, () -> selectTier(selected));
+                addRenderableWidget(button);
+            }
+        }
 
-        previous = addRenderableWidget(Button.builder(Component.literal("<"), button -> setPage(page - 1))
-                .bounds(right - 112, pageY, 24, 18).tooltip(Tooltip.create(label("common.previous_page"))).build());
-        next = addRenderableWidget(Button.builder(Component.literal(">"), button -> setPage(page + 1))
-                .bounds(right - 34, pageY, 24, 18).tooltip(Tooltip.create(label("common.next_page"))).build());
+        boolean servers = ClientHub.available();
+        int navWidth = Math.min(82, (contentWidth - (servers ? 3 : 2) * GAP) / (servers ? 4 : 3));
+        int nav = (width - (servers ? 4 : 3) * navWidth - (servers ? 3 : 2) * GAP) / 2;
+        previous = addRenderableWidget(new Control(Component.literal("‹"), nav, pageY, navWidth, () -> setPage(page - 1)));
+        previous.setTooltip(Tooltip.create(label("common.previous_page")));
+        nav += navWidth + GAP;
+        addRenderableWidget(new Control(label("common.close"), nav, pageY, navWidth, this::onClose));
+        nav += navWidth + GAP;
+        next = addRenderableWidget(new Control(Component.literal("›"), nav, pageY, navWidth, () -> setPage(page + 1)));
+        next.setTooltip(Tooltip.create(label("common.next_page")));
+        if (servers) addRenderableWidget(new Control(label("hub.title"), nav + navWidth + GAP, pageY, navWidth,
+                ClientHub::request));
         setPage(page);
+    }
+
+    private static Component tierLabel(int value) {
+        return value < 0 ? label("world_travel.all") : Component.literal("T" + value);
+    }
+
+    private void selectTier(int value) {
+        if (tier == value) return;
+        tier = value;
+        filtered = tier < 0 ? entries : entries.stream().filter(entry -> entry.tier() == tier).toList();
+        page = 0;
+        rebuildWidgets();
     }
 
     private int pageCount() {
@@ -138,13 +159,13 @@ final class WorldTravelScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
-        graphics.fill(left, top, left + panelWidth, top + panelHeight, PANEL);
-        graphics.fill(left, top, left + panelWidth, top + 1, ACCENT);
-        graphics.drawString(font, title, left + 10, top + 11, 0xFFFFFFFF);
+        panel(graphics, left, top, panelWidth, panelHeight);
+        header(graphics, font, title, left, top, panelWidth);
         if (filtered.isEmpty()) {
             graphics.drawCenteredString(font, label("world_travel.empty"), width / 2, top + HEADER + 15, MUTED);
         }
-        graphics.drawCenteredString(font, (page + 1) + " / " + pageCount(), left + panelWidth - 61, pageY + 5, MUTED);
+        if (pageCount() > 1) graphics.drawCenteredString(font, (page + 1) + " / " + pageCount(),
+                left + panelWidth - 28, top + panelHeight - 24, MUTED);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
@@ -203,12 +224,11 @@ final class WorldTravelScreen extends Screen {
             int y = getY();
             int end = x + getWidth();
             int color = switch (entry.status()) {
-                case OPEN -> ACCENT;
-                case LOCKED -> LOCKED;
+                case OPEN -> GREEN;
+                case LOCKED -> GOLD;
                 case UNAVAILABLE -> MUTED;
             };
-            graphics.fill(x, y, end, y + getHeight(), isHoveredOrFocused() ? CARD_HOVER : CARD);
-            graphics.fill(x, y, x + 2, y + getHeight(), color);
+            card(graphics, x, y, getWidth(), getHeight(), false, active && isHoveredOrFocused());
             graphics.renderItem(icon, x + 7, y + 7);
             String tierLabel = "T" + entry.tier();
             int tierWidth = font.width(tierLabel);

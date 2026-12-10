@@ -1,6 +1,8 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.HubNetwork.Phase;
+import Crazer.cubeofinterest.cointcoregto.mixin.HubStoredUserEntryAccessor;
+import com.mojang.authlib.GameProfile;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -8,14 +10,17 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerNegotiationEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -23,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -35,6 +41,7 @@ public final class HubService {
     private static final Pattern ADDRESS = Pattern.compile("[a-zA-Z0-9._:%\\[\\]-]{1,255}");
     private static final Pattern PLAYER_NAME = Pattern.compile("[a-zA-Z0-9_]{1,16}");
     private static final long HEARTBEAT_MS = 5_000;
+    private static final long ACCESS_REFRESH_MS = 20_000;
     private static final long EVACUATION_RETRY_MS = 2_000;
     private static final long REDIRECT_GRACE_MS = 3_000;
     private static volatile Session running;
@@ -80,6 +87,32 @@ public final class HubService {
     }
 
     @SubscribeEvent
+    public static void negotiate(PlayerNegotiationEvent event) {
+        Session session = running;
+        if (session == null) {
+            if (HubConfig.requireHubEntry()) event.getConnection().disconnect(Component.literal("Вход в GTO пока недоступен."));
+            return;
+        }
+        if (session.settings.lobby() || (!session.settings.requireHubEntry() && !session.settings.expertNode(session.settings.node()))) return;
+
+        UUID player = event.getProfile().getId();
+        if (player == null) {
+            event.getConnection().disconnect(Component.literal("Не удалось подтвердить профиль Gravit."));
+            return;
+        }
+        var checking = new CompletableFuture<Void>();
+        event.enqueueWork(checking);
+        session.submit(() -> {
+            session.store.checkAdmission(player);
+            return null;
+        }, ignored -> checking.complete(null), error -> {
+            event.getConnection().disconnect(Component.literal(error instanceof HubStore.Unavailable
+                    ? error.getMessage() : "Проверка доступа временно недоступна."));
+            checking.complete(null);
+        });
+    }
+
+    @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         Session session = session(player.server);
@@ -87,7 +120,7 @@ public final class HubService {
         HubNetwork.availability(player);
         if (session.settings.lobby()) {
             session.nextRefresh = 0;
-            player.sendSystemMessage(Component.literal("Вы на хабе. Откройте список серверов командой ")
+            player.sendSystemMessage(Component.literal("Вы на хабе. Нажмите M или откройте список серверов командой ")
                     .append(command("/cointserver")));
         } else {
             UUID uuid = player.getUUID();
@@ -104,6 +137,7 @@ public final class HubService {
         Session session = session(player.server);
         if (session == null) return;
         session.requesting.remove(player.getUUID(), player);
+        session.profiles.remove(player.getUUID());
         session.evacuees.computeIfPresent(player.getUUID(), (id, departure) -> departure.player() == player ? null : departure);
         session.notified.remove(player.getUUID());
     }
@@ -117,17 +151,21 @@ public final class HubService {
         if (now < session.nextRefresh) return;
         session.nextRefresh = now + HEARTBEAT_MS;
         session.refreshing = true;
-        int population = session.server.getPlayerList().getPlayerCount();
         Set<UUID> players = new HashSet<>();
         if (session.settings.lobby()) {
             for (ServerPlayer player : session.server.getPlayerList().getPlayers()) players.add(player.getUUID());
         }
-        Phase phase = session.restartAt > 0 ? Phase.RESTARTING : Phase.ONLINE;
+        HubStore.Status status = session.status(session.restartAt > 0 ? Phase.RESTARTING : Phase.ONLINE);
         session.submit(() -> {
-            session.store.heartbeat(phase, population);
+            session.store.heartbeat(status);
             return players.isEmpty() ? null : session.store.view(players);
         }, view -> {
             session.refreshing = false;
+            session.refreshExpertAccess(now);
+            if (!session.historyStarted && !session.settings.lobby() && ModList.get().isLoaded("ftbteams")) {
+                session.historyStarted = true;
+                HubTeamHistory.start(session.server);
+            }
             if (view != null) session.notifyReturns(view);
         }, error -> session.refreshing = false);
     }
@@ -175,16 +213,23 @@ public final class HubService {
         if (!session.begin(player)) return 0;
         UUID uuid = player.getUUID();
         boolean lobby = session.settings.lobby();
-        session.submit(() -> session.store.view(lobby ? Set.of(uuid) : Set.of()), view -> {
+        String profile = session.profiles.getOrDefault(uuid, "");
+        session.submit(() -> session.store.view(Set.of(uuid)), view -> {
             if (!session.finish(player)) return;
-            String home = lobby ? HubStore.gameDestination(session.settings, view.homes().get(uuid)) : session.settings.node();
+            String home = lobby ? HubStore.profileDestination(session.settings, view.homes().get(uuid), profile) : session.settings.node();
             String destination = lobby ? home : session.settings.hub();
             List<HubNetwork.Entry> entries = new ArrayList<>();
             for (HubStore.Node node : view.nodes()) {
+                if (session.settings.expertNode(node.id()) && !view.expertAccess().contains(uuid)) continue;
+                boolean otherProfile = lobby && !node.id().equals(destination)
+                        && (node.id().equals(session.settings.defaultGame()) || session.settings.expertNode(node.id()));
                 entries.add(new HubNetwork.Entry(node.id(), node.name(), node.players(), node.phase(),
-                        node.id().equals(session.settings.node()), node.id().equals(home), node.id().equals(destination)));
+                        node.id().equals(session.settings.node()), node.id().equals(home), node.id().equals(destination),
+                        node.slots(), node.tps10(), otherProfile));
             }
-            if (HubNetwork.supports(player)) HubNetwork.open(player, entries);
+            entries.sort(Comparator.comparingInt(entry -> entry.id().equals(session.settings.defaultGame()) ? 0
+                    : session.settings.expertNode(entry.id()) ? 1 : entry.id().equals(session.settings.hub()) ? 3 : 2));
+            if (HubNetwork.supports(player)) HubNetwork.open(player, entries, !lobby);
             else {
                 for (HubNetwork.Entry entry : entries) {
                     Component name = Component.literal(entry.name() + " (" + entry.id() + ") — " + entry.phase());
@@ -195,6 +240,43 @@ public final class HubService {
             }
         }, error -> session.report(player, error));
         return 1;
+    }
+
+    static void menuRequest(ServerPlayer player, String id, String profile) {
+        profileSelected(player, profile);
+        if (id.isEmpty()) open(player);
+        else go(player, id);
+    }
+
+    static void profileSelected(ServerPlayer player, String profile) {
+        Session session = session(player.server);
+        if (session == null) return;
+        String chosen = HubConfig.normalize(profile);
+        if (!chosen.isEmpty() && (session.settings.defaultGame().equals(chosen) || session.settings.expertNode(chosen))) {
+            session.profiles.put(player.getUUID(), chosen);
+        }
+    }
+
+    static void history(ServerPlayer player, String profile, long before, int request) {
+        Session session = session(player.server);
+        if (session == null || !session.begin(player)) return;
+        UUID uuid = player.getUUID();
+        String chosen = profile.isEmpty() ? session.profiles.getOrDefault(uuid, "") : HubConfig.normalize(profile);
+        session.submit(() -> session.store.history(uuid, chosen, before), page -> {
+            if (session.finish(player)) HubNetwork.history(player, request, page);
+        }, error -> {
+            if (session.finish(player))
+                HubNetwork.history(player, request, new HubNetwork.HistoryPage("", false, List.of(), true));
+        });
+    }
+
+    static void saveHistory(MinecraftServer server, List<HubTeamHistoryStore.Change> changes, boolean initial) {
+        Session session = session(server);
+        if (session == null || session.settings.lobby()) return;
+        session.submit(() -> {
+            session.store.saveHistory(changes, initial);
+            return null;
+        }, ignored -> {}, ignored -> {});
     }
 
     static int go(ServerPlayer player, String requested) {
@@ -210,10 +292,10 @@ public final class HubService {
         if (!canTransfer(player)) return unavailable(player, "Обновите клиент через лаунчер для перехода между серверами.");
         if (ClusterTransferGuard.isLocked(player) || !session.begin(player)) return 0;
         UUID uuid = player.getUUID();
-        int population = session.server.getPlayerList().getPlayerCount();
-        boolean restarting = session.restartAt > 0;
-        session.submit(() -> session.settings.lobby() ? session.store.fromHub(uuid, id)
-                : session.store.toHub(Set.of(uuid), restarting, population), target -> {
+        HubStore.Status status = session.status(session.restartAt > 0 ? Phase.RESTARTING : Phase.ONLINE);
+        String profile = session.profiles.getOrDefault(uuid, "");
+        session.submit(() -> session.settings.lobby() ? session.store.fromHub(uuid, id, profile)
+                : session.store.toHub(Set.of(uuid), status), target -> {
             if (session.finish(player)) send(player, target);
         }, error -> session.report(player, error));
         return 1;
@@ -289,16 +371,53 @@ public final class HubService {
                     return thread;
                 });
         final Map<UUID, ServerPlayer> requesting = new HashMap<>();
+        final Map<UUID, String> profiles = new HashMap<>();
         final Map<UUID, Departure> evacuees = new HashMap<>();
         final Set<UUID> notified = new HashSet<>();
-        long nextRefresh, nextEvacuation, restartAt;
+        long nextRefresh, nextEvacuation, restartAt, nextAccessRefresh;
         long nextErrorLog;
-        boolean refreshing, evacuating;
+        boolean refreshing, evacuating, readingAccess, historyStarted;
 
         Session(MinecraftServer server, HubStore store, HubConfig.Settings settings) {
             this.server = server;
             this.store = store;
             this.settings = settings;
+        }
+
+        HubStore.Status status(Phase phase) {
+            var players = server.getPlayerList();
+            int tps10 = Math.round(10000 / Math.max(50, server.getAverageTickTime()));
+            return new HubStore.Status(phase, players.getPlayerCount(), players.getMaxPlayers(), tps10);
+        }
+
+        void refreshExpertAccess(long now) {
+            if (!settings.publishesExpertAccess() || readingAccess || now < nextAccessRefresh) return;
+            nextAccessRefresh = now + ACCESS_REFRESH_MS;
+            Set<UUID> operators = new HashSet<>();
+            for (var entry : server.getPlayerList().getOps().getEntries()) {
+                if (entry.getLevel() >= 3 && entry instanceof HubStoredUserEntryAccessor accessor
+                        && accessor.coint$getUser() instanceof GameProfile profile && profile.getId() != null) {
+                    operators.add(profile.getId());
+                }
+            }
+            try {
+                readingAccess = true;
+                HubExpertAccess.collect(operators, settings.adminGroups()).orTimeout(12, TimeUnit.SECONDS).whenComplete((access, error) ->
+                        callback(() -> {
+                            if (error != null) {
+                                readingAccess = false;
+                                LOGGER.warn("Could not read Expert entitlements from LuckPerms", error);
+                                return;
+                            }
+                            submit(() -> {
+                                store.publishExpertAccess(access);
+                                return null;
+                            }, ignored -> readingAccess = false, ignored -> readingAccess = false);
+                        }));
+            } catch (RuntimeException | LinkageError unavailable) {
+                readingAccess = false;
+                LOGGER.warn("Expert authority requires LuckPerms on node {}", settings.node(), unavailable);
+            }
         }
 
         boolean online(ServerPlayer player) {
@@ -349,7 +468,9 @@ public final class HubService {
             view.nodes().stream().filter(node -> node.phase() == Phase.ONLINE).forEach(node -> ready.add(node.id()));
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 HubStore.Home home = view.homes().get(player.getUUID());
-                if (home == null || !home.waiting() || !ready.contains(home.node())) {
+                if (home == null || !home.waiting() || !ready.contains(home.node())
+                        || !home.node().equals(profiles.getOrDefault(player.getUUID(), home.node()))
+                        || (settings.expertNode(home.node()) && !view.expertAccess().contains(player.getUUID()))) {
                     notified.remove(player.getUUID());
                 } else if (notified.add(player.getUUID())) {
                     player.sendSystemMessage(Component.literal("Сервер " + home.node() + " снова доступен. ")
@@ -367,9 +488,9 @@ public final class HubService {
                     batch.put(uuid, player);
             }
             if (batch.isEmpty()) return;
-            int population = server.getPlayerList().getPlayerCount();
+            HubStore.Status status = status(Phase.RESTARTING);
             evacuating = true;
-            submit(() -> store.toHub(batch.keySet(), true, population), destination -> {
+            submit(() -> store.toHub(batch.keySet(), status), destination -> {
                 evacuating = false;
                 long sentAt = System.currentTimeMillis();
                 if (targetTime != restartAt || targetTime - sentAt <= 2_000) return;

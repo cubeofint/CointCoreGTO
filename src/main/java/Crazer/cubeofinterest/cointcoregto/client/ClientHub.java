@@ -5,6 +5,7 @@ import Crazer.cubeofinterest.cointcoregto.HubNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubNetwork.Entry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -19,24 +20,51 @@ import java.util.List;
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class ClientHub {
     private static Connection enabled;
+    private static Screen menuOrigin;
 
     private ClientHub() {}
 
     public static void available(Connection connection) {
-        if (connection() == connection) enabled = connection;
+        if (connection() != connection) return;
+        enabled = connection;
+        String profile = ClientHubLogin.profileNode();
+        if (!profile.isEmpty() && HubNetwork.hasDirectory(connection)) HubNetwork.selectProfile(profile);
     }
 
     public static boolean available() {
         return enabled != null && enabled.isConnected() && enabled == connection();
     }
 
-    public static void open(Connection connection, List<Entry> entries) {
-        if (connection() == connection && connection.isConnected())
-            Minecraft.getInstance().setScreen(new HubScreen(connection, entries));
+    public static void open(Connection connection, List<Entry> entries, boolean travel) {
+        Minecraft client = Minecraft.getInstance();
+        if (connection() != connection || !connection.isConnected() || client.player == null) return;
+        if (client.screen instanceof HubScreen menu && menu.receives(connection)) {
+            menu.update(entries, travel);
+        } else if (client.screen == null || client.screen == menuOrigin) {
+            client.setScreen(new HubScreen(connection, entries, travel));
+        }
+        menuOrigin = null;
     }
 
     public static void request() {
-        if (available()) HubNetwork.request("");
+        if (!available()) return;
+        menuOrigin = Minecraft.getInstance().screen;
+        select("");
+    }
+
+    public static boolean onLobby() {
+        return available() && HubNetwork.isLobby(connection());
+    }
+
+    static void select(String id) {
+        if (HubNetwork.hasDirectory(connection())) HubNetwork.directory(id, ClientHubLogin.profileNode());
+        else HubNetwork.request(id);
+    }
+
+    public static void history(Connection connection, int request, HubNetwork.HistoryPage page) {
+        if (connection() == connection && Minecraft.getInstance().screen instanceof HubHistoryScreen screen) {
+            screen.receive(connection, request, page);
+        }
     }
 
     public static void transfer(Connection connection, String name, String address) {
@@ -57,5 +85,6 @@ public final class ClientHub {
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         enabled = null;
+        menuOrigin = null;
     }
 }

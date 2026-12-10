@@ -43,6 +43,56 @@ evacuationSeconds = 30
 
 Параметры `spawnOnJoin`, `hubRadius` и `guestBuffs` включают появление гостей на спавне, ограничение области вокруг него, полёт, ночное зрение и запрет подбора и выбрасывания предметов. Значения по умолчанию для этих параметров — `false`, `0` и `false`.
 
+## Вход через хаб и доступ к Expert
+
+На хабе `M` открывает «Серверы». На игровом сервере `M` открывает «Путешествия», а кнопка «Серверы» ведёт к списку узлов. «Стройка» появляется при доступе к `/dset`. В «Истории команды» игрок видит события действующей FTB-команды выбранного сервера. События начинают записываться после обновления.
+
+Для сети с Normal и Expert добавьте эти настройки во все три экземпляра `CointCoreGTO-Hub.toml`. Значения указывают ID из `cointcoregto-cluster.properties`.
+
+```toml
+hubNodeId = "gto-hub"
+defaultGameNodeId = "gto-normal"
+expertNodeId = "gto-expert"
+expertAccessAuthority = "gto-normal"
+expertAdminGroups = ["admin"]
+requireHubEntry = true
+```
+
+Источник допусков — LuckPerms на `expertAccessAuthority`. В Expert проходят участники группы `sg`, владельцы активной проходки `cointcoregto.expert.pass`, операторы с уровнем 3 и выше, группы из `expertAdminGroups` и аккаунты с `cointcoregto.expert.admin`. При покупке проходки AzLink может выдать право командой LuckPerms. Используйте `lp user <UUID> permission set cointcoregto.expert.pass true` для бессрочного права или `lp user <UUID> permission settemp cointcoregto.expert.pass true <срок>` для временного. Данные сверяются примерно раз в 20 секунд, срок прямого временного права сохраняется.
+
+Укажите основной адрес хаба и игровой ID в аргументах обоих профилей Gravit. **Play Now** открывает хаб через текущую авторизацию. Из хаба игрок выбирает сервер своего профиля. Normal и Expert используют разные конфиги сложности и отдельные профили.
+
+```text
+-Dcointcoregto.hub.address=hub.example.net:25575
+-Dcointcoregto.hub.profile=gto-normal
+```
+
+В профиле Expert используйте `gto-expert`. Для сети, открытой игрокам, опубликуйте Normal для всех с `limited=false`. Хаб и Normal принимают аккаунты Gravit после отключения тестового белого списка. Expert проверяет допуск и подтверждает переход из хаба даже при прямом подключении к игровому адресу. В закрытом прогоне действуют прежние белые списки и ограничения тестовых профилей.
+
+Для актуализации видимости Expert на прокси используется `deployment/gto-hub/sync-expert.php`. Он читает таблицы `coint_gto_hub_expert_snapshot` и `coint_gto_hub_expert_access` по закрытому соединению к БД хаба. Настройки подключения хранятся на прокси в отдельном файле с доступом только для службы. В таблице авторизации `std` скрипт сверяет персональные выдачи конкретного ограниченного профиля `GTO-Expert`. Запуск без `--apply` показывает число добавлений и отзывов.
+
+```json
+{
+  "hub": "gto-hub",
+  "source": {
+    "dsn": "mysql:host=127.0.0.1;port=43306;dbname=coint_gto_hub;charset=utf8mb4",
+    "username": "expert_profile_reader",
+    "password": "<local secret>"
+  }
+}
+```
+
+Скрипт ожидает туннель к MySQL или другой закрытый маршрут. После проверки сухого прогона на прокси установите готовый таймер.
+
+```bash
+install -Dm755 sync-expert.php /opt/coint-gto-expert-sync/sync-expert.php
+install -m644 coint-gto-expert-sync.service coint-gto-expert-sync.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now coint-gto-expert-sync.timer
+```
+
+Таймер обновляет видимость профиля после покупки или отзыва допуска.
+
 ## Переходы и рестарт
 
 | Действие | Где использовать |

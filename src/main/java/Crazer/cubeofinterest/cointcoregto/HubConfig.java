@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.Locale;
+import java.util.List;
 import java.util.regex.Pattern;
 
 final class HubConfig {
@@ -16,6 +17,10 @@ final class HubConfig {
     private static final ForgeConfigSpec.IntValue HUB_RADIUS;
     private static final ForgeConfigSpec.BooleanValue SPAWN_ON_JOIN;
     private static final ForgeConfigSpec.BooleanValue GUEST_BUFFS;
+    private static final ForgeConfigSpec.ConfigValue<String> EXPERT_ID;
+    private static final ForgeConfigSpec.ConfigValue<String> ACCESS_AUTHORITY;
+    private static final ForgeConfigSpec.ConfigValue<List<? extends String>> ADMIN_GROUPS;
+    private static final ForgeConfigSpec.BooleanValue REQUIRE_HUB_ENTRY;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -23,6 +28,14 @@ final class HubConfig {
                 .define("hubNodeId", "", HubConfig::validOptionalId);
         DEFAULT_GAME = builder.comment("Game node offered on the hub to players without a previous server.")
                 .define("defaultGameNodeId", "", HubConfig::validOptionalId);
+        EXPERT_ID = builder.comment("Protected Expert node. Empty preserves single-game-server routing.")
+                .define("expertNodeId", "", HubConfig::validOptionalId);
+        ACCESS_AUTHORITY = builder.comment("Game node with the authoritative LuckPerms user data.")
+                .define("expertAccessAuthority", "", HubConfig::validOptionalId);
+        ADMIN_GROUPS = builder.comment("LuckPerms groups with Expert access in addition to sg and paid passes.")
+                .defineListAllowEmpty("expertAdminGroups", List.of("admin"), value -> value instanceof String name && validId(name));
+        REQUIRE_HUB_ENTRY = builder.comment("Require a recent transfer from the hub before joining a game node.")
+                .define("requireHubEntry", false);
         NODE_NAME = builder.comment("Label for this node in the server menu. Empty uses node_id.")
                 .define("nodeName", "", value -> value instanceof String name && name.length() <= 64 && name.lines().count() <= 1);
         EVACUATION_SECONDS = builder.comment("Start sending players to the hub this many seconds before a restart.")
@@ -70,17 +83,38 @@ final class HubConfig {
         return GUEST_BUFFS.get();
     }
 
+    static boolean requireHubEntry() {
+        return SPEC.isLoaded() && REQUIRE_HUB_ENTRY.get();
+    }
+
     static Settings read(ClusterConfig cluster) {
         String node = normalize(cluster.nodeId());
         String hub = hubId();
         String name = NODE_NAME.get().strip();
         if (name.isEmpty()) name = node.equals(hub) ? "Хаб" : cluster.nodeId();
-        return new Settings(hub, node, normalize(DEFAULT_GAME.get()), name, cluster.redirectAddress(), EVACUATION_SECONDS.get());
+        String normal = normalize(DEFAULT_GAME.get());
+        String expert = normalize(EXPERT_ID.get());
+        String authority = normalize(ACCESS_AUTHORITY.get());
+        if (!expert.isEmpty() && (normal.isEmpty() || expert.equals(hub) || expert.equals(normal)
+                || authority.isEmpty() || authority.equals(hub))) {
+            throw new IllegalArgumentException("Configure distinct Normal, Expert and Hub destinations and a LuckPerms authority.");
+        }
+        return new Settings(hub, node, normal, name, cluster.redirectAddress(), EVACUATION_SECONDS.get(), expert,
+                authority, requireHubEntry(), ADMIN_GROUPS.get().stream().map(HubConfig::normalize).toList());
     }
 
-    record Settings(String hub, String node, String defaultGame, String name, String address, int evacuationSeconds) {
+    record Settings(String hub, String node, String defaultGame, String name, String address, int evacuationSeconds,
+                    String expert, String accessAuthority, boolean requireHubEntry, List<String> adminGroups) {
         boolean lobby() {
             return node.equals(hub);
+        }
+
+        boolean expertNode(String id) {
+            return !expert.isEmpty() && expert.equals(id);
+        }
+
+        boolean publishesExpertAccess() {
+            return !expert.isEmpty() && node.equals(accessAuthority);
         }
     }
 }

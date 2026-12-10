@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto.worldtravel.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTOKeyMappings;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Entry;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -86,8 +87,10 @@ public final class WorldTravelClient {
             // Coalesce clicks received between two client ticks.
         }
         Minecraft client = Minecraft.getInstance();
-        if (client.player != null && client.screen == null && WorldTravelNetwork.supports(connection()))
-            WorldTravelNetwork.requestOpen();
+        if (client.player != null && client.screen == null && WorldTravelNetwork.supports(connection())) {
+            if (ClientHub.onLobby()) ClientHub.request();
+            else WorldTravelNetwork.requestOpen();
+        }
     }
 
     static Connection connection() {
