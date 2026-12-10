@@ -273,6 +273,36 @@ reobf {
     hubJar {}
 }
 
+def verifyHubJars = tasks.register('verifyHubJars') {
+    dependsOn 'reobfShadowJar', 'reobfHubJar'
+    doLast {
+        def prefix = 'Crazer/cubeofinterest/cointcoregto/'
+        def sharedEntries = [
+                'META-INF/mods.toml',
+                prefix + 'HubConfig.class',
+                prefix + 'HubNetwork.class',
+                prefix + 'HubService.class',
+                prefix + 'HubStore.class',
+                prefix + 'HubTeamHistoryStore.class',
+                prefix + 'MysqlDriver.class',
+                'crazer/cubeofinterest/cointcoregto/shadow/mysql/cj/jdbc/Driver.class'
+        ]
+        def artifacts = [
+                shadowJar: sharedEntries + [prefix + 'CointCoreGTO.class', 'cointcoregto.mixins.json'],
+                hubJar: sharedEntries + [prefix + 'CointHubBootstrap.class']
+        ]
+        artifacts.each { name, requiredEntries ->
+            def file = tasks.named(name).get().archiveFile.get().asFile
+            new java.util.zip.ZipFile(file).withCloseable { archive ->
+                def missing = requiredEntries.findAll { archive.getEntry(it) == null }
+                if (!missing.isEmpty()) {
+                    throw new GradleException("${file.name} is missing hub files: ${missing.join(', ')}")
+                }
+            }
+        }
+    }
+}
+
 tasks.named('build') {
-    dependsOn tasks.named('shadowJar')
+    dependsOn verifyHubJars
 }

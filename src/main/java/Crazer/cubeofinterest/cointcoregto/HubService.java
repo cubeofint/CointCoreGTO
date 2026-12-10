@@ -72,7 +72,7 @@ public final class HubService {
         session.executor.execute(() -> {
             try {
                 session.store.offline();
-            } catch (Exception failure) {
+            } catch (Exception | LinkageError failure) {
                 LOGGER.warn("Could not publish that Hub node {} stopped", session.settings.node(), failure);
             }
         });
@@ -424,18 +424,18 @@ public final class HubService {
             return requesting.remove(player.getUUID(), player) && online(player);
         }
 
-        void report(ServerPlayer player, Exception error) {
+        void report(ServerPlayer player, Throwable error) {
             if (!finish(player)) return;
             unavailable(player, error instanceof HubStore.Unavailable ? error.getMessage() : "Список серверов сейчас недоступен.");
         }
 
-        <T> void submit(Query<T> query, Consumer<T> success, Consumer<Exception> failure) {
+        <T> void submit(Query<T> query, Consumer<T> success, Consumer<Throwable> failure) {
             try {
                 executor.execute(() -> {
                     try {
                         T result = query.run();
                         callback(() -> success.accept(result));
-                    } catch (Exception error) {
+                    } catch (Exception | LinkageError error) {
                         long now = System.currentTimeMillis();
                         if (!(error instanceof HubStore.Unavailable) && now >= nextErrorLog) {
                             nextErrorLog = now + 60_000;
