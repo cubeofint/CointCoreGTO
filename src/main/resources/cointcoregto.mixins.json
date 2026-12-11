@@ -7,6 +7,8 @@
     "ServerStatusPlayersMixin",
     "ServerStatusDescriptionMixin",
     "ExpertWhitelistMixin",
+    "CointUiPurchasedCosmeticsMixin",
+    "CointUiPurchasedBattlepassMixin",
     "AdAstraLandPacketMixin",
     "FtbEssentialsTeleportPosMixin",
     "FtbDonorCommandsMixin",

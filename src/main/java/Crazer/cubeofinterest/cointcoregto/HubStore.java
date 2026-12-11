@@ -2,6 +2,8 @@ package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.HubNetwork.Phase;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -12,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -53,6 +56,7 @@ final class HubStore {
     private final String instance = UUID.randomUUID().toString();
     private boolean initialized;
     private boolean cosmeticsInitialized;
+    private boolean rewardsInitialized;
 
     HubStore(ClusterConfig cluster, HubConfig.Settings settings) {
         this.cluster = cluster;
@@ -236,7 +240,9 @@ final class HubStore {
         }
     }
 
-    Wardrobe wardrobe(UUID player, String profile, HubWardrobeNetwork.Request request) throws SQLException, Unavailable {
+    Wardrobe wardrobe(UUID player, String profile, HubWardrobeNetwork.Request request,
+                      HubRewardAccess.Snapshot rewards) throws SQLException, Unavailable {
+        Map<String, HubWardrobe.Choice> purchased = rewards.cosmetics(player, System.currentTimeMillis());
         try (Connection connection = open()) {
             initializeCosmetics(connection);
             String node = requestedGameDestination(settings, homes(connection, Set.of(player)).get(player), "home", profile,
@@ -245,12 +251,29 @@ final class HubStore {
             if (edit) connection.setAutoCommit(false);
             try {
                 Wardrobe wardrobe = readWardrobe(connection, player, node, edit);
+                boolean first = wardrobe == null;
+                if (!purchased.isEmpty()) {
+                    if (first) wardrobe = new Wardrobe(HubWardrobe.Catalog.EMPTY, HubCosmeticLook.EMPTY);
+                    Map<String, HubWardrobe.Choice> all = new HashMap<>(purchased);
+                    all.putAll(wardrobe.catalog().choices());
+                    wardrobe = new Wardrobe(new HubWardrobe.Catalog(wardrobe.catalog().medals(), all), wardrobe.look());
+                }
                 if (!edit) return wardrobe;
                 if (wardrobe == null) {
                     throw new Unavailable("Зайдите на игровой сервер этого профиля, чтобы загрузить коллекцию косметики.");
                 }
                 String look = wardrobe.catalog().edit(wardrobe.look(), request);
                 if (!look.equals(wardrobe.look())) {
+                    if (first) {
+                        try (PreparedStatement create = connection.prepareStatement("""
+                                INSERT INTO coint_gto_hub_wardrobe (hub_id, player_uuid, node_id, catalog)
+                                VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE catalog = catalog
+                                """)) {
+                            wardrobeKey(create, player, node);
+                            create.setString(4, HubWardrobe.Catalog.EMPTY.encode());
+                            create.executeUpdate();
+                        }
+                    }
                     try (PreparedStatement update = connection.prepareStatement("""
                             UPDATE coint_gto_hub_wardrobe SET revision = revision + 1, desired = ?
                             WHERE hub_id = ? AND player_uuid = ? AND node_id = ?
@@ -271,6 +294,55 @@ final class HubStore {
                 throw error;
             }
         }
+    }
+
+    HubRewardAccess.Snapshot rewardSnapshot(String revision) throws SQLException {
+        try (Connection connection = open()) {
+            initializeRewards(connection);
+            try (PreparedStatement read = connection.prepareStatement("""
+                    SELECT revision, payload FROM coint_gto_hub_reward_access WHERE hub_id = ? AND revision <> ?
+                    """)) {
+                read.setString(1, settings.hub());
+                read.setString(2, revision);
+                try (ResultSet row = read.executeQuery()) {
+                    return row.next() ? HubRewardAccess.Snapshot.decode(row.getString(1), row.getString(2)) : null;
+                }
+            }
+        }
+    }
+
+    HubRewardAccess.Snapshot publishRewardSnapshot(String payload) throws Exception {
+        String revision = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(payload.getBytes(StandardCharsets.UTF_8)));
+        HubRewardAccess.Snapshot snapshot = HubRewardAccess.Snapshot.decode(revision, payload);
+        try (Connection connection = open()) {
+            initializeRewards(connection);
+            try (PreparedStatement write = connection.prepareStatement("""
+                    INSERT INTO coint_gto_hub_reward_access (hub_id, revision, payload) VALUES (?, ?, ?)
+                    ON DUPLICATE KEY UPDATE payload = IF(revision = VALUES(revision), payload, VALUES(payload)),
+                    revision = VALUES(revision)
+                    """)) {
+                write.setString(1, settings.hub());
+                write.setString(2, revision);
+                write.setString(3, payload);
+                write.executeUpdate();
+            }
+        }
+        return snapshot;
+    }
+
+    private void initializeRewards(Connection connection) throws SQLException {
+        if (rewardsInitialized) return;
+        try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_hub_reward_access (
+                        hub_id VARCHAR(64) NOT NULL PRIMARY KEY,
+                        revision CHAR(64) NOT NULL,
+                        payload LONGTEXT NOT NULL
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                    """);
+        }
+        rewardsInitialized = true;
     }
 
     private Wardrobe readWardrobe(Connection connection, UUID player, String node, boolean lock) throws SQLException {

@@ -284,6 +284,7 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                 prefix + 'HubNetwork$CosmeticLook.class',
                 prefix + 'HubCosmeticLook.class',
                 prefix + 'HubProtection.class',
+                prefix + 'HubRewardAccess.class',
                 prefix + 'HubService.class',
                 prefix + 'HubStore.class',
                 prefix + 'HubTeamHistoryStore.class',
@@ -297,6 +298,7 @@ def verifyHubJars = tasks.register('verifyHubJars') {
         def artifacts = [
                 shadowJar: sharedEntries + [prefix + 'CointCoreGTO.class', prefix + 'client/ClientHubCosmetics.class',
                         prefix + 'mixin/CointUiWardrobeEntryMixin.class', prefix + 'mixin/CointUiWardrobeActionsMixin.class',
+                        prefix + 'mixin/CointUiPurchasedCosmeticsMixin.class', prefix + 'mixin/CointUiPurchasedBattlepassMixin.class',
                         'cointcoregto.mixins.json'],
                 hubJar: sharedEntries + [prefix + 'CointHubBootstrap.class']
         ]

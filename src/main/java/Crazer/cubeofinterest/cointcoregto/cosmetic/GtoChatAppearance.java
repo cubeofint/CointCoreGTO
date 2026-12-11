@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.cosmetic;
 
+import Crazer.cubeofinterest.cointcoregto.HubAzLinkSite;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -9,7 +10,6 @@ import net.minecraft.server.level.ServerPlayer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -70,7 +70,7 @@ final class GtoChatAppearance {
         }
         nextRefresh = now + REFRESH_NANOS;
 
-        Site site = Site.fromAzLink();
+        HubAzLinkSite site = HubAzLinkSite.find(ENDPOINT);
         if (site == null) {
             return;
         }
@@ -107,7 +107,7 @@ final class GtoChatAppearance {
         static final Snapshot EMPTY = new Snapshot(Map.of(), 0);
     }
 
-    private static CompletableFuture<Map<UUID, Choices>> load(Site site, List<UUID> players) {
+    private static CompletableFuture<Map<UUID, Choices>> load(HubAzLinkSite site, List<UUID> players) {
         HttpRequest request = HttpRequest.newBuilder(site.url())
                 .header("Azuriom-Link-Token", site.key())
                 .header("Accept", "application/json")
@@ -188,34 +188,4 @@ final class GtoChatAppearance {
         }
     }
 
-    private record Site(URI url, String key) {
-        static Site fromAzLink() {
-            try {
-                Class<?> forge = Class.forName("com.azuriom.azlink.forge.AzLinkForgeMod");
-                Object mod = forge.getMethod("instance").invoke(null);
-                if (mod == null) {
-                    return null;
-                }
-                Object plugin = forge.getMethod("getPlugin").invoke(mod);
-                Object config = plugin.getClass().getMethod("getConfig").invoke(plugin);
-                if (config == null) {
-                    return null;
-                }
-                String url = (String) config.getClass().getMethod("getSiteUrl").invoke(config);
-                String key = (String) config.getClass().getMethod("getSiteKey").invoke(config);
-                if (url == null || key == null || key.isBlank() || key.chars().anyMatch(Character::isISOControl)) {
-                    return null;
-                }
-                URI endpoint = URI.create(url.replaceAll("/+$", "") + ENDPOINT);
-                String scheme = endpoint.getScheme();
-                if (endpoint.getHost() != null && endpoint.getUserInfo() == null && endpoint.getQuery() == null
-                        && endpoint.getFragment() == null && ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))) {
-                    return new Site(endpoint, key);
-                }
-            } catch (ReflectiveOperationException | IllegalArgumentException | LinkageError unavailable) {
-                return null;
-            }
-            return null;
-        }
-    }
 }

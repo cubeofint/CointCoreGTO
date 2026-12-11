@@ -43,11 +43,24 @@ public final class HubService {
     private static final Pattern PLAYER_NAME = Pattern.compile("[a-zA-Z0-9_]{1,16}");
     private static final long HEARTBEAT_MS = 5_000;
     private static final long ACCESS_REFRESH_MS = 20_000;
+    private static final long SHOP_REWARDS_REFRESH_MS = 15_000;
     private static final long EVACUATION_RETRY_MS = 2_000;
     private static final long REDIRECT_GRACE_MS = 3_000;
     private static volatile Session running;
 
     private HubService() {}
+
+    public static boolean hasPurchasedCosmetic(ServerPlayer player, String id) {
+        Session session = session(player.server);
+        return session != null && !HubWardrobeGame.checkingNativeCatalog()
+                && session.shopRewards.has(player.getUUID(), "c:" + id, System.currentTimeMillis());
+    }
+
+    public static boolean hasPurchasedBattlepass(ServerPlayer player) {
+        Session session = session(player.server);
+        return session != null && session.battlepassKey != null
+                && session.shopRewards.has(player.getUUID(), session.battlepassKey, System.currentTimeMillis());
+    }
 
     @SubscribeEvent
     public static void start(ServerStartedEvent event) {
@@ -188,6 +201,7 @@ public final class HubService {
         }, view -> {
             session.refreshing = false;
             session.refreshExpertAccess(now);
+            session.refreshShopRewards(now);
             if (session.settings.expertNode(session.settings.node())) {
                 session.submit(session.store::expertWhitelist, allowed -> {
                     session.expertWhitelist.clear();
@@ -326,7 +340,8 @@ public final class HubService {
         }
         UUID uuid = player.getUUID();
         String profile = session.profiles.getOrDefault(uuid, "");
-        session.submit(() -> session.store.wardrobe(uuid, profile, request), response -> {
+        HubRewardAccess.Snapshot rewards = session.shopRewards;
+        session.submit(() -> session.store.wardrobe(uuid, profile, request, rewards), response -> {
             if (!session.online(player) || !profile.equals(session.profiles.getOrDefault(uuid, ""))) return;
             if (response == null) {
                 HubWardrobeNetwork.send(player, HubWardrobeNetwork.Reply.menu(open, HubWardrobe.Catalog.EMPTY));
@@ -468,6 +483,12 @@ public final class HubService {
         final Map<UUID, String> displayedCosmetics = new HashMap<>();
         final Map<UUID, Set<UUID>> cosmeticViewers = new HashMap<>();
         final Map<UUID, HubStore.ExpertGrant> expertWhitelist = new ConcurrentHashMap<>();
+        final String battlepassKey;
+        final Set<UUID> syncedPremium = new HashSet<>();
+        volatile HubRewardAccess.Snapshot shopRewards = HubRewardAccess.Snapshot.EMPTY;
+        Map<String, HubWardrobe.Choice> shopChoices;
+        long nextShopRefresh;
+        boolean pullingShopRewards, readingShopRewards, shopSnapshotPublished, shopBattlepass;
         long nextRefresh, nextEvacuation, restartAt, nextAccessRefresh;
         long nextErrorLog;
         long nextWardrobeErrorLog;
@@ -477,6 +498,8 @@ public final class HubService {
             this.server = server;
             this.store = store;
             this.settings = settings;
+            this.battlepassKey = settings.expertNode(settings.node()) ? "b:expert"
+                    : settings.node().equals(settings.defaultGame()) ? "b:normal" : null;
         }
 
         HubStore.Status status(Phase phase) {
@@ -514,7 +537,7 @@ public final class HubService {
             Map<UUID, String> catalogs = new HashMap<>();
             for (ServerPlayer player : players) {
                 try {
-                    catalogs.put(player.getUUID(), HubWardrobeGame.catalog(player).encode());
+                    catalogs.put(player.getUUID(), HubWardrobeGame.nativeCatalog(player).encode());
                 } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
                     logWardrobeError(error);
                 }
@@ -533,8 +556,14 @@ public final class HubService {
             String initial = HubCosmeticLook.capture(player);
             publishCosmetics(captureCosmetics(List.of(player), false));
             publishWardrobes(List.of(player));
-            submit(() -> store.readWardrobeEdit(uuid, revision), edit -> {
+            String rewardRevision = shopRewards.revision();
+            submit(() -> {
+                var edit = store.readWardrobeEdit(uuid, revision);
+                return new WardrobeRestore(edit, edit == null ? null : store.rewardSnapshot(rewardRevision));
+            }, restored -> {
+                var edit = restored.edit();
                 if (edit == null || !online(player) || edit.revision() < HubWardrobeGame.revision(player)) return;
+                if (restored.rewards() != null) shopRewards = restored.rewards();
                 try {
                     String current = HubCosmeticLook.capture(player);
                     // A change made on the game server while the database was loading takes precedence.
@@ -551,6 +580,8 @@ public final class HubService {
                 }
             }, ignored -> {});
         }
+
+        private record WardrobeRestore(HubStore.WardrobeEdit edit, HubRewardAccess.Snapshot rewards) {}
 
         private void logWardrobeError(Throwable error) {
             long now = System.currentTimeMillis();
@@ -647,6 +678,67 @@ public final class HubService {
                 readingAccess = false;
                 LOGGER.warn("Could not read Expert entitlements on node {}", settings.node(), unavailable);
             }
+        }
+
+        void refreshShopRewards(long now) {
+            if (now < nextShopRefresh) return;
+            nextShopRefresh = now + SHOP_REWARDS_REFRESH_MS;
+            if (!readingShopRewards) {
+                readingShopRewards = true;
+                String revision = shopRewards.revision();
+                submit(() -> store.rewardSnapshot(revision), snapshot -> {
+                    if (snapshot != null) shopRewards = snapshot;
+                    readingShopRewards = false;
+                    syncShopBattlepass();
+                }, error -> readingShopRewards = false);
+            }
+            if (!settings.publishesExpertAccess() || pullingShopRewards || !ModList.get().isLoaded("coint_ui")) return;
+            HubAzLinkSite site = HubAzLinkSite.find(HubRewardAccess.ENDPOINT);
+            if (site == null) return;
+            if (shopChoices == null) {
+                try {
+                    shopChoices = HubWardrobeGame.shopChoices();
+                } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                    logWardrobeError(error);
+                    shopChoices = Map.of();
+                }
+                shopBattlepass = HubRewardAccess.hasBattlepass();
+            }
+
+            pullingShopRewards = true;
+            HubRewardAccess.fetch(site, shopChoices, shopBattlepass, shopSnapshotPublished)
+                    .orTimeout(30, TimeUnit.SECONDS).whenComplete((payload, error) -> callback(() -> {
+                        if (error != null || payload == null) {
+                            pullingShopRewards = false;
+                            if (error != null) logWardrobeError(error);
+                            return;
+                        }
+                        submit(() -> store.publishRewardSnapshot(payload), snapshot -> {
+                            pullingShopRewards = false;
+                            shopRewards = snapshot;
+                            shopSnapshotPublished = true;
+                            syncShopBattlepass();
+                        }, failure -> pullingShopRewards = false);
+                    }));
+        }
+
+        private void syncShopBattlepass() {
+            if (battlepassKey == null || !ModList.get().isLoaded("coint_ui")) return;
+            Set<UUID> current = new HashSet<>();
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                UUID uuid = player.getUUID();
+                boolean premium = hasPurchasedBattlepass(player);
+                if (premium) current.add(uuid);
+                if (premium != syncedPremium.contains(uuid)) {
+                    try {
+                        HubRewardAccess.syncBattlepass(player);
+                    } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                        logWardrobeError(error);
+                    }
+                }
+            }
+            syncedPremium.clear();
+            syncedPremium.addAll(current);
         }
 
         boolean online(ServerPlayer player) {

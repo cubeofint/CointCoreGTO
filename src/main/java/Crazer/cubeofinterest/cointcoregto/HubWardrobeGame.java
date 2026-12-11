@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import java.util.Optional;
 
 final class HubWardrobeGame {
     private static final String REVISION = "cointcore_hub_wardrobe_revision";
+    private static final ThreadLocal<Boolean> NATIVE_CATALOG = new ThreadLocal<>();
     private static Bindings api;
 
     private HubWardrobeGame() {}
@@ -29,20 +31,53 @@ final class HubWardrobeGame {
         for (String id : strings(methods.usable().invoke(menu))) {
             Optional<?> found = (Optional<?>) methods.item().invoke(null, id);
             if (found.isEmpty()) continue;
-            Object item = found.get();
-            String slot = (String) methods.categoryId().invoke(methods.category().invoke(item));
-            List<String> variants = new ArrayList<>();
-            String defaultVariant = "";
-            if (methods.palette().getDeclaringClass().isInstance(item)) {
-                for (Object variant : (List<?>) methods.palette().invoke(item)) {
-                    variants.add((String) methods.variantId().invoke(variant));
-                }
-                Object fallback = methods.defaultVariant().invoke(item);
-                if (!variants.isEmpty()) defaultVariant = fallback == null ? variants.get(0) : (String) methods.variantId().invoke(fallback);
-            }
-            choices.put(id, new HubWardrobe.Choice(slot, variants, defaultVariant, "back".equals(slot) && id.startsWith("winter_wings")));
+            choices.put(id, choice(methods, found.get(), id));
         }
         return new HubWardrobe.Catalog(medals, choices);
+    }
+
+    static HubWardrobe.Catalog nativeCatalog(ServerPlayer player) throws ReflectiveOperationException {
+        NATIVE_CATALOG.set(true);
+        try {
+            return catalog(player);
+        } finally {
+            NATIVE_CATALOG.remove();
+        }
+    }
+
+    static boolean checkingNativeCatalog() {
+        return Boolean.TRUE.equals(NATIVE_CATALOG.get());
+    }
+
+    static Map<String, HubWardrobe.Choice> shopChoices() throws ReflectiveOperationException {
+        Bindings methods = api();
+        Class<?> cosmeticItem = Class.forName("com.coint.cosmetics.api.CosmeticItem");
+        Method premium = cosmeticItem.getMethod("isPremium");
+        Method hidden = cosmeticItem.getMethod("hiddenFromMenu");
+        Map<String, HubWardrobe.Choice> choices = new HashMap<>();
+        for (var entry : ForgeRegistries.ITEMS.getEntries()) {
+            var id = entry.getKey().location();
+            var item = entry.getValue();
+            if (id.getNamespace().equals("coint_cosmetics") && cosmeticItem.isInstance(item)
+                    && (boolean) premium.invoke(item) && !(boolean) hidden.invoke(item)) {
+                choices.put(id.getPath(), choice(methods, item, id.getPath()));
+            }
+        }
+        return Map.copyOf(choices);
+    }
+
+    private static HubWardrobe.Choice choice(Bindings methods, Object item, String id) throws ReflectiveOperationException {
+        String slot = (String) methods.categoryId().invoke(methods.category().invoke(item));
+        List<String> variants = new ArrayList<>();
+        String defaultVariant = "";
+        if (methods.palette().getDeclaringClass().isInstance(item)) {
+            for (Object variant : (List<?>) methods.palette().invoke(item)) {
+                variants.add((String) methods.variantId().invoke(variant));
+            }
+            Object fallback = methods.defaultVariant().invoke(item);
+            if (!variants.isEmpty()) defaultVariant = fallback == null ? variants.get(0) : (String) methods.variantId().invoke(fallback);
+        }
+        return new HubWardrobe.Choice(slot, variants, defaultVariant, "back".equals(slot) && id.startsWith("winter_wings"));
     }
 
     static void apply(ServerPlayer player, long revision, String encoded) throws ReflectiveOperationException {
