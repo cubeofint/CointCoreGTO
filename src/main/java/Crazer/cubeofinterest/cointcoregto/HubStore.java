@@ -83,7 +83,7 @@ final class HubStore {
         return DriverManager.getConnection(cluster.jdbcUrl(), credentials);
     }
 
-    private Connection open() throws SQLException {
+    Connection open() throws SQLException {
         Connection connection = connect(cluster);
         if (initialized) return connection;
         try (Statement statement = connection.createStatement()) {
@@ -143,6 +143,7 @@ final class HubStore {
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
             HubTeamHistoryStore.initialize(statement);
+            HubLoginStore.initialize(statement);
             initialized = true;
             return connection;
         } catch (SQLException failure) {
@@ -673,23 +674,27 @@ final class HubStore {
 
     ExpertGrant checkAdmission(UUID player) throws SQLException, Unavailable {
         try (Connection connection = open()) {
-            ExpertGrant grant = null;
-            if (settings.expertNode(settings.node())) {
-                grant = expertWhitelist(connection, player).get(player);
-                if (grant == null) throw new Unavailable("Для входа в Expert нужна роль SG, проходка или допуск администрации.");
-            }
-            if (!settings.requireHubEntry()) return grant;
-            try (PreparedStatement statement = connection.prepareStatement("""
-                    DELETE FROM coint_gto_hub_arrivals
-                    WHERE hub_id = ? AND player_uuid = ? AND node_id = ? AND expires_ms > %s
-                    """.formatted(NOW))) {
-                statement.setString(1, settings.hub());
-                statement.setString(2, player.toString());
-                statement.setString(3, settings.node());
-                if (statement.executeUpdate() == 0) throw new Unavailable("Войди через хаб GTO и выбери свой сервер в меню M.");
-            }
-            return grant;
+            return checkAdmission(connection, player);
         }
+    }
+
+    ExpertGrant checkAdmission(Connection connection, UUID player) throws SQLException, Unavailable {
+        ExpertGrant grant = null;
+        if (settings.expertNode(settings.node())) {
+            grant = expertWhitelist(connection, player).get(player);
+            if (grant == null) throw new Unavailable("Для входа в Expert нужна роль SG, проходка или допуск администрации.");
+        }
+        if (!settings.requireHubEntry()) return grant;
+        try (PreparedStatement statement = connection.prepareStatement("""
+                DELETE FROM coint_gto_hub_arrivals
+                WHERE hub_id = ? AND player_uuid = ? AND node_id = ? AND expires_ms > %s
+                """.formatted(NOW))) {
+            statement.setString(1, settings.hub());
+            statement.setString(2, player.toString());
+            statement.setString(3, settings.node());
+            if (statement.executeUpdate() == 0) throw new Unavailable("Войди через хаб GTO и выбери свой сервер в меню M.");
+        }
+        return grant;
     }
 
     Map<UUID, ExpertGrant> expertWhitelist() throws SQLException {

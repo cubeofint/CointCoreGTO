@@ -10,6 +10,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerNegotiationEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -47,6 +48,7 @@ public final class HubService {
     private static final long EVACUATION_RETRY_MS = 2_000;
     private static final long REDIRECT_GRACE_MS = 3_000;
     private static volatile Session running;
+    private static volatile HubLoginSessions logins;
 
     private HubService() {}
 
@@ -72,7 +74,10 @@ public final class HubService {
                 LOGGER.error("Hub has an invalid redirect_address for node {}", settings.node());
                 return;
             }
-            running = new Session(event.getServer(), new HubStore(cluster, settings), settings);
+            Session session = new Session(event.getServer(), new HubStore(cluster, settings), settings);
+            logins = new HubLoginSessions(event.getServer(), cluster, settings,
+                    (uuid, grant) -> session.expertWhitelist.put(uuid, grant));
+            running = session;
             LOGGER.info("Hub routes started for node {} in group {}", settings.node(), settings.hub());
             HubChat.start(event.getServer(), cluster, settings);
         } catch (Exception failure) {
@@ -109,29 +114,25 @@ public final class HubService {
     }
 
     @SubscribeEvent
-    public static void negotiate(PlayerNegotiationEvent event) {
-        Session session = running;
-        if (session == null) {
-            if (HubConfig.requireHubEntry()) event.getConnection().disconnect(Component.literal("Вход в GTO пока недоступен."));
-            return;
-        }
-        if (session.settings.lobby() || (!session.settings.requireHubEntry() && !session.settings.expertNode(session.settings.node()))) return;
+    public static void stopped(ServerStoppedEvent event) {
+        HubLoginSessions sessions = logins;
+        logins = null;
+        if (sessions != null) sessions.shutdown();
+    }
 
-        UUID player = event.getProfile().getId();
-        if (player == null) {
-            event.getConnection().disconnect(Component.literal("Не удалось подтвердить профиль Gravit."));
-            return;
+    @SubscribeEvent
+    public static void negotiate(PlayerNegotiationEvent event) {
+        HubLoginSessions sessions = logins;
+        if (running != null && sessions != null) sessions.negotiate(event);
+        else if (!HubConfig.hubId().isEmpty() || HubConfig.requireHubEntry()) {
+            HubLoginSessions.deny(event.getConnection(), "Вход в GTO пока недоступен.");
         }
-        var checking = new CompletableFuture<Void>();
-        event.enqueueWork(checking);
-        session.submit(() -> session.store.checkAdmission(player), grant -> {
-            if (grant != null) session.expertWhitelist.put(player, grant);
-            checking.complete(null);
-        }, error -> {
-            event.getConnection().disconnect(Component.literal(error instanceof HubStore.Unavailable
-                    ? error.getMessage() : "Проверка доступа временно недоступна."));
-            checking.complete(null);
-        });
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void loginTick(TickEvent.ServerTickEvent event) {
+        HubLoginSessions sessions = logins;
+        if (event.phase == TickEvent.Phase.START && sessions != null) sessions.tick();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -139,6 +140,10 @@ public final class HubService {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         Session session = session(player.server);
         if (session == null) return;
+        if (logins == null || !logins.owns(player)) {
+            player.connection.disconnect(Component.literal("Не удалось подтвердить сессию GTO. Повторите вход."));
+            return;
+        }
         HubNetwork.availability(player);
         if (session.settings.lobby()) {
             session.nextRefresh = 0;
