@@ -27,7 +27,7 @@ final class HubConfig {
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
-        SHARED_CHAT = builder.comment("Share global and trade chat within a Normal / Expert / Hub group. Restart to apply.")
+        SHARED_CHAT = builder.comment("Share global, trade and private chat within a Normal / Expert / Hub group. Restart to apply.")
                 .define("sharedChatEnabled", true);
         HUB_ID = builder.comment("ID of the waiting server. Set the same ID on participating servers. Empty disables Hub.")
                 .define("hubNodeId", "", HubConfig::validOptionalId);

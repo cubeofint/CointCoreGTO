@@ -17,6 +17,8 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fml.loading.FMLPaths;
@@ -36,6 +38,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiPredicate;
 public final class GtoCustomRecipeLoader {
     private static final Logger LOGGER = LogManager.getLogger("CointCoreGTO:GtoCustomRecipeLoader");
@@ -46,7 +49,7 @@ public final class GtoCustomRecipeLoader {
     private static final String EXAMPLE_FILE_NAME = "example.json.disabled";
 
     private static final Map<MethodKey, Method> METHOD_CACHE = new HashMap<>();
-    private static final List<RegisteredRecipe> STARTUP_RECIPES = new ArrayList<>();
+    private static final List<RegisteredRecipe> STARTUP_RECIPES = new CopyOnWriteArrayList<>();
     private static final List<RegisteredRecipe> CLIENT_SYNCED_RECIPES = new ArrayList<>();
 
     private GtoCustomRecipeLoader() {
@@ -238,7 +241,7 @@ public final class GtoCustomRecipeLoader {
     // Runs just before GTO snapshots client recipes for EMI and after the server's map rebuild.
     public static void afterGtoBake() {
         GtoEarlyRecipeBootstrap.loadOnce();
-        restoreStartupRecipes();
+        restoreStartupRecipes(null);
         try {
             // Only use the version verified to reapply definitions without resetting the search DB.
             if (ModList.get().getModContainerById("coint_ui")
@@ -256,10 +259,17 @@ public final class GtoCustomRecipeLoader {
         afterGtoBake();
     }
 
+    // Called at the entrance to GTRecipeType.initDB, before GT takes a snapshot of recipes.values().
+    // Only the current type can be touched here. Other types may be indexing on different workers.
+    public static void beforeIndexBuild(Object type) {
+        if (type != null && !STARTUP_RECIPES.isEmpty()) restoreStartupRecipes(type);
+    }
+
     // Never import a remote client's mirrored definitions into an integrated server.
-    private static void restoreStartupRecipes() {
+    private static void restoreStartupRecipes(Object indexingType) {
         int restored = 0;
         for (RegisteredRecipe recipe : STARTUP_RECIPES) {
+            if (indexingType != null && recipe.recipeType() != indexingType) continue;
             try {
                 // Categories may already be immutable on an integrated server. GTO's client
                 // builds them from the restored type map, the server only needs the map.
@@ -316,6 +326,28 @@ public final class GtoCustomRecipeLoader {
         return recipe;
     }
 
+    static void verifyAssemblerIndex(ServerStartedEvent event) {
+        for (RegisteredRecipe recipe : STARTUP_RECIPES) {
+            if (!"gtceu:assembler".equals(recipe.typeId().toString())) continue;
+            try {
+                if (recipesOf(recipe).get(recipe.runtimeId()) != recipe.recipeObject()) continue;
+                if ("false".equals(checkAssemblerIndex(recipe)) && GtoAssemblerFallback.install(recipe.recipeObject())) {
+                    LOGGER.warn("GTO index missed {}. Enabled GT assembler fallback", recipe.runtimeId());
+                }
+            } catch (Exception | LinkageError failure) {
+                LOGGER.warn("Failed to verify GT assembler index for {}", recipe.runtimeId(), failure);
+            }
+        }
+    }
+
+    static void removeAssemblerFallbacks(ServerStoppedEvent event) {
+        for (RegisteredRecipe recipe : STARTUP_RECIPES) {
+            if ("gtceu:assembler".equals(recipe.typeId().toString())) {
+                GtoAssemblerFallback.remove(recipe.recipeObject());
+            }
+        }
+    }
+
     static void registerIndexCheck(RegisterCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("cointrecipecheck").requires(src -> src.hasPermission(2))
                 .executes(ctx -> {
@@ -325,8 +357,9 @@ public final class GtoCustomRecipeLoader {
                         try {
                             boolean mapped = recipesOf(recipe).get(recipe.runtimeId()) == recipe.recipeObject();
                             String index = checkAssemblerIndex(recipe);
+                            boolean fallback = GtoAssemblerFallback.installed(recipe.recipeObject());
                             src.sendSuccess(() -> Component.literal(recipe.runtimeId() + " map=" + mapped
-                                    + " search=" + index), false);
+                                    + " search=" + index + " fallback=" + fallback), false);
                         } catch (Exception | LinkageError failure) {
                             src.sendFailure(Component.literal(recipe.runtimeId() + " check=" + failure.getClass().getSimpleName()));
                             LOGGER.warn("Could not check the recipe index for {}", recipe.runtimeId(), failure);
@@ -363,7 +396,8 @@ public final class GtoCustomRecipeLoader {
             convert.invoke(type, new ItemStack(item, count), (long) count, keys);
         }
         Class<?> unit = Class.forName("com.gregtechceu.gtceu.api.recipe.handler.RecipeHandlerUnit");
-        BiPredicate<Object, Object> sameRecipe = (handler, candidate) -> candidate == recipe.recipeObject();
+        BiPredicate<Object, Object> sameRecipe = (handler, candidate) ->
+                candidate == recipe.recipeObject() || GtoAssemblerFallback.sameId(candidate, recipe.runtimeId());
         return String.valueOf(gtType.getMethod("search", unit, mapClass, BiPredicate.class)
                 .invoke(type, unit.getField("NO_DATA").get(null), keys, sameRecipe));
     }

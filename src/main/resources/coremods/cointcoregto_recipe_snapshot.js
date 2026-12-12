@@ -1,13 +1,31 @@
 function initializeCoreMod() {
     var Opcodes = Java.type('org.objectweb.asm.Opcodes');
     var MethodInsnNode = Java.type('org.objectweb.asm.tree.MethodInsnNode');
+    var VarInsnNode = Java.type('org.objectweb.asm.tree.VarInsnNode');
     var loader = 'Crazer/cubeofinterest/cointcoregto/recipe/GtoCustomRecipeLoader';
     return {
+        'cointcoregto_gt_index': {
+            'target': { 'type': 'CLASS', 'name': 'com.gregtechceu.gtceu.api.recipe.GTRecipeType' },
+            'transformer': function (node) {
+                for (var i = 0; i < node.methods.size(); i++) {
+                    var method = node.methods.get(i);
+                    if (method.name !== 'initDB' || method.desc !== '()V' ||
+                        (method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT)) !== 0) continue;
+                    // This is the last safe point before GTO finalizes its ingredient converters.
+                    method.instructions.insert(new MethodInsnNode(Opcodes.INVOKESTATIC,
+                            loader, 'beforeIndexBuild', '(Ljava/lang/Object;)V', false));
+                    method.instructions.insert(new VarInsnNode(Opcodes.ALOAD, 0));
+                    return node;
+                }
+                print('[CointCoreGTO] Unknown GTRecipeType layout, skipping index hook');
+                return node;
+            }
+        },
         'cointcoregto_recipe_snapshot': {
             'target': { 'type': 'CLASS', 'name': 'com.gtocore.data.Data' },
             'transformer': function (node) {
                 // In 0.5.6 clientInit calls commonInit and immediately freezes its EMI catalog.
-                // Insert only on the successful path. The dedicated server has its own Forge event.
+                // Insert only on the successful path. The dedicated server has no EMI snapshot.
                 for (var i = 0; i < node.methods.size(); i++) {
                     var method = node.methods.get(i);
                     if (method.name !== 'clientInit' || method.desc !== '()V') continue;

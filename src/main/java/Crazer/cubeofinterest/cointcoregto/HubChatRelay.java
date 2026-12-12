@@ -17,7 +17,13 @@ import java.util.function.Consumer;
 final class HubChatRelay implements AutoCloseable {
     enum Channel { GLOBAL, TRADE }
     record Message(Channel channel, UUID sender, String plain, String json) {}
-    private record Pending(UUID id, long queuedAt, Message message) {}
+    enum Kind { TEXT, DELIVERED, UNAVAILABLE }
+    record Direct(UUID id, String from, String to, UUID sender, UUID target, String name, String body, Kind kind) {
+        Direct receipt(boolean delivered) {
+            return new Direct(id, to, from, target, sender, "", "", delivered ? Kind.DELIVERED : Kind.UNAVAILABLE);
+        }
+    }
+    private record Pending(UUID id, long queuedAt, Message message, Direct direct) {}
     interface Database { Connection open() throws SQLException; }
 
     private final String hub;
@@ -25,9 +31,11 @@ final class HubChatRelay implements AutoCloseable {
     private final Set<String> peers;
     private final Database database;
     private final Consumer<Message> receive;
+    private final Consumer<Direct> receiveDirect;
     private final Consumer<Exception> warn;
     private final ArrayBlockingQueue<Pending> queue = new ArrayBlockingQueue<>(128);
     private final Map<String, Long> cursors = new HashMap<>();
+    private final Map<String, Long> inbox = new HashMap<>();
     private final Thread worker;
     private volatile boolean closed;
     private volatile boolean ready;
@@ -35,13 +43,14 @@ final class HubChatRelay implements AutoCloseable {
     private long nextWarning;
 
     HubChatRelay(String hub, String node, Set<String> nodes, Database database,
-                 Consumer<Message> receive, Consumer<Exception> warn) {
+                 Consumer<Message> receive, Consumer<Direct> receiveDirect, Consumer<Exception> warn) {
         this.hub = hub;
         this.node = node;
         if (!nodes.contains(node) || !nodes.contains(hub)) throw new IllegalArgumentException("Invalid Hub chat group");
         this.peers = nodes.stream().filter(id -> !id.equals(node)).collect(java.util.stream.Collectors.toUnmodifiableSet());
         this.database = database;
         this.receive = receive;
+        this.receiveDirect = receiveDirect;
         this.warn = warn;
         worker = new Thread(this::run, "Coint-HubChat-" + node);
         worker.setDaemon(true);
@@ -61,7 +70,15 @@ final class HubChatRelay implements AutoCloseable {
         if (message.json() != null && message.json().length() > 65536) {
             message = new Message(message.channel(), message.sender(), message.plain(), null);
         }
-        return queue.offer(new Pending(UUID.randomUUID(), System.nanoTime(), message));
+        return queue.offer(new Pending(UUID.randomUUID(), System.nanoTime(), message, null));
+    }
+
+    boolean sendDirect(Direct direct) {
+        if (closed || !ready || !node.equals(direct.from()) || !peers.contains(direct.to())
+                || direct.target().equals(direct.sender()) || direct.body().length() > 8192
+                || direct.name().length() > 64 || (direct.kind() == Kind.TEXT
+                && (direct.body().isBlank() || direct.name().isBlank()))) return false;
+        return queue.offer(new Pending(direct.id(), System.nanoTime(), null, direct));
     }
 
     private void run() {
@@ -72,14 +89,27 @@ final class HubChatRelay implements AutoCloseable {
                 while (!closed) {
                     for (int n = 0; n < 32 && !queue.isEmpty(); n++) {
                         Pending pending = queue.element();
-                        if (System.nanoTime() - pending.queuedAt() < TimeUnit.SECONDS.toNanos(15)) {
+                        long age = System.nanoTime() - pending.queuedAt();
+                        if (pending.direct() != null) {
+                            if (age < TimeUnit.SECONDS.toNanos(3)) insertDirect(db, pending.direct());
+                        } else if (age < TimeUnit.SECONDS.toNanos(15)) {
                             insert(db, pending);
                         }
                         queue.remove();
                     }
-                    for (String peer : peers) read(db, peer);
+                    for (String peer : peers) {
+                        read(db, peer);
+                        readDirect(db, peer);
+                    }
                     if (System.currentTimeMillis() >= nextCleanup) {
                         nextCleanup = System.currentTimeMillis() + 60000L;
+                        try (PreparedStatement sql = db.prepareStatement("""
+                                DELETE FROM coint_gto_hub_pm WHERE hub_id = ?
+                                AND created_at < CURRENT_TIMESTAMP(3) - INTERVAL 30 SECOND LIMIT 4096
+                                """)) {
+                            sql.setString(1, hub);
+                            sql.executeUpdate();
+                        }
                         try (PreparedStatement sql = db.prepareStatement("""
                                 DELETE FROM coint_gto_hub_chat WHERE hub_id = ?
                                 AND created_at < CURRENT_TIMESTAMP(3) - INTERVAL 2 MINUTE LIMIT 4096
@@ -129,15 +159,86 @@ final class HubChatRelay implements AutoCloseable {
                         INDEX chat_cleanup (hub_id, created_at)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
+            // Separate from the public feed. Only the addressed node reads a letter or its receipt.
+            sql.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_hub_pm (
+                        seq BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                        hub_id VARCHAR(64) NOT NULL,
+                        origin_node VARCHAR(64) NOT NULL,
+                        destination VARCHAR(64) NOT NULL,
+                        message_id CHAR(36) NOT NULL,
+                        sender CHAR(36) NOT NULL,
+                        recipient CHAR(36) NOT NULL,
+                        sender_name VARCHAR(64) NOT NULL,
+                        body TEXT NOT NULL,
+                        kind VARCHAR(16) NOT NULL,
+                        created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+                        UNIQUE KEY pm_once (message_id, origin_node),
+                        INDEX pm_peer (hub_id, destination, origin_node, seq),
+                        INDEX pm_cleanup (hub_id, created_at)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                    """);
         }
         // Start at the current tail once. A transient reconnect keeps our previous positions.
         if (!cursors.isEmpty()) return;
-        try (PreparedStatement sql = db.prepareStatement("SELECT COALESCE(MAX(seq),0) FROM coint_gto_hub_chat WHERE hub_id=?")) {
+        try (PreparedStatement sql = db.prepareStatement("""
+                SELECT (SELECT COALESCE(MAX(seq),0) FROM coint_gto_hub_chat WHERE hub_id=?),
+                       (SELECT COALESCE(MAX(seq),0) FROM coint_gto_hub_pm WHERE hub_id=? AND destination=?)
+                """)) {
             sql.setString(1, hub);
+            sql.setString(2, hub);
+            sql.setString(3, node);
             try (ResultSet rs = sql.executeQuery()) {
                 rs.next();
                 long tail = rs.getLong(1);
                 for (String peer : peers) cursors.put(peer, tail);
+                for (String peer : peers) inbox.put(peer, rs.getLong(2));
+            }
+        }
+    }
+
+    private void insertDirect(Connection db, Direct m) throws SQLException {
+        try (PreparedStatement sql = db.prepareStatement("""
+                INSERT INTO coint_gto_hub_pm
+                (hub_id, origin_node, destination, message_id, sender, recipient, sender_name, body, kind)
+                VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE message_id=message_id
+                """)) {
+            sql.setString(1, hub);
+            sql.setString(2, node);
+            sql.setString(3, m.to());
+            sql.setString(4, m.id().toString());
+            sql.setString(5, m.sender().toString());
+            sql.setString(6, m.target().toString());
+            sql.setString(7, m.name());
+            sql.setString(8, m.body());
+            sql.setString(9, m.kind().name());
+            sql.executeUpdate();
+        }
+    }
+
+    private void readDirect(Connection db, String peer) throws SQLException {
+        try (PreparedStatement sql = db.prepareStatement("""
+                SELECT seq, message_id, sender, recipient, sender_name, body, kind FROM coint_gto_hub_pm
+                WHERE hub_id=? AND destination=? AND origin_node=? AND seq>?
+                  AND created_at >= CURRENT_TIMESTAMP(3) - INTERVAL 5 SECOND ORDER BY seq LIMIT 64
+                """)) {
+            sql.setString(1, hub);
+            sql.setString(2, node);
+            sql.setString(3, peer);
+            sql.setLong(4, inbox.get(peer));
+            try (ResultSet rs = sql.executeQuery()) {
+                while (!closed && rs.next()) {
+                    inbox.put(peer, rs.getLong(1));
+                    Direct letter;
+                    try {
+                        letter = new Direct(UUID.fromString(rs.getString(2)), peer, node,
+                                UUID.fromString(rs.getString(3)), UUID.fromString(rs.getString(4)),
+                                rs.getString(5), rs.getString(6), Kind.valueOf(rs.getString(7)));
+                    } catch (IllegalArgumentException invalid) {
+                        continue;
+                    }
+                    receiveDirect.accept(letter);
+                }
             }
         }
     }

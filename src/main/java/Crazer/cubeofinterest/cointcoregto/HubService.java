@@ -193,6 +193,8 @@ public final class HubService {
     public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         Session session = session(event.getServer());
+        HubPrivateChat chat = HubChat.direct(event.getServer());
+        if (chat != null) chat.expire();
         if (session == null || session.refreshing) return;
         long now = System.currentTimeMillis();
         if (now < session.nextRefresh) return;
@@ -213,6 +215,7 @@ public final class HubService {
             session.refreshShopRewards(now);
             HubRoster.Node local = HubRoster.capture(session.settings, status.slots(), session.server.getPlayerList().getPlayers());
             session.submit(() -> session.store.exchangeRoster(local), roster -> {
+                if (chat != null) chat.update(roster);
                 for (ServerPlayer viewer : session.server.getPlayerList().getPlayers()) HubNetwork.roster(viewer, roster);
             }, error -> {});
             if (!session.settings.expert().isEmpty()) {

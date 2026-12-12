@@ -52,6 +52,12 @@ public final class HubChatLobby {
         register(event, View.GLOBAL, "g", "global");
         register(event, View.TRADE, "tc", "tradechat");
         register(event, View.LOCAL, "l", "local");
+        HubPrivateChat.register(event, true);
+    }
+
+    @SubscribeEvent
+    public void command(net.minecraftforge.event.CommandEvent event) {
+        HubPrivateChat.alias(event);
     }
 
     private void register(RegisterCommandsEvent event, View view, String... names) {
@@ -67,6 +73,7 @@ public final class HubChatLobby {
     public void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         views.remove(event.getEntity().getUUID());
         nextTrade.remove(event.getEntity().getUUID());
+        HubPrivateChat.last.remove(event.getEntity().getUUID());
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -83,7 +90,7 @@ public final class HubChatLobby {
     private int send(ServerPlayer player, View view, String text) {
         String body = text.strip();
         if (view == View.PM) {
-            player.displayClientMessage(Component.literal("§dИспользуйте /msg Ник сообщение"), true);
+            player.displayClientMessage(Component.literal("§dИспользуйте /pm Ник сообщение или /r сообщение"), true);
             return 0;
         }
         if (body.isEmpty() || body.length() > 256) {
@@ -109,7 +116,8 @@ public final class HubChatLobby {
             case TRADE -> HubChat.prefix(player.server) + "§b[$] ";
             default -> "§a[L] ";
         };
-        String plain = prefix + "§f" + player.getGameProfile().getName() + "§7: §f" + body;
+        String rank = HubService.hasEvents(player) ? "§9[Ивенты] " : "";
+        String plain = prefix + rank + "§f" + player.getGameProfile().getName() + "§7: §f" + body;
         deliver(player.server, view, plain);
         if (view == View.GLOBAL || view == View.TRADE) {
             HubChat.publish(player, view == View.GLOBAL ? HubChatRelay.Channel.GLOBAL : HubChatRelay.Channel.TRADE,
@@ -124,7 +132,7 @@ public final class HubChatLobby {
     }
 
     private void deliver(MinecraftServer server, View channel, String plain) {
-        Component line = Component.literal(plain);
+        Component line = Component.literal(HubPrivateChat.clock() + plain);
         for (ServerPlayer target : server.getPlayerList().getPlayers()) {
             View view = views.getOrDefault(target.getUUID(), View.ALL);
             if (view == View.ALL || view == channel) target.sendSystemMessage(line);

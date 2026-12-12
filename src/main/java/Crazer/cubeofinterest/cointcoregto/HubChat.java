@@ -16,6 +16,7 @@ final class HubChat {
     private final MinecraftServer server;
     private final String prefix;
     private final HubChatRelay relay;
+    private final HubPrivateChat privateChat;
 
     // The lightweight jar has no CointCoreGTO class. Each entry point supplies its own renderer.
     static void bind(BiConsumer<MinecraftServer, HubChatRelay.Message> handler) {
@@ -34,25 +35,41 @@ final class HubChat {
         HubChat chat = new HubChat(server, cluster, settings, nodes);
         current = chat;
         chat.relay.start();
-        LOGGER.info("Sharing GLOBAL and TRADE on node {} in group {}", settings.node(), settings.hub());
+        LOGGER.info("Sharing GLOBAL and TRADE with PM on node {} in group {}", settings.node(), settings.hub());
     }
 
     private HubChat(MinecraftServer server, ClusterConfig cluster, HubConfig.Settings settings, Set<String> nodes) {
         this.server = server;
-        prefix = settings.lobby() ? "§8[§aХаб§8] §r" : settings.expertNode(settings.node())
-                ? "§8[§dExpert§8] §r" : "§8[§bNormal§8] §r";
+        prefix = label(settings, settings.node());
         relay = new HubChatRelay(settings.hub(), settings.node(), nodes, () -> HubStore.connect(cluster),
                 message -> server.execute(() -> {
                     if (current == this) receiver.accept(server, message);
                 }),
+                direct -> server.execute(() -> receiveDirect(direct)),
                 failure -> LOGGER.warn("Hub chat unavailable on {}, retrying ({})",
                         settings.node(), failure.getClass().getSimpleName()));
+        privateChat = new HubPrivateChat(server, settings, relay);
+    }
+
+    static String label(HubConfig.Settings settings, String node) {
+        return settings.hub().equals(node) ? "§8[§aХаб§8] §r" : settings.expertNode(node)
+                ? "§8[§dExpert§8] §r" : "§8[§bNormal§8] §r";
+    }
+
+    private void receiveDirect(HubChatRelay.Direct message) {
+        if (current == this) privateChat.receive(message);
+    }
+
+    static HubPrivateChat direct(MinecraftServer server) {
+        HubChat chat = current;
+        return chat != null && chat.server == server ? chat.privateChat : null;
     }
 
     static void stop(MinecraftServer server) {
         HubChat chat = current;
         if (chat == null || chat.server != server) return;
         current = null;
+        HubPrivateChat.last.clear();
         chat.relay.close();
     }
 

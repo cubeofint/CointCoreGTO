@@ -36,7 +36,6 @@ import net.minecraft.commands.Commands;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -186,7 +185,7 @@ public class CointCoreGTO {
 
     private static final Map<UUID, ChatView> CHAT_VIEWS = new HashMap<>();
     private static final Set<UUID> SPY_ENABLED = ConcurrentHashMap.newKeySet();
-    private static final Map<UUID, UUID> LAST_PRIVATE = new HashMap<>();
+    private static final Map<UUID, UUID> LAST_PRIVATE = HubPrivateChat.last;
     private static final Map<UUID, Boolean> SHOW_TIME = new HashMap<>();
     private static final Map<UUID, Long> LAST_ITEM_SHARE_MILLIS = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> LAST_TRADE_MESSAGE_MILLIS = new ConcurrentHashMap<>();
@@ -532,6 +531,7 @@ public class CointCoreGTO {
     public CointCoreGTO() {
         Crazer.cubeofinterest.cointcoregto.recipe.GtoEarlyRecipeBootstrap.installGtoCorePreCommonSetupHook();
         HubChat.bind(CointCoreGTO::receiveHubChat);
+        HubPrivateChat.bind(new GamePrivateChat());
 
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 
@@ -1529,55 +1529,7 @@ public class CointCoreGTO {
                                 }))
         );
 
-        event.getDispatcher().register(
-                Commands.literal("pm")
-                        .then(Commands.argument("target", EntityArgument.player())
-                                .then(Commands.argument("message", StringArgumentType.greedyString())
-                                        .executes(ctx -> {
-                                            ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                            ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
-                                            String message = StringArgumentType.getString(ctx, "message");
-
-                                            if (isMuted(player)) {
-                                                sendMutedMessage(player);
-                                                return 0;
-                                            }
-
-                                            sendPrivateMessage(player, target, message);
-                                            return 1;
-                                        })))
-        );
-
-        event.getDispatcher().register(
-                Commands.literal("r")
-                        .then(Commands.argument("message", StringArgumentType.greedyString())
-                                .executes(ctx -> {
-                                    ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                    String message = StringArgumentType.getString(ctx, "message");
-
-                                    if (isMuted(player)) {
-                                        sendMutedMessage(player);
-                                        return 0;
-                                    }
-
-                                    UUID lastUuid = LAST_PRIVATE.get(player.getUUID());
-
-                                    if (lastUuid == null) {
-                                        player.displayClientMessage(Component.literal("§cНекому ответить."), true);
-                                        return 0;
-                                    }
-
-                                    ServerPlayer target = player.server.getPlayerList().getPlayer(lastUuid);
-
-                                    if (target == null) {
-                                        player.displayClientMessage(Component.literal("§cИгрок уже не в сети."), true);
-                                        return 0;
-                                    }
-
-                                    sendPrivateMessage(player, target, message);
-                                    return 1;
-                                }))
-        );
+        HubPrivateChat.register(event, false);
     }
 
     private static void registerMuteCommand(RegisterCommandsEvent event, String commandName) {
@@ -2211,6 +2163,7 @@ public class CointCoreGTO {
             return;
         }
 
+        if (HubPrivateChat.alias(event)) return;
         if (!lower.equals("tell")
                 && !lower.startsWith("tell ")
                 && !lower.equals("message")
@@ -2278,7 +2231,7 @@ public class CointCoreGTO {
         }
 
         if (view == ChatView.PRIVATE) {
-            player.displayClientMessage(Component.literal("§dЛичные сообщения отправляются так: §f/msg Ник сообщение §7или §f/r сообщение"), true);
+            player.displayClientMessage(Component.literal("§dЛичные сообщения отправляются так: §f/pm Ник сообщение §7или §f/r сообщение"), true);
             return;
         }
 
@@ -2738,14 +2691,34 @@ public class CointCoreGTO {
         TRADE_CHAT_LOGGER.info(stripColor(timePrefix(player) + withoutTime));
     }
 
+    private static final class GamePrivateChat extends HubPrivateChat.Style {
+        @Override boolean allowed(ServerPlayer player, String text) {
+            if (isMuted(player)) {
+                sendMutedMessage(player);
+                return false;
+            }
+            return !blockCapsMessage(player, text);
+        }
+        @Override boolean accepts(UUID sender) {
+            MuteData mute = MUTED_PLAYERS.get(sender);
+            return mute == null || mute.untilMillis() <= System.currentTimeMillis();
+        }
+        @Override String plain(ServerPlayer player, String text) {
+            return CointCoreGTOItemPreview.toPlainMessage(player, text);
+        }
+        @Override void local(ServerPlayer from, ServerPlayer to, String text) {
+            sendPrivateMessage(from, to, text);
+        }
+        @Override void line(ServerPlayer viewer, String tag, String name, boolean outgoing, String text) {
+            String plain = timePrefix(viewer) + tag + color(PRIVATE_PREFIX.get())
+                    + HubPrivateChat.direction(name, outgoing) + text;
+            Component component = Component.literal(plain);
+            rememberChatMessage(viewer, ChatView.PRIVATE, plain, component);
+            sendPrivateParticipantMessage(viewer, component);
+        }
+    }
+
     private static void sendPrivateMessage(ServerPlayer sender, ServerPlayer target, String message) {
-        if (blockCapsMessage(sender, message)) {
-            return;
-        }
-        if (sender.getUUID().equals(target.getUUID())) {
-            sender.displayClientMessage(Component.literal("§cНельзя написать самому себе."), true);
-            return;
-        }
 
         String senderName = sender.getGameProfile().getName();
         String targetName = target.getGameProfile().getName();

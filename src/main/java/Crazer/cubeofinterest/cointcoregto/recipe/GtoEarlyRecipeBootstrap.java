@@ -62,6 +62,8 @@ public final class GtoEarlyRecipeBootstrap {
 
             // GT rebuilds the maps at HIGHEST and initializes search at NORMAL.
             MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGH, GtoCustomRecipeLoader::beforeServerStart);
+            MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, GtoCustomRecipeLoader::verifyAssemblerIndex);
+            MinecraftForge.EVENT_BUS.addListener(GtoCustomRecipeLoader::removeAssemblerFallbacks);
             MinecraftForge.EVENT_BUS.addListener(GtoCustomRecipeLoader::registerIndexCheck);
             IEventBus gtoCoreModBus = fmlContainer.getEventBus();
             gtoCoreModBus.addListener(
