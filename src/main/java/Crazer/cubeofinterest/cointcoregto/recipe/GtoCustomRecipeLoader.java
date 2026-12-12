@@ -13,6 +13,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -40,6 +41,7 @@ public final class GtoCustomRecipeLoader {
     private static final String EXAMPLE_FILE_NAME = "example.json.disabled";
 
     private static final Map<MethodKey, Method> METHOD_CACHE = new HashMap<>();
+    private static final List<RegisteredRecipe> STARTUP_RECIPES = new ArrayList<>();
     private static final List<RegisteredRecipe> CLIENT_SYNCED_RECIPES = new ArrayList<>();
 
     private GtoCustomRecipeLoader() {
@@ -173,14 +175,16 @@ public final class GtoCustomRecipeLoader {
                         continue;
                     }
 
-                    RegisteredRecipe registered = registerRecipe(recipe, label, false);
+                    STARTUP_RECIPES.add(registerRecipe(recipe, label, false));
                     result.loaded++;
                 } catch (Throwable throwable) {
                     result.failed++;
+                    LOGGER.warn("Failed to register GT/GTO recipe {}", label, throwable);
                 }
             }
         } catch (Throwable throwable) {
             result.failed++;
+            LOGGER.warn("Failed to read GT/GTO recipes from {}", displayPath, throwable);
         }
     }
 
@@ -225,7 +229,23 @@ public final class GtoCustomRecipeLoader {
     private record RegisteredRecipe(Object runtimeId, ResourceLocation typeId, Object recipeType, Object recipeObject) {
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
+    // GTO 0.5.6 repopulates the type maps after the assembler onSave callback. Restore
+    // missing definitions before the server builds its search index. Client mirrors
+    // belong to one connection and must never be copied into an integrated server.
+    static void beforeServerStart(ServerAboutToStartEvent event) {
+        int restored = 0;
+        for (RegisteredRecipe recipe : STARTUP_RECIPES) {
+            try {
+                if (recipesOf(recipe).get(recipe.runtimeId()) == recipe.recipeObject()) continue;
+                attach(recipe, false);
+                restored++;
+            } catch (Exception | LinkageError failure) {
+                LOGGER.warn("Failed to restore GT/GTO recipe {} before machine indexing", recipe.runtimeId(), failure);
+            }
+        }
+        if (restored > 0) LOGGER.info("Restored {} custom GT/GTO recipes before machine indexing", restored);
+    }
+
     private static RegisteredRecipe registerRecipe(JsonObject json, String label, boolean replaceExisting) throws Exception {
         ResourceLocation typeId = requireResourceLocation(json, "type", label);
         String configuredId = requireString(json, "id", label);
@@ -262,19 +282,31 @@ public final class GtoCustomRecipeLoader {
             throw new IllegalStateException("Built recipe id is null");
         }
 
-        Field recipesField = recipeType.getClass().getField("recipes");
-        Object recipesObject = recipesField.get(recipeType);
+        RegisteredRecipe recipe = new RegisteredRecipe(runtimeId, typeId, recipeType, builtRecipe);
+        attach(recipe, replaceExisting);
+        return recipe;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<Object, Object> recipesOf(RegisteredRecipe recipe) throws ReflectiveOperationException {
+        Object recipesObject = recipe.recipeType().getClass().getField("recipes").get(recipe.recipeType());
         if (!(recipesObject instanceof Map<?, ?>)) {
             throw new IllegalStateException(
-                    "Recipe type '" + typeId + "' recipes field is not a Map"
+                    "Recipe type '" + recipe.typeId() + "' recipes field is not a Map"
             );
         }
+        return (Map<Object, Object>) recipesObject;
+    }
 
-        Map recipesMap = (Map) recipesObject;
+    private static void attach(RegisteredRecipe recipe, boolean replaceExisting) throws Exception {
+        Object runtimeId = recipe.runtimeId();
+        Object recipeType = recipe.recipeType();
+        Object builtRecipe = recipe.recipeObject();
+        Map<Object, Object> recipesMap = recipesOf(recipe);
         if (recipesMap.containsKey(runtimeId)) {
             if (!replaceExisting) {
                 throw new IllegalStateException(
-                        "Duplicate runtime recipe id '" + runtimeId + "' in type '" + typeId + "'"
+                        "Duplicate runtime recipe id '" + runtimeId + "' in type '" + recipe.typeId() + "'"
                 );
             }
             Object previous = recipesMap.remove(runtimeId);
@@ -305,7 +337,6 @@ public final class GtoCustomRecipeLoader {
             );
         }
 
-        return new RegisteredRecipe(runtimeId, typeId, recipeType, builtRecipe);
     }
 
     private static void configureRecipe(Object builder, JsonObject json, String label) throws Exception {

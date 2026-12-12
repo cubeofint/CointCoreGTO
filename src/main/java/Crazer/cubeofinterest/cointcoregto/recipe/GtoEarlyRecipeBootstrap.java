@@ -1,11 +1,14 @@
 package Crazer.cubeofinterest.cointcoregto.recipe;
 
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModContainer;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLModContainer;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import java.lang.reflect.Field;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -23,6 +26,7 @@ import java.util.function.Consumer;
 
 
 public final class GtoEarlyRecipeBootstrap {
+    private static final Logger LOGGER = LogManager.getLogger("CointCoreGTO:GtoEarlyRecipeBootstrap");
     private static boolean busHookInstallAttempted;
     private static boolean gtoCommonSetupSeen;
     private static boolean buildCallbackInstalled;
@@ -56,6 +60,7 @@ public final class GtoEarlyRecipeBootstrap {
                 return;
             }
 
+            MinecraftForge.EVENT_BUS.addListener(GtoCustomRecipeLoader::beforeServerStart);
             IEventBus gtoCoreModBus = fmlContainer.getEventBus();
             gtoCoreModBus.addListener(
                     EventPriority.HIGHEST,
@@ -63,6 +68,7 @@ public final class GtoEarlyRecipeBootstrap {
             );
 
         } catch (Throwable throwable) {
+            LOGGER.warn("Could not attach the GTO recipe setup listener", throwable);
         }
     }
 
@@ -76,6 +82,7 @@ public final class GtoEarlyRecipeBootstrap {
             installAssemblerBuildCallbackByField();
             buildCallbackInstalled = true;
         } catch (Throwable throwable) {
+            LOGGER.warn("Could not attach the GT assembler recipe callback", throwable);
         }
     }
 
@@ -143,15 +150,19 @@ public final class GtoEarlyRecipeBootstrap {
             customRecipesLoadAttempted = true;
 
             try {
-                CraftingRecipeLoader.LoadResult crafting = CraftingRecipeLoader.loadIntoGTRecipeMap();
+                CraftingRecipeLoader.loadIntoGTRecipeMap();
             } catch (Throwable throwable) {
-                
+                LOGGER.warn("Failed to load custom crafting recipes into GT", throwable);
             }
 
             try {
                 GtoCustomRecipeLoader.LoadResult result = GtoCustomRecipeLoader.loadAndRegisterAll();
+                if (result.files() > 0) {
+                    LOGGER.info("Custom GT/GTO recipes: {} registered, {} disabled, {} failed in {} files",
+                            result.loaded(), result.skipped(), result.failed(), result.files());
+                }
             } catch (Throwable throwable) {
-                
+                LOGGER.warn("Failed to load custom GT/GTO recipes", throwable);
             }
         };
 

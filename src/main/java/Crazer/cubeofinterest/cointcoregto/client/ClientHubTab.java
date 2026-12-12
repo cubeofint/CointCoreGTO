@@ -18,6 +18,8 @@ import java.util.List;
 /** Replaces only the list overlay while a current server snapshot is available. */
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, value = Dist.CLIENT)
 public final class ClientHubTab {
+    private static final int NAME_COLOR = 0x801A1C20;
+    private static final int NAME_BACKGROUND = 0xFFF1F5FB;
     private static Connection origin;
     private static List<HubRoster.Node> nodes = List.of();
     private static long received;
@@ -92,8 +94,21 @@ public final class ClientHubTab {
                 var row = node.rows().get(j);
                 int y = 47 + (j - first) * 12;
                 if (row.uuid().equals(mc.player.getUUID())) g.fill(x, y - 2, right, y + 10, 0x884971A4);
-                String name = font.width(row.display()) <= column - 19 ? row.display() : row.name();
-                g.drawString(font, font.plainSubstrByWidth(name, Math.max(0, column - 19)), x + 4, y, 0xE1EDFF, false);
+                // The profile can put a section-sign colour immediately before the name.
+                // Keep formatting on ranks, but render the actual nickname independently.
+                int nameX = x + 4;
+                int available = Math.max(0, column - 19);
+                int nameIndex = row.display().lastIndexOf(row.name());
+                if (nameIndex > 0 && font.width(row.display()) <= available) {
+                    String prefix = row.display().substring(0, nameIndex);
+                    g.drawString(font, prefix, nameX, y, 0xE1EDFF, false);
+                    nameX += font.width(prefix);
+                }
+                String name = font.plainSubstrByWidth(row.name(), available);
+                if (!name.isEmpty()) {
+                    g.fill(nameX - 1, y - 1, nameX + font.width(name), y + 9, NAME_BACKGROUND);
+                    g.drawString(font, name, nameX, y, NAME_COLOR, false);
+                }
                 int bars = row.ping() < 150 ? 3 : row.ping() < 300 ? 2 : 1;
                 for (int k = 0; k < bars; k++) g.fill(right - 10 + k * 3, y + 5 - k * 2,
                         right - 8 + k * 3, y + 8, bars == 3 ? 0xFF40ECB6 : 0xFFFFBB54);
