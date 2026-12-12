@@ -60,7 +60,9 @@ public final class GtoEarlyRecipeBootstrap {
                 return;
             }
 
-            MinecraftForge.EVENT_BUS.addListener(GtoCustomRecipeLoader::beforeServerStart);
+            // GT rebuilds the maps at HIGHEST and initializes search at NORMAL.
+            MinecraftForge.EVENT_BUS.addListener(EventPriority.HIGH, GtoCustomRecipeLoader::beforeServerStart);
+            MinecraftForge.EVENT_BUS.addListener(GtoCustomRecipeLoader::registerIndexCheck);
             IEventBus gtoCoreModBus = fmlContainer.getEventBus();
             gtoCoreModBus.addListener(
                     EventPriority.HIGHEST,
@@ -144,32 +146,33 @@ public final class GtoEarlyRecipeBootstrap {
                 previousOnSave.accept(triggerBuilder);
             }
 
-            if (customRecipesLoadAttempted) {
-                return;
-            }
-            customRecipesLoadAttempted = true;
-
-            try {
-                CraftingRecipeLoader.loadIntoGTRecipeMap();
-            } catch (Throwable throwable) {
-                LOGGER.warn("Failed to load custom crafting recipes into GT", throwable);
-            }
-
-            try {
-                GtoCustomRecipeLoader.LoadResult result = GtoCustomRecipeLoader.loadAndRegisterAll();
-                if (result.files() > 0) {
-                    LOGGER.info("Custom GT/GTO recipes: {} registered, {} disabled, {} failed in {} files",
-                            result.loaded(), result.skipped(), result.failed(), result.files());
-                }
-            } catch (Throwable throwable) {
-                LOGGER.warn("Failed to load custom GT/GTO recipes", throwable);
-            }
+            loadOnce();
         };
 
         onSaveField.set(templateBuilder, chainedCallback);
 
         if (onSaveField.get(templateBuilder) == null) {
             throw new IllegalStateException("Assembler template onSave remained null after callback installation");
+        }
+    }
+
+    static synchronized void loadOnce() {
+        if (customRecipesLoadAttempted) return;
+        customRecipesLoadAttempted = true;
+
+        try {
+            CraftingRecipeLoader.loadIntoGTRecipeMap();
+        } catch (Throwable throwable) {
+            LOGGER.warn("Failed to load custom crafting recipes into GT", throwable);
+        }
+        try {
+            GtoCustomRecipeLoader.LoadResult result = GtoCustomRecipeLoader.loadAndRegisterAll();
+            if (result.files() > 0) {
+                LOGGER.info("Custom GT/GTO recipes: {} registered, {} disabled, {} failed in {} files",
+                        result.loaded(), result.skipped(), result.failed(), result.files());
+            }
+        } catch (Throwable throwable) {
+            LOGGER.warn("Failed to load custom GT/GTO recipes", throwable);
         }
     }
 

@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.TagParser;
@@ -13,7 +15,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fml.loading.FMLPaths;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -32,6 +36,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 public final class GtoCustomRecipeLoader {
     private static final Logger LOGGER = LogManager.getLogger("CointCoreGTO:GtoCustomRecipeLoader");
     public static final Path RECIPE_DIRECTORY = FMLPaths.CONFIGDIR.get()
@@ -226,19 +231,43 @@ public final class GtoCustomRecipeLoader {
         }
     }
 
-    private record RegisteredRecipe(Object runtimeId, ResourceLocation typeId, Object recipeType, Object recipeObject) {
+    private record RegisteredRecipe(Object runtimeId, ResourceLocation typeId, Object recipeType, Object recipeObject,
+                                    JsonObject definition) {
     }
 
-    // GTO 0.5.6 repopulates the type maps after the assembler onSave callback. Restore
-    // missing definitions before the server builds its search index. Client mirrors
-    // belong to one connection and must never be copied into an integrated server.
+    // Runs just before GTO snapshots client recipes for EMI and after the server's map rebuild.
+    public static void afterGtoBake() {
+        GtoEarlyRecipeBootstrap.loadOnce();
+        restoreStartupRecipes();
+        try {
+            // Only use the version verified to reapply definitions without resetting the search DB.
+            if (ModList.get().getModContainerById("coint_ui")
+                    .map(mod -> mod.getModInfo().getVersion().toString())
+                    .filter("3.5.206-0.5.6b"::equals).isPresent()) {
+                Class.forName("com.coint.recipes.CointMultiblockRecipes")
+                        .getMethod("reapplyToTypeMaps").invoke(null);
+            }
+        } catch (Exception | LinkageError failure) {
+            LOGGER.warn("COINT recipe compatibility hook failed after GTO bake", failure);
+        }
+    }
+
     static void beforeServerStart(ServerAboutToStartEvent event) {
+        afterGtoBake();
+    }
+
+    // Never import a remote client's mirrored definitions into an integrated server.
+    private static void restoreStartupRecipes() {
         int restored = 0;
         for (RegisteredRecipe recipe : STARTUP_RECIPES) {
             try {
-                if (recipesOf(recipe).get(recipe.runtimeId()) == recipe.recipeObject()) continue;
-                attach(recipe, false);
-                restored++;
+                // Categories may already be immutable on an integrated server. GTO's client
+                // builds them from the restored type map, the server only needs the map.
+                Object existing = recipesOf(recipe).putIfAbsent(recipe.runtimeId(), recipe.recipeObject());
+                if (existing == null) restored++;
+                else if (existing != recipe.recipeObject()) {
+                    LOGGER.warn("Another recipe occupies GT/GTO id {}", recipe.runtimeId());
+                }
             } catch (Exception | LinkageError failure) {
                 LOGGER.warn("Failed to restore GT/GTO recipe {} before machine indexing", recipe.runtimeId(), failure);
             }
@@ -282,9 +311,61 @@ public final class GtoCustomRecipeLoader {
             throw new IllegalStateException("Built recipe id is null");
         }
 
-        RegisteredRecipe recipe = new RegisteredRecipe(runtimeId, typeId, recipeType, builtRecipe);
+        RegisteredRecipe recipe = new RegisteredRecipe(runtimeId, typeId, recipeType, builtRecipe, json);
         attach(recipe, replaceExisting);
         return recipe;
+    }
+
+    static void registerIndexCheck(RegisterCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("cointrecipecheck").requires(src -> src.hasPermission(2))
+                .executes(ctx -> {
+                    var src = ctx.getSource();
+                    src.sendSuccess(() -> Component.literal("GTO editor recipes: " + STARTUP_RECIPES.size()), false);
+                    for (RegisteredRecipe recipe : STARTUP_RECIPES) {
+                        try {
+                            boolean mapped = recipesOf(recipe).get(recipe.runtimeId()) == recipe.recipeObject();
+                            String index = checkAssemblerIndex(recipe);
+                            src.sendSuccess(() -> Component.literal(recipe.runtimeId() + " map=" + mapped
+                                    + " search=" + index), false);
+                        } catch (Exception | LinkageError failure) {
+                            src.sendFailure(Component.literal(recipe.runtimeId() + " check=" + failure.getClass().getSimpleName()));
+                            LOGGER.warn("Could not check the recipe index for {}", recipe.runtimeId(), failure);
+                        }
+                    }
+                    return STARTUP_RECIPES.size();
+                }));
+    }
+
+    // Query a ready index with synthetic item keys only. Never force initDB, operate on a real
+    // machine or guess a tag, a fluid or an NBT variant for this diagnostic.
+    private static String checkAssemblerIndex(RegisteredRecipe recipe) throws Exception {
+        JsonObject json = recipe.definition();
+        if (!"gtceu:assembler".equals(recipe.typeId().toString()) || !json.has("item_inputs")
+                || (json.has("fluid_inputs") && json.getAsJsonArray("fluid_inputs").size() > 0)) return "n/a";
+        Object type = recipe.recipeType();
+        Class<?> gtType = Class.forName("com.gregtechceu.gtceu.api.recipe.GTRecipeType");
+        Field db = gtType.getDeclaredField("db");
+        db.setAccessible(true);
+        if (db.get(type) == null) return "not-built";
+        Class<?> mapClass = Class.forName("com.fast.recipesearch.IntLongMap");
+        Object keys = mapClass.getConstructor().newInstance();
+        Method convert = gtType.getMethod("convertItem", ItemStack.class, long.class, mapClass);
+        if (json.has("circuit")) {
+            Object circuit = Class.forName("com.gregtechceu.gtceu.common.item.IntCircuitBehaviour")
+                    .getMethod("stack", int.class).invoke(null, json.get("circuit").getAsInt());
+            convert.invoke(type, circuit, 1L, keys);
+        }
+        for (JsonElement element : json.getAsJsonArray("item_inputs")) {
+            JsonObject input = element.getAsJsonObject();
+            if (!input.has("item") || input.has("nbt") || input.has("snbt")) return "n/a";
+            int count = getInt(input, "count", 1);
+            Item item = resolveItem(input.get("item").getAsString());
+            convert.invoke(type, new ItemStack(item, count), (long) count, keys);
+        }
+        Class<?> unit = Class.forName("com.gregtechceu.gtceu.api.recipe.handler.RecipeHandlerUnit");
+        BiPredicate<Object, Object> sameRecipe = (handler, candidate) -> candidate == recipe.recipeObject();
+        return String.valueOf(gtType.getMethod("search", unit, mapClass, BiPredicate.class)
+                .invoke(type, unit.getField("NO_DATA").get(null), keys, sameRecipe));
     }
 
     @SuppressWarnings("unchecked")

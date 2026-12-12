@@ -413,11 +413,14 @@ public final class CointEmiPlugin implements EmiPlugin {
             return false;
         }
         ResourceLocation id = recipe.getId();
-        if (id == null || !"cointcoregto".equals(id.getNamespace())) {
+        if (id == null) {
             return false;
         }
         String path = id.getPath();
-        return path.startsWith("server_sync/crafting/") || path.startsWith("server_sync/gto/");
+        // GTO prefixes the recipe type and moves the builder namespace into the path.
+        return path.contains("/cointcoregto/server_sync/gto/")
+                || ("cointcoregto".equals(id.getNamespace())
+                && (path.startsWith("server_sync/crafting/") || path.startsWith("server_sync/gto/")));
     }
 
     private static void replaceLiveRecipeManager(
@@ -715,6 +718,7 @@ public final class CointEmiPlugin implements EmiPlugin {
     ) throws Exception {
         ClassLoader loader = CointEmiPlugin.class.getClassLoader();
         String[] candidates = {
+                "com.gtocore.integration.emi.GTEMIRecipe",
                 "com.gregtechceu.gtceu.integration.recipeviewer.emi.recipe.GTEmiRecipe",
                 "com.gregtechceu.gtceu.integration.emi.recipe.GTEmiRecipe"
         };
