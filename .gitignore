@@ -11,6 +11,7 @@ run-data/
 
 logs/
 crash-reports/
+deployment/
 
 *.log
 *.hprof

@@ -153,6 +153,13 @@ public final class HubService {
     }
 
     @SubscribeEvent
+    public static void playerSaved(PlayerEvent.SaveToFile event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        Session session = session(player.server);
+        if (session != null && session.cases != null) session.cases.saved(player);
+    }
+
+    @SubscribeEvent
     public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         Session session = session(player.server);
@@ -484,6 +491,8 @@ public final class HubService {
         final Map<UUID, Set<UUID>> cosmeticViewers = new HashMap<>();
         final Map<UUID, HubStore.ExpertGrant> expertWhitelist = new ConcurrentHashMap<>();
         final String battlepassKey;
+        final HubCases cases;
+        boolean exchangingCases;
         final Set<UUID> syncedPremium = new HashSet<>();
         volatile HubRewardAccess.Snapshot shopRewards = HubRewardAccess.Snapshot.EMPTY;
         Map<String, HubWardrobe.Choice> shopChoices;
@@ -500,6 +509,8 @@ public final class HubService {
             this.settings = settings;
             this.battlepassKey = settings.expertNode(settings.node()) ? "b:expert"
                     : settings.node().equals(settings.defaultGame()) ? "b:normal" : null;
+            this.cases = settings.lobby() || battlepassKey == null || !ModList.get().isLoaded("coint_ui")
+                    ? null : new HubCases(battlepassKey.substring(2));
         }
 
         HubStore.Status status(Phase phase) {
@@ -680,9 +691,53 @@ public final class HubService {
             }
         }
 
+        void refreshCases() {
+            if (cases == null || exchangingCases) return;
+            HubCases.Report report;
+            try {
+                report = cases.report(server);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                cases.warn(failure);
+                return;
+            }
+            HubAzLinkSite site = settings.publishesExpertAccess() ? HubAzLinkSite.find(HubCases.ENDPOINT) : null;
+            exchangingCases = true;
+            submit(() -> store.exchangeCases(cases.mode, report, site != null), exchange -> {
+                try {
+                    cases.receive(server, exchange.reply());
+                } catch (RuntimeException | LinkageError failure) {
+                    cases.warn(failure);
+                }
+                if (site == null) {
+                    exchangingCases = false;
+                    return;
+                }
+                CompletableFuture<HubCases.Reply> request;
+                try {
+                    request = HubCases.request(site, exchange.modes());
+                } catch (RuntimeException failure) {
+                    exchangingCases = false;
+                    cases.warn(failure);
+                    return;
+                }
+                request.whenComplete((reply, failure) -> callback(() -> {
+                    if (failure != null || reply == null) {
+                        exchangingCases = false;
+                        if (failure != null) cases.warn(failure);
+                        return;
+                    }
+                    submit(() -> {
+                        store.publishCases(reply);
+                        return null;
+                    }, ignored -> exchangingCases = false, error -> exchangingCases = false);
+                }));
+            }, error -> exchangingCases = false);
+        }
+
         void refreshShopRewards(long now) {
             if (now < nextShopRefresh) return;
             nextShopRefresh = now + SHOP_REWARDS_REFRESH_MS;
+            refreshCases();
             if (!readingShopRewards) {
                 readingShopRewards = true;
                 String revision = shopRewards.revision();

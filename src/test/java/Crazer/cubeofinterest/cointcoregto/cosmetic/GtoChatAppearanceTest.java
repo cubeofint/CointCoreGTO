@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.cosmetic;
 
+import Crazer.cubeofinterest.cointcoregto.HubAzLinkSite;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
@@ -79,11 +80,8 @@ class GtoChatAppearanceTest {
         });
         server.start();
         try {
-            Class<?> siteClass = Class.forName(GtoChatAppearance.class.getName() + "$Site");
-            var constructor = siteClass.getDeclaredConstructor(URI.class, String.class);
-            constructor.setAccessible(true);
-            Object site = constructor.newInstance(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + path), "test-gto");
-            Method load = GtoChatAppearance.class.getDeclaredMethod("load", siteClass, List.class);
+            var site = new HubAzLinkSite(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + path), "test-gto");
+            Method load = GtoChatAppearance.class.getDeclaredMethod("load", HubAzLinkSite.class, List.class);
             load.setAccessible(true);
             var result = (Map<?, ?>) ((CompletableFuture<?>) load.invoke(null, site, List.of(PLAYER))).get(8, TimeUnit.SECONDS);
             assertTrue(requestMatched.get());

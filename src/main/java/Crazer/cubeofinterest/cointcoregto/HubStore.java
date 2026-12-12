@@ -57,6 +57,7 @@ final class HubStore {
     private boolean initialized;
     private boolean cosmeticsInitialized;
     private boolean rewardsInitialized;
+    private boolean casesInitialized;
 
     HubStore(ClusterConfig cluster, HubConfig.Settings settings) {
         this.cluster = cluster;
@@ -293,6 +294,61 @@ final class HubStore {
                 }
                 throw error;
             }
+        }
+    }
+
+    HubCases.Exchange exchangeCases(String mode, HubCases.Report report, boolean relay) throws SQLException {
+        try (Connection connection = open()) {
+            if (!casesInitialized) {
+                try (Statement statement = connection.createStatement()) {
+                    statement.executeUpdate("""
+                            CREATE TABLE IF NOT EXISTS coint_gto_hub_case_mail (
+                                hub_id VARCHAR(64) NOT NULL,
+                                channel VARCHAR(12) NOT NULL,
+                                payload MEDIUMTEXT NOT NULL,
+                                seen_ms BIGINT NOT NULL,
+                                PRIMARY KEY (hub_id, channel)
+                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                            """);
+                }
+                casesInitialized = true;
+            }
+            writeCaseMail(connection, mode, report);
+            Map<String, HubCases.Report> modes = new HashMap<>();
+            HubCases.Reply reply = null;
+            try (PreparedStatement read = connection.prepareStatement(
+                    "SELECT channel, payload FROM coint_gto_hub_case_mail WHERE hub_id = ? AND seen_ms > "
+                            + NOW + " - 45000" + (relay ? "" : " AND channel = 'reply'"))) {
+                read.setString(1, settings.hub());
+                try (ResultSet rows = read.executeQuery()) {
+                    while (rows.next()) {
+                        String channel = rows.getString(1);
+                        if ("reply".equals(channel)) {
+                            reply = HubCases.JSON.fromJson(rows.getString(2), HubCases.Reply.class);
+                        } else if ("normal".equals(channel) || "expert".equals(channel)) {
+                            modes.put(channel, HubCases.JSON.fromJson(rows.getString(2), HubCases.Report.class));
+                        }
+                    }
+                }
+            }
+            return new HubCases.Exchange(modes, reply);
+        }
+    }
+
+    void publishCases(HubCases.Reply reply) throws SQLException {
+        try (Connection connection = open()) {
+            writeCaseMail(connection, "reply", reply);
+        }
+    }
+
+    private void writeCaseMail(Connection connection, String channel, Object payload) throws SQLException {
+        try (PreparedStatement write = connection.prepareStatement(
+                "INSERT INTO coint_gto_hub_case_mail (hub_id, channel, payload, seen_ms) VALUES (?, ?, ?, " + NOW
+                        + ") ON DUPLICATE KEY UPDATE payload = VALUES(payload), seen_ms = VALUES(seen_ms)")) {
+            write.setString(1, settings.hub());
+            write.setString(2, channel);
+            write.setString(3, HubCases.JSON.toJson(payload));
+            write.executeUpdate();
         }
     }
 

@@ -60,6 +60,24 @@ public final class ClientHubLogin {
         return node.matches("[a-zA-Z0-9._-]{1,64}") ? node : "";
     }
 
+    public static String caseShopUrl(String base) {
+        if (base == null || base.isBlank()) return base;
+        String profile = profileNode();
+        String mode = profile.matches("gto-expert(?:-.*)?") ? "expert"
+                : profile.matches("gto-normal(?:-.*)?") ? "normal" : "";
+        if (mode.isEmpty()) return base;
+        try {
+            java.net.URI website = java.net.URI.create(base);
+            if (website.getHost() != null && website.getUserInfo() == null
+                    && "https".equalsIgnoreCase(website.getScheme())) {
+                return website.resolve("/shop/catalog/servers/4/cases?mode=" + mode).toString();
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Preserve Coint_UI's handling of custom links.
+        }
+        return base;
+    }
+
     public static void attach(Connection connection, ServerData target) {
         if (target != null && (EXPECTED.compareAndSet(target, null) || configuredLobby(target.ip))) {
             // Forge can construct the login listener before Netty has attached a channel.

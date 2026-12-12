@@ -30,6 +30,7 @@
     "CointHideForgeServerListStatusMixin",
     "HubClientLoginMixin",
     "CointUiHubEntryMixin",
+    "CointUiCaseShopMixin",
     "CointUiWardrobeEntryMixin",
     "CointUiWardrobeActionsMixin",
     "HubForgeHandshakeMixin",
