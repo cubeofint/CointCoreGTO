@@ -209,6 +209,10 @@ public final class HubService {
             session.refreshing = false;
             session.refreshExpertAccess(now);
             session.refreshShopRewards(now);
+            HubRoster.Node local = HubRoster.capture(session.settings, status.slots(), session.server.getPlayerList().getPlayers());
+            session.submit(() -> session.store.exchangeRoster(local), roster -> {
+                for (ServerPlayer viewer : session.server.getPlayerList().getPlayers()) HubNetwork.roster(viewer, roster);
+            }, error -> {});
             if (!session.settings.expert().isEmpty()) {
                 session.submit(session.store::expertWhitelist, allowed -> {
                     session.expertWhitelist = new ConcurrentHashMap<>(allowed);

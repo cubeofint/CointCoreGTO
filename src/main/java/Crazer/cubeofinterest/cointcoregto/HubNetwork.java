@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHubTab;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubCosmetics;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork;
 import io.netty.handler.codec.DecoderException;
@@ -42,6 +43,9 @@ public final class HubNetwork {
             HubNetwork::accepts, HubNetwork::accepts);
     private static final SimpleChannel COSMETICS = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_cosmetics"), () -> VERSION,
+            HubNetwork::accepts, HubNetwork::accepts);
+    private static final SimpleChannel ROSTER = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_roster"), () -> VERSION,
             HubNetwork::accepts, HubNetwork::accepts);
     private static final Set<Connection> PENDING = ConcurrentHashMap.newKeySet();
     public static final int HISTORY_PAGE_SIZE = 12;
@@ -95,6 +99,9 @@ public final class HubNetwork {
             DIRECTORY.registerMessage(4, ProfileSelection.class, ProfileSelection::encode, ProfileSelection::decode,
                     HubNetwork::rememberProfile,
                     Optional.of(NetworkDirection.PLAY_TO_SERVER));
+            ROSTER.registerMessage(0, HubRoster.class, HubRoster::encode, HubRoster::decode,
+                    (packet, context) -> client(context, connection -> ClientHubTab.receive(connection, packet)),
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             COSMETICS.registerMessage(0, CosmeticLook.class, CosmeticLook::encode, CosmeticLook::decode,
                     (look, context) -> client(context, connection -> ClientHubCosmetics.receive(connection, look.player(), look.worn())),
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
@@ -106,6 +113,11 @@ public final class HubNetwork {
         Connection connection = context.getNetworkManager();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> action.accept(connection)));
         context.setPacketHandled(true);
+    }
+
+    static void roster(ServerPlayer player, HubRoster roster) {
+        if (supports(player) && ROSTER.isRemotePresent(player.connection.connection))
+            ROSTER.send(PacketDistributor.PLAYER.with(() -> player), roster);
     }
 
     static boolean supports(ServerPlayer player) {

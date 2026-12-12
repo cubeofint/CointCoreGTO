@@ -22,6 +22,21 @@ class HubProtocolTest {
     }
 
     @Test
+    void acceptsBuilderLobbyWithWorldEditAndRosterOnlyOnTheHubRoute() {
+        List<String> mods = List.of("minecraft", "mcp", "forge", "cointcoregto", "worldedit");
+        Map<ResourceLocation, String> channels = channels();
+        channels.put(id("cointcoregto:hub_roster"), "1");
+        assertTrue(HubProtocol.isLobbyConnection(true, mods, channels));
+        assertFalse(HubProtocol.isLobbyConnection(false, mods, channels));
+        assertFalse(HubProtocol.isLobbyConnection(true,
+                List.of("minecraft", "forge", "worldedit", "cointcoregto", "gtocore"), channels));
+        channels.put(HubProtocol.MARKER, "2");
+        assertFalse(HubProtocol.isLobbyConnection(true, mods, channels));
+        channels.remove(HubProtocol.MARKER);
+        assertFalse(HubProtocol.isLobbyConnection(true, mods, channels));
+    }
+
+    @Test
     void preservesRequiredLoaderChannelsAndVersionsAdvertisedByTheLobby() {
         ResourceLocation loader = id("fml:handshake");
         ResourceLocation present = id("cointcoregto:present");

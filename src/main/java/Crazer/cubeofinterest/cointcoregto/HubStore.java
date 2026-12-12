@@ -100,6 +100,8 @@ final class HubStore {
                     """);
             addColumn(connection, statement, "coint_gto_hub_nodes", "slots", "INT NOT NULL DEFAULT 0");
             addColumn(connection, statement, "coint_gto_hub_nodes", "tps10", "INT NOT NULL DEFAULT 0");
+            addColumn(connection, statement, "coint_gto_hub_nodes", "tab_json", "MEDIUMTEXT NULL");
+            addColumn(connection, statement, "coint_gto_hub_nodes", "tab_ms", "BIGINT NOT NULL DEFAULT 0");
             statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS coint_gto_hub_homes (
                         hub_id VARCHAR(64) NOT NULL,
@@ -479,6 +481,28 @@ final class HubStore {
         }
     }
 
+    HubRoster exchangeRoster(HubRoster.Node local) throws SQLException {
+        try (Connection connection = open(); PreparedStatement write = connection.prepareStatement("""
+                UPDATE coint_gto_hub_nodes SET tab_json = ?, tab_ms = %s
+                WHERE hub_id = ? AND node_id = ? AND instance_id = ? AND phase <> 'OFFLINE'
+                """.formatted(NOW)); PreparedStatement read = connection.prepareStatement("""
+                SELECT tab_json FROM coint_gto_hub_nodes WHERE hub_id = ? AND phase <> 'OFFLINE'
+                AND LEAST(seen_ms, tab_ms) > %s - %d AND tab_json IS NOT NULL ORDER BY tab_ms DESC, node_id
+                """.formatted(NOW, LEASE_MS))) {
+            write.setString(1, HubRoster.json(local));
+            write.setString(2, settings.hub());
+            write.setString(3, settings.node());
+            write.setString(4, instance);
+            write.executeUpdate();
+            read.setString(1, settings.hub());
+            List<HubRoster.Node> nodes = new ArrayList<>();
+            try (ResultSet rs = read.executeQuery()) {
+                while (rs.next()) nodes.add(HubRoster.parse(rs.getString(1)));
+            }
+            return HubRoster.merge(nodes);
+        }
+    }
+
     private void heartbeat(Connection connection, Status status) throws SQLException {
         // A live process keeps its node ID until it stops or its heartbeat expires.
         try (PreparedStatement update = connection.prepareStatement("""
@@ -535,7 +559,7 @@ final class HubStore {
     void offline() throws SQLException {
         if (!initialized) return;
         try (Connection connection = open(); PreparedStatement update = connection.prepareStatement("""
-                UPDATE coint_gto_hub_nodes SET phase = 'OFFLINE', players = 0
+                UPDATE coint_gto_hub_nodes SET phase = 'OFFLINE', players = 0, tab_json = NULL
                 WHERE hub_id = ? AND node_id = ? AND instance_id = ?
                 """)) {
             update.setString(1, settings.hub());

@@ -4716,7 +4716,7 @@ public class CointCoreGTO {
         return displayName;
     }
 
-    private static String chatIdentity(ServerPlayer player) {
+    static String chatIdentity(ServerPlayer player) {
         return Cosmetics.identity(player, getLuckPermsPrefix(player), getStaffTag(player));
     }
 
@@ -4753,11 +4753,10 @@ public class CointCoreGTO {
         if (player == null) {
             return false;
         }
-        return !player.getTags().contains("cointcoregto_hide_online")
-                && !player.getTags().contains("cointcoregto_hidden");
+        return HubRoster.visible(player);
     }
 
-    private static boolean isFtbEssentialsVanished(ServerPlayer player) {
+    static boolean isFtbEssentialsVanished(ServerPlayer player) {
         try {
             Class<?> dataClass = Class.forName("dev.ftb.mods.ftbessentials.util.FTBEPlayerData");
             Object optional = dataClass
@@ -4802,6 +4801,16 @@ public class CointCoreGTO {
             return user.getCachedData().getPermissionData().checkPermission(permission).asBoolean();
         } catch (Throwable ignored) {
             return player.hasPermissions(2);
+        }
+    }
+
+    static java.util.Set<String> tabGroups(ServerPlayer player) {
+        try {
+            var adapter = LuckPermsProvider.get().getPlayerAdapter(ServerPlayer.class);
+            return adapter.getUser(player).getInheritedGroups(adapter.getQueryOptions(player)).stream()
+                    .map(group -> group.getName()).collect(java.util.stream.Collectors.toSet());
+        } catch (RuntimeException | LinkageError unavailable) {
+            return java.util.Set.of(getPrimaryGroup(player));
         }
     }
 
