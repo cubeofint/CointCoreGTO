@@ -33,6 +33,8 @@ public final class HubProtection {
     private static final String GRANTED_GOD = "CointCoreGTOHubGrantedGod";
     private static final String GRANTED_VISION = "CointCoreGTOHubGrantedVision";
     private static final String DISABLED_COMFORT = "CointCoreGTOHubDisabledComfort";
+    private static final String EVENT_COMFORT = "CointCoreGTOEventComfort";
+    private static final String EVENT_MODE = "CointCoreGTOEventMode";
     private static final int VISION_TICKS = 400;
     private static Predicate<ServerPlayer> buildPermission = player -> false;
 
@@ -43,15 +45,38 @@ public final class HubProtection {
     }
 
     private static boolean guest(ServerPlayer player) {
-        return HubService.isLobby(player.server) && !player.hasPermissions(2) && !buildPermission.test(player);
+        return HubService.isLobby(player.server) && !player.hasPermissions(2)
+                && !HubService.hasEvents(player) && !buildPermission.test(player);
     }
 
     static boolean hasComfort(ServerPlayer player) {
         return HubService.isLobby(player.server) && HubConfig.guestBuffs() && !player.isCreative() && !player.isSpectator();
     }
 
+    static int eventMode(ServerPlayer player, boolean creative) {
+        if (!HubService.isLobby(player.server) || !HubService.hasEvents(player)) {
+            player.sendSystemMessage(Component.literal("Смена режима для «Ивентов» доступна только в хабе."));
+            return 0;
+        }
+        player.getPersistentData().putBoolean(EVENT_MODE, true);
+        player.setGameMode(creative ? GameType.CREATIVE : GameType.SURVIVAL);
+        updateComfort(player, hasComfort(player));
+        player.sendSystemMessage(Component.literal(creative ? "Хаб · Творческий режим" : "Хаб · Выживание"));
+        return 1;
+    }
+
     static int toggleComfort(ServerPlayer player, String command) {
         var data = player.getPersistentData();
+        if (!hasComfort(player)) {
+            if (!HubService.hasEvents(player) || player.isCreative() || player.isSpectator()) return 0;
+            var enabled = data.getCompound(EVENT_COMFORT);
+            boolean enable = !enabled.getBoolean(command);
+            enabled.putBoolean(command, enable);
+            data.put(EVENT_COMFORT, enabled);
+            updateComfort(player, false);
+            player.sendSystemMessage(Component.literal("/" + command + (enable ? " включено." : " выключено.")));
+            return 1;
+        }
         var disabled = data.getCompound(DISABLED_COMFORT);
         boolean enable = disabled.getBoolean(command);
         disabled.putBoolean(command, !enable);
@@ -77,6 +102,11 @@ public final class HubProtection {
     public static void tick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || event.player.tickCount % 20 != 0
                 || !(event.player instanceof ServerPlayer player) || !player.isAlive()) return;
+        if (player.getPersistentData().getBoolean(EVENT_MODE) && !HubService.hasEvents(player)) {
+            player.getPersistentData().remove(EVENT_MODE);
+            if (guest(player)) player.setGameMode(GameType.ADVENTURE);
+        }
+        HubEvents.refreshLabel(player);
         updateComfort(player, hasComfort(player));
         if (guest(player)) player.getFoodData().setFoodLevel(20);
     }
@@ -94,6 +124,8 @@ public final class HubProtection {
     @SubscribeEvent
     public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        player.getPersistentData().remove(EVENT_COMFORT);
+        HubEvents.forget(player);
         updateComfort(player, false);
         player.getPersistentData().remove(DISABLED_COMFORT);
     }
@@ -107,10 +139,16 @@ public final class HubProtection {
     }
 
     private static void updateComfort(ServerPlayer player, boolean active) {
-        var disabled = player.getPersistentData().getCompound(DISABLED_COMFORT);
-        boolean god = active && !disabled.getBoolean("god");
-        updateAbilities(player, active && !disabled.getBoolean("fly"), god);
-        updateVision(player, active && !disabled.getBoolean("nv"));
+        var data = player.getPersistentData();
+        var disabled = data.getCompound(DISABLED_COMFORT);
+        if (data.contains(EVENT_COMFORT) && !HubService.hasEvents(player)) data.remove(EVENT_COMFORT);
+        var enabled = data.getCompound(EVENT_COMFORT);
+        boolean useEvent = !player.isCreative() && !player.isSpectator();
+        boolean god = active ? !disabled.getBoolean("god") : useEvent && enabled.getBoolean("god");
+        boolean fly = active ? !disabled.getBoolean("fly") : useEvent && enabled.getBoolean("fly");
+        boolean nv = active ? !disabled.getBoolean("nv") : useEvent && enabled.getBoolean("nv");
+        updateAbilities(player, fly, god);
+        updateVision(player, nv);
         if (god) player.clearFire();
     }
 
@@ -240,7 +278,8 @@ public final class HubProtection {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         boolean protectedFromDamage = hasComfort(player)
                 ? !player.getPersistentData().getCompound(DISABLED_COMFORT).getBoolean("god")
-                : guest(player);
+                : guest(player) || (player.getPersistentData().getCompound(EVENT_COMFORT).getBoolean("god")
+                && HubService.hasEvents(player));
         if (protectedFromDamage) event.setCanceled(true);
     }
 }

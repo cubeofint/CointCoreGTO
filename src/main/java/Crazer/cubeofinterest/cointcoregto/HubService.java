@@ -209,10 +209,9 @@ public final class HubService {
             session.refreshing = false;
             session.refreshExpertAccess(now);
             session.refreshShopRewards(now);
-            if (session.settings.expertNode(session.settings.node())) {
+            if (!session.settings.expert().isEmpty()) {
                 session.submit(session.store::expertWhitelist, allowed -> {
-                    session.expertWhitelist.clear();
-                    session.expertWhitelist.putAll(allowed);
+                    session.expertWhitelist = new ConcurrentHashMap<>(allowed);
                 }, error -> {});
             }
             if (!session.historyStarted && !session.settings.lobby() && ModList.get().isLoaded("ftbteams")) {
@@ -233,6 +232,21 @@ public final class HubService {
     public static boolean isLobby(MinecraftServer server) {
         Session session = session(server);
         return session != null && session.settings.lobby();
+    }
+
+    public static boolean hasEvents(ServerPlayer player) {
+        return session(player.server) != null && hasEvents(player.getUUID());
+    }
+
+    public static boolean hasEvents(UUID player) {
+        Session session = running;
+        if (session == null) return false;
+        HubConfig.Settings settings = session.settings;
+        if (!settings.lobby() && !settings.node().equals(settings.defaultGame()) && !settings.expertNode(settings.node())) {
+            return false;
+        }
+        HubStore.ExpertGrant grant = session.expertWhitelist.get(player);
+        return grant != null && grant.eventsAt(System.currentTimeMillis());
     }
 
     public static boolean hasExpertWhitelist(MinecraftServer server, UUID player) {
@@ -489,7 +503,7 @@ public final class HubService {
         final Map<UUID, String> publishedCosmetics = new HashMap<>();
         final Map<UUID, String> displayedCosmetics = new HashMap<>();
         final Map<UUID, Set<UUID>> cosmeticViewers = new HashMap<>();
-        final Map<UUID, HubStore.ExpertGrant> expertWhitelist = new ConcurrentHashMap<>();
+        volatile Map<UUID, HubStore.ExpertGrant> expertWhitelist = new ConcurrentHashMap<>();
         final String battlepassKey;
         final HubCases cases;
         boolean exchangingCases;

@@ -37,9 +37,18 @@ final class HubStore {
     record Home(String node, boolean waiting) {}
     record View(List<Node> nodes, Map<UUID, Home> homes, Set<UUID> expertAccess) {}
     record Status(Phase phase, int players, int slots, int tps10) {}
-    record ExpertGrant(long expiresMs, long reservedUntilMs) {
+    record ExpertGrant(long expiresMs, long reservedUntilMs, long eventsUntilMs) {
+        ExpertGrant(long expiresMs, long reservedUntilMs) {
+            this(expiresMs, reservedUntilMs, 0);
+        }
+
+        boolean eventsAt(long now) {
+            return expiresMs > now && eventsUntilMs > now;
+        }
+
         ExpertGrant merge(ExpertGrant other) {
-            return new ExpertGrant(Math.max(expiresMs, other.expiresMs), Math.max(reservedUntilMs, other.reservedUntilMs));
+            return new ExpertGrant(Math.max(expiresMs, other.expiresMs), Math.max(reservedUntilMs, other.reservedUntilMs),
+                    Math.max(eventsUntilMs, other.eventsUntilMs));
         }
     }
     record Wardrobe(HubWardrobe.Catalog catalog, String look) {}
@@ -106,10 +115,12 @@ final class HubStore {
                         player_uuid CHAR(36) NOT NULL,
                         expires_ms BIGINT NOT NULL,
                         reserved_until_ms BIGINT NOT NULL DEFAULT 0,
+                        events_until_ms BIGINT NOT NULL DEFAULT 0,
                         PRIMARY KEY (hub_id, player_uuid)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                     """);
             addColumn(connection, statement, "coint_gto_hub_expert_access", "reserved_until_ms", "BIGINT NOT NULL DEFAULT 0");
+            addColumn(connection, statement, "coint_gto_hub_expert_access", "events_until_ms", "BIGINT NOT NULL DEFAULT 0");
             statement.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS coint_gto_hub_arrivals (
                         hub_id VARCHAR(64) NOT NULL,
@@ -661,7 +672,7 @@ final class HubStore {
 
     private Map<UUID, ExpertGrant> expertWhitelist(Connection connection, UUID player) throws SQLException {
         String query = """
-                SELECT player_uuid, expires_ms, reserved_until_ms FROM coint_gto_hub_expert_access
+                SELECT player_uuid, expires_ms, reserved_until_ms, events_until_ms FROM coint_gto_hub_expert_access
                 WHERE hub_id = ? AND expires_ms > %s
                 """.formatted(NOW);
         try (PreparedStatement statement = connection.prepareStatement(player == null ? query : query + " AND player_uuid = ?")) {
@@ -670,7 +681,8 @@ final class HubStore {
             Map<UUID, ExpertGrant> allowed = new HashMap<>();
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
-                    allowed.put(UUID.fromString(result.getString(1)), new ExpertGrant(result.getLong(2), result.getLong(3)));
+                    allowed.put(UUID.fromString(result.getString(1)),
+                            new ExpertGrant(result.getLong(2), result.getLong(3), result.getLong(4)));
                 }
             }
             return allowed;
@@ -700,9 +712,9 @@ final class HubStore {
             connection.setAutoCommit(false);
             try (PreparedStatement clean = connection.prepareStatement("DELETE FROM coint_gto_hub_expert_access WHERE hub_id = ?");
                  PreparedStatement insert = connection.prepareStatement("""
-                         INSERT INTO coint_gto_hub_expert_access (hub_id, player_uuid, expires_ms, reserved_until_ms)
-                         VALUES (?, ?, LEAST(?, %s + %d), LEAST(?, %s + %d))
-                         """.formatted(NOW, ACCESS_LEASE_MS, NOW, ACCESS_LEASE_MS));
+                         INSERT INTO coint_gto_hub_expert_access (hub_id, player_uuid, expires_ms, reserved_until_ms, events_until_ms)
+                         VALUES (?, ?, LEAST(?, %s + %d), LEAST(?, %s + %d), LEAST(?, %s + %d))
+                         """.formatted(NOW, ACCESS_LEASE_MS, NOW, ACCESS_LEASE_MS, NOW, ACCESS_LEASE_MS));
                  PreparedStatement snapshot = connection.prepareStatement("""
                          INSERT INTO coint_gto_hub_expert_snapshot (hub_id, expires_ms) VALUES (?, %s + %d)
                          ON DUPLICATE KEY UPDATE expires_ms = VALUES(expires_ms)
@@ -714,6 +726,7 @@ final class HubStore {
                     insert.setString(2, entry.getKey().toString());
                     insert.setLong(3, entry.getValue().expiresMs());
                     insert.setLong(4, entry.getValue().reservedUntilMs());
+                    insert.setLong(5, entry.getValue().eventsUntilMs());
                     insert.addBatch();
                 }
                 insert.executeBatch();

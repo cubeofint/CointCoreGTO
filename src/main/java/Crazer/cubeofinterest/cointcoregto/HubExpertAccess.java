@@ -22,6 +22,7 @@ import java.util.concurrent.CompletableFuture;
 final class HubExpertAccess {
     static final String PASS = "cointcoregto.expert.pass";
     static final String ADMIN = "cointcoregto.expert.admin";
+    private static final String EVENTS = "group.events";
     private static final String MONTH_PASS = "group.gto_expert_pass_month";
     private static final String SEASON_PASS_PREFIX = "group.gto_expert_pass_s";
 
@@ -58,6 +59,8 @@ final class HubExpertAccess {
         keys.removeIf(key -> key.startsWith(SEASON_PASS_PREFIX));
         Set<String> shopPasses = season == 0 ? Set.of(MONTH_PASS) : Set.of(MONTH_PASS, SEASON_PASS_PREFIX + season);
         keys.addAll(shopPasses);
+        // Only direct membership on the authority carries building rights.
+        keys.add(EVENTS);
         Map<String, CompletableFuture<Map<UUID, Collection<Node>>>> searches = new HashMap<>();
         keys.forEach(key -> searches.put(key, luckPerms.getUserManager().searchAll(NodeMatcher.key(key))));
         return CompletableFuture.allOf(searches.values().toArray(CompletableFuture[]::new)).thenApply(unused -> {
@@ -68,7 +71,8 @@ final class HubExpertAccess {
                     if (!node.getValue() || node.hasExpired() || !node.getContexts().isSatisfiedBy(global.context())) continue;
                     long expires = node.hasExpiry() ? node.getExpiry().toEpochMilli() : Long.MAX_VALUE;
                     long reservedUntil = shopPasses.contains(key) ? expires : 0;
-                    allowed.merge(uuid, new HubStore.ExpertGrant(expires, reservedUntil), HubStore.ExpertGrant::merge);
+                    long eventsUntil = EVENTS.equals(key) ? expires : 0;
+                    allowed.merge(uuid, new HubStore.ExpertGrant(expires, reservedUntil, eventsUntil), HubStore.ExpertGrant::merge);
                 }
             }));
             return Map.copyOf(allowed);

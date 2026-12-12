@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.cosmetic;
 
+import Crazer.cubeofinterest.cointcoregto.HubService;
+
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.cacheddata.CachedPermissionData;
@@ -89,6 +91,7 @@ public final class Cosmetics {
     public static String identity(ServerPlayer player, String rankPrefix, String staffTag) {
         CosmeticFormat.Rights rights = new CosmeticFormat.Rights(allowed(player, "prefix"), allowed(player, "prefix_color"),
                 allowed(player, "name_color"), allowed(player, "chat_color"));
+        if (HubService.hasEvents(player)) staffTag += "§1[Ивенты]§r ";
         return CosmeticFormat.identity(rankPrefix, staffTag, player.getGameProfile().getName(), donorPrefix(player.getUUID()),
                 displaySelection(player), rights);
     }
@@ -102,10 +105,11 @@ public final class Cosmetics {
     }
 
     static String tabPrefix(UUID player) {
+        String events = HubService.hasEvents(player) ? "&1[Ивенты]&r " : "";
         try {
-            return LuckPermsAccess.tabPrefix(player, selection(player), WEB_APPEARANCE.choices(player));
+            return events + LuckPermsAccess.tabPrefix(player, selection(player), WEB_APPEARANCE.choices(player));
         } catch (IllegalStateException | IllegalArgumentException | LinkageError unavailable) {
-            return "";
+            return events;
         }
     }
 
