@@ -74,6 +74,7 @@ public final class HubService {
             }
             running = new Session(event.getServer(), new HubStore(cluster, settings), settings);
             LOGGER.info("Hub routes started for node {} in group {}", settings.node(), settings.hub());
+            HubChat.start(event.getServer(), cluster, settings);
         } catch (Exception failure) {
             LOGGER.error("Unable to start Hub routes", failure);
         }
@@ -81,6 +82,7 @@ public final class HubService {
 
     @SubscribeEvent
     public static void stop(ServerStoppingEvent event) {
+        HubChat.stop(event.getServer());
         Session session = session(event.getServer());
         if (session == null) return;
         Map<UUID, String> cosmetics = session.captureCosmetics(session.server.getPlayerList().getPlayers(), false);

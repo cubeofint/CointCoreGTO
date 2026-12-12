@@ -23,9 +23,12 @@ final class HubConfig {
     private static final ForgeConfigSpec.IntValue EXPERT_PASS_SEASON;
     private static final ForgeConfigSpec.BooleanValue REQUIRE_HUB_ENTRY;
     private static final ForgeConfigSpec.BooleanValue SYNC_COSMETICS;
+    private static final ForgeConfigSpec.BooleanValue SHARED_CHAT;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+        SHARED_CHAT = builder.comment("Share global and trade chat within a Normal / Expert / Hub group. Restart to apply.")
+                .define("sharedChatEnabled", true);
         HUB_ID = builder.comment("ID of the waiting server. Set the same ID on participating servers. Empty disables Hub.")
                 .define("hubNodeId", "", HubConfig::validOptionalId);
         DEFAULT_GAME = builder.comment("Game node offered on the hub to players without a previous server.")
@@ -75,6 +78,10 @@ final class HubConfig {
 
     static String hubId() {
         return SPEC.isLoaded() ? normalize(HUB_ID.get()) : "";
+    }
+
+    static boolean sharedChatEnabled() {
+        return SPEC.isLoaded() && SHARED_CHAT.get();
     }
 
     static int hubRadius() {

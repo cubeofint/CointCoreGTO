@@ -531,6 +531,7 @@ public class CointCoreGTO {
 
     public CointCoreGTO() {
         Crazer.cubeofinterest.cointcoregto.recipe.GtoEarlyRecipeBootstrap.installGtoCorePreCommonSetupHook();
+        HubChat.bind(CointCoreGTO::receiveHubChat);
 
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 
@@ -2297,91 +2298,8 @@ public class CointCoreGTO {
     }
 
     private static boolean shouldBlockCaps(ServerPlayer player, String message) {
-        if (!CAPS_FILTER_ENABLED.get() || message == null || message.isBlank()) {
-            return false;
-        }
-
-        int letters = 0;
-        int uppercase = 0;
-
-        for (int offset = 0; offset < message.length(); ) {
-            int codePoint = message.codePointAt(offset);
-
-            if (isMinecraftPlayerNameCharacter(codePoint)) {
-                int tokenEnd = offset + Character.charCount(codePoint);
-                while (tokenEnd < message.length()) {
-                    int tokenCodePoint = message.codePointAt(tokenEnd);
-                    if (!isMinecraftPlayerNameCharacter(tokenCodePoint)) {
-                        break;
-                    }
-                    tokenEnd += Character.charCount(tokenCodePoint);
-                }
-
-                String token = message.substring(offset, tokenEnd);
-                if (!isOnlinePlayerName(player, token)) {
-                    for (int tokenOffset = 0; tokenOffset < token.length(); ) {
-                        int tokenCodePoint = token.codePointAt(tokenOffset);
-                        tokenOffset += Character.charCount(tokenCodePoint);
-
-                        if (!Character.isLetter(tokenCodePoint)) {
-                            continue;
-                        }
-
-                        letters++;
-                        if (Character.isUpperCase(tokenCodePoint)) {
-                            uppercase++;
-                        }
-                    }
-                }
-
-                offset = tokenEnd;
-                continue;
-            }
-
-            offset += Character.charCount(codePoint);
-            if (!Character.isLetter(codePoint)) {
-                continue;
-            }
-
-            letters++;
-            if (Character.isUpperCase(codePoint)) {
-                uppercase++;
-            }
-        }
-
-        if (letters < CAPS_FILTER_MIN_LETTERS.get()) {
-            return false;
-        }
-
-        double uppercasePercent = uppercase * 100.0D / letters;
-        return uppercasePercent >= CAPS_FILTER_PERCENT.get();
-    }
-
-    private static boolean isMinecraftPlayerNameCharacter(int codePoint) {
-        return codePoint == '_'
-                || codePoint >= '0' && codePoint <= '9'
-                || codePoint >= 'A' && codePoint <= 'Z'
-                || codePoint >= 'a' && codePoint <= 'z';
-    }
-
-    private static boolean isOnlinePlayerName(ServerPlayer player, String token) {
-        if (player == null || token == null || token.length() < 3 || token.length() > 16) {
-            return false;
-        }
-
-        String senderName = player.getGameProfile().getName();
-        if (senderName != null && senderName.equalsIgnoreCase(token)) {
-            return true;
-        }
-
-        for (ServerPlayer onlinePlayer : player.server.getPlayerList().getPlayers()) {
-            String onlineName = onlinePlayer.getGameProfile().getName();
-            if (onlineName != null && onlineName.equalsIgnoreCase(token)) {
-                return true;
-            }
-        }
-
-        return false;
+        return CAPS_FILTER_ENABLED.get() && HubChat.excessiveCaps(player, message,
+                CAPS_FILTER_MIN_LETTERS.get(), CAPS_FILTER_PERCENT.get());
     }
 
     private static void setChatView(ServerPlayer player, ChatView view) {
@@ -2639,6 +2557,7 @@ public class CointCoreGTO {
         if (player == null) {
             return "";
         }
+        if (!ClusterNetworkChat.isActive()) return HubChat.prefix(player.server);
         return color(ClusterNetworkChat.sourcePrefix(player.level().dimension().location().toString()));
     }
 
@@ -2668,16 +2587,19 @@ public class CointCoreGTO {
             String discordMessage,
             boolean forwardToDiscord
     ) {
-        String channelName = view == ChatView.TRADE ? "TRADE" : "GLOBAL";
+        if (view != ChatView.GLOBAL && view != ChatView.TRADE) return;
+        HubChatRelay.Channel channel = view == ChatView.TRADE ? HubChatRelay.Channel.TRADE : HubChatRelay.Channel.GLOBAL;
+        String json = serializeChatComponent(component);
+        if (!ClusterNetworkChat.isActive()) HubChat.publish(player, channel, plainText, json);
         ClusterNetworkChat.publish(
                 "MINECRAFT",
                 networkSourceRole(player),
-                channelName,
+                channel.name(),
                 player.getUUID().toString(),
                 player.getGameProfile().getName(),
                 getDiscordDisplayName(player, view == ChatView.TRADE ? TRADE_PREFIX.get() : GLOBAL_PREFIX.get()),
                 plainText,
-                serializeChatComponent(component),
+                json,
                 discordMessage,
                 forwardToDiscord
         );
@@ -3385,18 +3307,29 @@ public class CointCoreGTO {
         if (currentServer == null || message == null) {
             return;
         }
-        ChatView view = "TRADE".equalsIgnoreCase(message.channelName()) ? ChatView.TRADE : ChatView.GLOBAL;
+        receiveSharedChat(currentServer, message.channelName(), message.plainText(), message.componentJson(), message.originType());
+    }
+
+    private static void receiveHubChat(MinecraftServer server, HubChatRelay.Message message) {
+        if (server != CURRENT_SERVER || ClusterNetworkChat.isActive()) return;
+        MuteData mute = MUTED_PLAYERS.get(message.sender());
+        if (mute != null && mute.untilMillis() > System.currentTimeMillis()) return;
+        receiveSharedChat(server, message.channel().name(), message.plain(), message.json(), "MINECRAFT");
+    }
+
+    private static void receiveSharedChat(MinecraftServer currentServer, String channel, String plain, String json, String origin) {
+        ChatView view = "TRADE".equalsIgnoreCase(channel) ? ChatView.TRADE : ChatView.GLOBAL;
+        String plainText = plain == null ? "" : plain;
         Component bodyMessage = null;
-        if (message.componentJson() != null && !message.componentJson().isBlank()) {
+        if (json != null && !json.isBlank()) {
             try {
-                bodyMessage = Component.Serializer.fromJson(message.componentJson());
+                bodyMessage = Component.Serializer.fromJson(json);
             } catch (Throwable ignored) {
             }
         }
         if (bodyMessage == null) {
-            bodyMessage = Component.literal(message.plainText() == null ? "" : message.plainText());
+            bodyMessage = Component.literal(plainText);
         }
-        String plainText = message.plainText() == null ? "" : message.plainText();
         for (ServerPlayer target : currentServer.getPlayerList().getPlayers()) {
             String targetTime = timePrefix(target);
             sendFilteredChatMessage(
@@ -3408,7 +3341,7 @@ public class CointCoreGTO {
         }
         if (view == ChatView.TRADE) {
             TRADE_CHAT_LOGGER.info(stripColor(timePrefix() + plainText));
-        } else if ("DISCORD".equalsIgnoreCase(message.originType())) {
+        } else if ("DISCORD".equalsIgnoreCase(origin)) {
             DISCORD_CHAT_LOGGER.info(stripColor(plainText));
         } else {
             GLOBAL_CHAT_LOGGER.info(stripColor(timePrefix() + plainText));

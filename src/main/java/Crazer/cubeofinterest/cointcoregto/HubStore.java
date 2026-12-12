@@ -73,14 +73,18 @@ final class HubStore {
         this.settings = settings;
     }
 
-    private Connection open() throws SQLException {
+    static Connection connect(ClusterConfig cluster) throws SQLException {
         MysqlDriver.ensureLoaded();
         Properties credentials = new Properties();
         credentials.setProperty("user", cluster.username());
         credentials.setProperty("password", cluster.password());
         credentials.setProperty("connectTimeout", "4000");
         credentials.setProperty("socketTimeout", "6000");
-        Connection connection = DriverManager.getConnection(cluster.jdbcUrl(), credentials);
+        return DriverManager.getConnection(cluster.jdbcUrl(), credentials);
+    }
+
+    private Connection open() throws SQLException {
+        Connection connection = connect(cluster);
         if (initialized) return connection;
         try (Statement statement = connection.createStatement()) {
             statement.executeUpdate("""
