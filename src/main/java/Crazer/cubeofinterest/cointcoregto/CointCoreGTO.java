@@ -2608,6 +2608,7 @@ public class CointCoreGTO {
             CointCoreGTODiscordProxy.sendToDiscordLog(discordFormatted);
         }
 
+        StaffStats.count(player, StaffActivity.Action.LOCAL);
         LOCAL_CHAT_LOGGER.info(stripColor(timePrefix(player) + withoutTime));
     }
 
@@ -2640,6 +2641,7 @@ public class CointCoreGTO {
                 DISCORD_SEND_GLOBAL_CHAT.get()
         );
 
+        StaffStats.count(player, StaffActivity.Action.GLOBAL);
         GLOBAL_CHAT_LOGGER.info(stripColor(timePrefix(player) + withoutTime));
     }
 
@@ -2688,6 +2690,7 @@ public class CointCoreGTO {
         }
 
         publishNetworkChat(player, ChatView.TRADE, withoutTime, bodyMessage, plainMessage, false);
+        StaffStats.count(player, StaffActivity.Action.TRADE);
         TRADE_CHAT_LOGGER.info(stripColor(timePrefix(player) + withoutTime));
     }
 
@@ -3616,6 +3619,7 @@ public class CointCoreGTO {
                     onlineTarget.getYRot(),
                     onlineTarget.getXRot()
             );
+            StaffStats.teleport(player, onlineTarget);
             player.sendSystemMessage(Component.literal("§aТелепорт к игроку §e" + onlineTarget.getGameProfile().getName()));
             return true;
         }

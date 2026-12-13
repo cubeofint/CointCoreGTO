@@ -8,6 +8,7 @@
     "ServerStatusDescriptionMixin",
     "ExpertWhitelistMixin",
     "EventSpawnProtectionMixin",
+    "StaffTeleportMixin",
     "CointUiPurchasedCosmeticsMixin",
     "CointUiPurchasedBattlepassMixin",
     "CointUiTradeSessionsMixin",
