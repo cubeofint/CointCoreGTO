@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.core.BlockPos;
 import Crazer.cubeofinterest.cointcoregto.poll.PollConfig;
 import Crazer.cubeofinterest.cointcoregto.cosmetic.Cosmetics;
 import Crazer.cubeofinterest.cointcoregto.building.BuildingConfig;
@@ -1339,7 +1341,7 @@ public class CointCoreGTO {
                 Commands.literal("tpl")
                         .requires(source -> hasCommandPermission(source, "cointcoregto.tpl"))
                         .then(Commands.argument("target", StringArgumentType.word())
-                                .suggests((ctx, builder) -> suggestKnownPlayerNames(builder))
+                                .suggests((ctx, builder) -> suggestTeleportNames(ctx.getSource(), builder))
                                 .executes(ctx -> {
                                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                                     String targetName = StringArgumentType.getString(ctx, "target");
@@ -1358,9 +1360,13 @@ public class CointCoreGTO {
                 Commands.literal("homeother")
                         .requires(source -> hasCommandPermission(source, "cointcoregto.home.others"))
                         .then(Commands.argument("target", StringArgumentType.word())
-                                .suggests((ctx, builder) -> suggestKnownPlayerNames(builder))
+                                .suggests((ctx, builder) -> suggestTeleportNames(ctx.getSource(), builder))
                                 .then(Commands.argument("home", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> suggestFtbHomeNamesForPlayer(StringArgumentType.getString(ctx, "target"), builder))
+                                        .suggests((ctx, builder) -> {
+                                            String name = StringArgumentType.getString(ctx, "target");
+                                            return TeleportGuard.hidden(ctx.getSource().getPlayer(), null, name)
+                                                    ? Suggestions.empty() : suggestFtbHomeNamesForPlayer(name, builder);
+                                        })
                                         .executes(ctx -> {
                                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                                             String targetName = StringArgumentType.getString(ctx, "target");
@@ -2313,7 +2319,7 @@ public class CointCoreGTO {
                 || hasLuckPermsPermissionOnly(player, SPY_PERMISSION);
     }
 
-    private static boolean hasLuckPermsPermissionOnly(ServerPlayer player, String permission) {
+    static boolean hasLuckPermsPermissionOnly(ServerPlayer player, String permission) {
         if (player == null || permission == null || permission.isBlank()) {
             return false;
         }
@@ -3574,6 +3580,7 @@ public class CointCoreGTO {
     }
 
     private static void saveLastLocation(ServerPlayer player) {
+        if (!HubRoster.visible(player)) return;
         LAST_LOCATIONS.put(
                 player.getUUID(),
                 new LastLocationData(
@@ -3589,28 +3596,32 @@ public class CointCoreGTO {
         );
     }
 
-    private static LastLocationData getLastLocationByName(String name) {
+    private static LastLocationData getLastLocationByName(ServerPlayer viewer, String name) {
         if (name == null || name.isBlank()) {
             return null;
         }
 
-        for (LastLocationData data : LAST_LOCATIONS.values()) {
-            if (data.name().equalsIgnoreCase(name)) {
-                return data;
+        for (var entry : LAST_LOCATIONS.entrySet()) {
+            if (entry.getValue().name().equalsIgnoreCase(name)) {
+                return TeleportGuard.hidden(viewer, entry.getKey(), name) ? null : entry.getValue();
             }
         }
 
         return null;
     }
 
-    private static boolean teleportToPlayerOrLastLocation(ServerPlayer player, String targetName) {
+    private static boolean teleportToPlayerOrLastLocation(ServerPlayer player, String targetName) throws CommandSyntaxException {
         MinecraftServer server = player.getServer();
         if (server == null || targetName == null || targetName.isBlank()) {
             return false;
         }
 
+        // Check before the offline fallback, even if a mod filters the name lookup.
+        if (TeleportGuard.hidden(player, null, targetName)) return false;
         ServerPlayer onlineTarget = server.getPlayerList().getPlayerByName(targetName);
         if (onlineTarget != null) {
+            if (ClaimFlags.entryDenied(player, onlineTarget.serverLevel(), onlineTarget.blockPosition()))
+                throw ClaimFlags.ENTRY_ERROR.create();
             player.teleportTo(
                     onlineTarget.serverLevel(),
                     onlineTarget.getX(),
@@ -3624,7 +3635,7 @@ public class CointCoreGTO {
             return true;
         }
 
-        LastLocationData location = getLastLocationByName(targetName);
+        LastLocationData location = getLastLocationByName(player, targetName);
         if (location == null) {
             return false;
         }
@@ -3637,6 +3648,8 @@ public class CointCoreGTO {
             return true;
         }
 
+        if (ClaimFlags.entryDenied(player, level, BlockPos.containing(location.x(), location.y(), location.z())))
+            throw ClaimFlags.ENTRY_ERROR.create();
         player.teleportTo(
                 level,
                 location.x(),
@@ -3916,7 +3929,7 @@ public class CointCoreGTO {
         }
 
         UUID targetUuid = findKnownUuidByName(server, targetName);
-        if (targetUuid == null) {
+        if (targetUuid == null || TeleportGuard.hidden(admin, targetUuid, targetName)) {
             admin.sendSystemMessage(Component.literal("§cИгрок не найден в известных данных сервера: §f" + targetName));
             return true;
         }
@@ -4121,6 +4134,15 @@ public class CointCoreGTO {
         }
 
         return builder.buildFuture();
+    }
+
+    private static CompletableFuture<Suggestions> suggestTeleportNames(CommandSourceStack source, SuggestionsBuilder builder) {
+        Set<String> hidden = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (ServerPlayer target : source.getServer().getPlayerList().getPlayers()) {
+            if (TeleportGuard.blocked(source.getPlayer(), target)) hidden.add(target.getGameProfile().getName());
+        }
+        return suggestKnownPlayerNames(builder).thenApply(all -> new Suggestions(all.getRange(),
+                all.getList().stream().filter(s -> !hidden.contains(s.getText())).toList()));
     }
 
     private static CompletableFuture<Suggestions> suggestKnownPlayerNames(SuggestionsBuilder builder) {
