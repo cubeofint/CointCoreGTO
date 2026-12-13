@@ -51,8 +51,13 @@ public final class TradeAudit {
 
         private static Object create() {
             try {
-                return Class.forName("com.coint.ui.risk.TradeRisk$Report")
-                        .getConstructor(int.class, List.class, int.class).newInstance(0, OMIT, 0);
+                Class<?> report;
+                try {
+                    report = Class.forName("com.coint.economy.risk.TradeRisk$Report");
+                } catch (ClassNotFoundException legacy) {
+                    report = Class.forName("com.coint.ui.risk.TradeRisk$Report");
+                }
+                return report.getConstructor(int.class, List.class, int.class).newInstance(0, OMIT, 0);
             } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
                 LogManager.getLogger("CointCoreGTO:TradeAudit").warn("Cannot omit empty trade reports", error);
                 return null;
