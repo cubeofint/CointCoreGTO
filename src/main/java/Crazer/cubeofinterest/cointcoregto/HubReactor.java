@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -49,6 +50,7 @@ public final class HubReactor {
     private long tick, nextRead, lastRead = -1000, nextWarning;
     private boolean reading, changing;
     private HubReactorPlan progress;
+    private UUID invited, announced;
     private static final class Board {
         HubReactorPlan scored;
         HubReactorScores scores;
@@ -103,6 +105,8 @@ public final class HubReactor {
 
     private void update() {
         tick++;
+        if (progress != null && progress.launch != null && progress.project == HubReactorChain.REACTOR
+                && !progress.run.equals(announced)) announceLaunch(progress);
         if (tick % 40 == 0) views.clean(tick);
         if (!reading && tick >= nextRead) {
             reading = true;
@@ -163,6 +167,27 @@ public final class HubReactor {
         return b.scores;
     }
 
+    private void announceLaunch(HubReactorPlan plan) {
+        int at = plan.launch.position();
+        if (at >= HubReactorLaunch.DURATION) {
+            announced = plan.run;
+            return;
+        }
+        if (at < 0) {
+            if (plan.run.equals(invited)) return;
+            invited = plan.run;
+        } else {
+            announced = plan.run;
+        }
+        var text = Component.literal(at < 0 ? "Реактор собран! " + HubReactorLaunch.status(at)
+                : "Начался запуск реактора!").withStyle(ChatFormatting.AQUA)
+                .append(Component.literal("\n" + HubReactorLaunch.credit(plan.launch.player(), plan.launch.side()))
+                        .withStyle(ChatFormatting.WHITE))
+                .append(Component.literal("  [Смотреть запуск]").withStyle(style -> style.withColor(ChatFormatting.GOLD)
+                        .withUnderlined(true).withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/project watch"))));
+        server.getPlayerList().broadcastSystemMessage(text, false);
+    }
+
     private void accept(HubReactorPlan snapshot) {
         lastRead = tick;
         var previous = progress;
@@ -176,6 +201,7 @@ public final class HubReactor {
                         + snapshot.project.title + " · /project").withStyle(ChatFormatting.AQUA), false);
             return;
         }
+        if (snapshot.project == HubReactorChain.REACTOR && snapshot.launch != null) return;
         if (snapshot.overall() / 2500 > previous.overall() / 2500) {
             String text = snapshot.complete() ? (snapshot.site.gui() ?
                     (snapshot.project == HubReactorChain.REACTOR ? "Ядро запущено!" : "Проект завершён!") + " Спасибо Normal и Expert."
@@ -221,10 +247,18 @@ public final class HubReactor {
             message.accept("Сначала поставь демо на паузу через /project pause.");
             return;
         }
+        if (progress != null && progress.launching()) {
+            message.accept("Дождись завершения запуска реактора. /project watch");
+            return;
+        }
         change(() -> store.startGui(demo), "Открыт новый сбор через /project · " + (demo ? "демо" : "полный"), message);
     }
 
     void advance(HubReactorChain target, Consumer<String> message) {
+        if (progress != null && progress.launching()) {
+            message.accept("Дождись завершения запуска реактора. /project watch");
+            return;
+        }
         if (!settings.lobby() || !fresh() || changing || progress == null || !progress.canAdvance(target)) {
             message.accept("Доступен только следующий этап после 100% на обеих нодах. Проверь /project status и паузу.");
             return;

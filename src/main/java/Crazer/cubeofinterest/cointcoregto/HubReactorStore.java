@@ -65,6 +65,12 @@ final class HubReactorStore {
                         team_id CHAR(36) NULL, team_name VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL
                     ) ENGINE=InnoDB
                     """);
+            s.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_project_launch (
+                        run_id CHAR(36) PRIMARY KEY, operation_id CHAR(36) NOT NULL UNIQUE,
+                        starts_ms BIGINT NOT NULL
+                    ) ENGINE=InnoDB
+                    """);
         }
         ready = true;
     }
@@ -111,7 +117,7 @@ final class HubReactorStore {
     HubReactorPlan startGui(boolean demo) throws SQLException {
         return transaction(db -> {
             var old = read(db, true);
-            if (old != null && (!old.site.paused() || !old.site.demo() || (demo && old.site.gui())))
+            if (old != null && (!old.site.paused() || !old.site.demo() || old.launching() || (demo && old.site.gui())))
                 throw new SQLException("Cannot replace active project");
             try (PreparedStatement p = db.prepareStatement("""
                     INSERT INTO coint_gto_reactor_gui (hub_id,project_id,normal_id,expert_id,demo)
@@ -241,7 +247,25 @@ final class HubReactorStore {
         }
         for (var stage = plan.previous; stage != null; stage = stage.previous)
             if (!stage.complete()) throw new SQLException("Incomplete archived project");
+        if (plan.reactorBuilt()) plan.launch = readLaunch(db, plan);
         return plan;
+    }
+
+    private HubReactorLaunch readLaunch(Connection db, HubReactorPlan plan) throws SQLException {
+        try (var q = db.prepareStatement("""
+                SELECT l.starts_ms, UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000, a.player_name, d.node_id
+                FROM coint_gto_project_launch l
+                JOIN coint_gto_reactor_delivery d ON d.operation_id=l.operation_id AND d.project_id=l.run_id
+                LEFT JOIN coint_gto_reactor_authors a ON a.operation_id=l.operation_id
+                WHERE l.run_id=?
+                """)) {
+            q.setString(1, plan.run.toString());
+            try (var r = q.executeQuery()) {
+                if (!r.next()) return null;
+                return HubReactorLaunch.at(r.getLong(1), r.getLong(2), System.nanoTime(), r.getString(3),
+                        plan.side(r.getString(4)));
+            }
+        }
     }
 
     private boolean archivedDemo(Connection db, UUID id) throws SQLException {
@@ -307,6 +331,20 @@ final class HubReactorStore {
                     p.setString(3, op.author().team() == null ? null : op.author().team().toString());
                     p.setString(4, op.author().teamName());
                     p.executeUpdate();
+                }
+                // Still holding the run lock. A retry of this receipt returns above without rescheduling.
+                if (plan.site.gui() && plan.project == HubReactorChain.REACTOR && plan.complete()) {
+                    try (var p = db.prepareStatement("""
+                            INSERT INTO coint_gto_project_launch (run_id, operation_id, starts_ms)
+                            VALUES (?,?,UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 + ?)
+                            """)) {
+                        p.setString(1, plan.run.toString());
+                        p.setString(2, op.id().toString());
+                        p.setInt(3, HubReactorLaunch.COUNTDOWN);
+                        p.executeUpdate();
+                    }
+                    plan.launch = readLaunch(db, plan);
+                    if (plan.launch == null) throw new SQLException("Missing launch receipt");
                 }
             }
             return new Result(accepted, plan);

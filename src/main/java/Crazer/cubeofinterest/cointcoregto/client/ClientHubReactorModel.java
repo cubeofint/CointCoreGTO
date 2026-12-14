@@ -21,26 +21,29 @@ final class ClientHubReactorModel {
     private final int normal, expert;
     private final float time;
     private final boolean running;
+    private final float ignition;
+    private float cos = 1, sin;
 
-    static void draw(GuiGraphics g, int x, int y, int size, int normal, int expert, float time) {
+    static void draw(GuiGraphics g, int x, int y, int size, int normal, int expert, float time, float ignition) {
         g.flush();
         var stack = g.pose();
         stack.pushPose();
         stack.translate(x, y, 0);
         float scale = size / 128f;
         stack.scale(scale, scale, 1);
-        new ClientHubReactorModel(g, normal, expert, time).render();
+        new ClientHubReactorModel(g, normal, expert, time, ignition).render();
         stack.popPose();
         g.flush();
     }
 
-    private ClientHubReactorModel(GuiGraphics g, int normal, int expert, float time) {
+    private ClientHubReactorModel(GuiGraphics g, int normal, int expert, float time, float ignition) {
         out = g.bufferSource().getBuffer(RenderType.gui());
         pose = g.pose().last().pose();
         this.normal = normal;
         this.expert = expert;
         this.time = time;
-        running = normal == 10000 && expert == 10000;
+        this.ignition = ignition;
+        running = normal == 10000 && expert == 10000 && (ignition < 0 || ignition >= 13);
     }
 
     private void vertex(float x, float y, int color) {
@@ -48,10 +51,10 @@ final class ClientHubReactorModel {
     }
 
     private void panel(int i, float top, float bottom, float r, float endRadius, int color) {
-        float a = X[i] * r, b = top + Z[i] * r * .31f;
-        float c = X[i + 1] * r, d = top + Z[i + 1] * r * .31f;
-        float e = X[i + 1] * endRadius, f = bottom + Z[i + 1] * endRadius * .31f;
-        float h = X[i] * endRadius, k = bottom + Z[i] * endRadius * .31f;
+        float u = X[i]*cos-Z[i]*sin, v = (Z[i]*cos+X[i]*sin)*.31f;
+        float s = X[i+1]*cos-Z[i+1]*sin, t = (Z[i+1]*cos+X[i+1]*sin)*.31f;
+        float a = u*r, b = top+v*r, c = s*r, d = top+t*r;
+        float e = s*endRadius, f = bottom+t*endRadius, h = u*endRadius, k = bottom+v*endRadius;
         vertex(a,b,color);
         if ((c-a)*(k-b) < (d-b)*(h-a)) {
             vertex(c,d,color); vertex(e,f,color); vertex(h,k,color);
@@ -79,20 +82,30 @@ final class ClientHubReactorModel {
 
     private void coils(boolean front) {
         for (int tier = 0; tier < 3; tier++) {
-            int y = 16 - 17 * tier;
+            float spin = Math.max(0, ignition - 3 - tier*.43f);
+            float phase = (tier == 1 ? -1 : 1) * (spin*spin*.72f - .69f*Math.max(0,spin-9)*Math.max(0,spin-9));
+            int shift = Math.round(phase);
+            double angle = (phase-shift) * Math.PI / 16;
+            cos = (float)Math.cos(angle);
+            sin = (float)Math.sin(angle);
+            float y = 16 - 17*tier + (tier-1)*Math.min(3,spin) * 1.2f;
             for (int i = front ? 0 : 16; i < (front ? 16 : 32); i++) {
-                boolean left = X[i] + X[i + 1] < 0;
+                int segment = (i-shift)&31;
+                boolean left = X[segment] + X[segment + 1] < 0;
                 int active = left ? normal : expert;
                 int step = tier * 8 + Math.min(i % 16, 15 - i % 16);
                 boolean on = active * 24 >= (step + 1) * 10000;
                 int paint = on ? (left ? 0x45dafa : 0xffb548) : 0x476387;
                 int edge = on ? (left ? 0xff8df5ff : 0xffffe39b) : 0xff476182;
-                int radius = i % 4 == 0 ? 39 : 38;
-                panel(i, y, y, radius, 29, shade(paint, i % 4 == 0 ? .45f : .91f));
-                panel(i, y, y+5, radius, radius, shade(paint, i % 4 == 0 ? .33f : .68f));
-                if (i % 4 != 0) panel(i, y+1, y+2.5f, radius, radius, edge);
+                boolean rib = segment % 4 == 0;
+                int radius = rib ? 39 : 38;
+                panel(i, y, y, radius, 29, shade(paint, rib ? .45f : .91f));
+                panel(i, y, y+5, radius, radius, shade(paint, rib ? .33f : .68f));
+                if (!rib) panel(i, y+1, y+2.5f, radius, radius, edge);
             }
         }
+        cos = 1;
+        sin = 0;
     }
 
     private void render() {
@@ -109,8 +122,9 @@ final class ClientHubReactorModel {
             panel(i, -28, 28, 13, 13, shade(color, i % 4 == 0 ? .32f : light));
             if (i % 4 == 2) panel(i,-27,27,13,13, running ? 0xffedffff : 0xff6ba5ca);
         }
+        float travel = ignition < 0 ? time * (running ? 16 : 5) : time*5 + ignition*ignition*1.2f;
         for (int n = 0; n < 4; n++) {
-            float y = 22 - ((time * (running ? 16 : 5) + 13*n) % 52);
+            float y = 22 - ((travel + 13*n) % 52);
             for (int i = 0; i < 16; i++) panel(i, y, y+1, 15, 15, glow);
         }
         coils(true);

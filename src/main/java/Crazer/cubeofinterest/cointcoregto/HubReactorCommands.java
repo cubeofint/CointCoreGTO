@@ -31,6 +31,15 @@ public final class HubReactorCommands {
                     return status(source);
                 })
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(Commands.literal("watch").requires(s -> s.getEntity() instanceof ServerPlayer).executes(ctx -> {
+                    var source = ctx.getSource();
+                    var service = HubReactor.get(source.getServer());
+                    if (service == null || !service.fresh()) return reply(source, "Ждём ответ общей базы.");
+                    if (service.progress() == null || !service.progress().reactorBuilt())
+                        return reply(source, "Запуск откроется после завершения сбора на Normal и Expert.");
+                    if (service.views.watch(source.getPlayerOrException(), service)) return 1;
+                    return reply(source, "Для просмотра запуска обнови клиент GTO.");
+                }))
                 .then(Commands.literal("give").requires(s -> s.getEntity() instanceof ServerPlayer
                                 && !HubService.isLobby(s.getServer()))
                         .executes(ctx -> give(ctx, 0))
@@ -138,6 +147,11 @@ public final class HubReactorCommands {
         for (Material mat : Material.values()) {
             int need = plan.goal(mat);
             reply(source, mat.label + "  §b" + plan.total(0, mat) + "/" + need + "  §6" + plan.total(1, mat) + "/" + need);
+        }
+        if (plan.reactorBuilt()) {
+            if (plan.launching())
+                return reply(source, HubReactorLaunch.status(plan.launch.position()) + " · /project watch");
+            reply(source, "Повтор запуска реактора · /project watch");
         }
         if (reactor.builder != null) {
             if (site.gui()) {

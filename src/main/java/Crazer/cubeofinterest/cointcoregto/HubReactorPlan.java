@@ -77,6 +77,8 @@ public final class HubReactorPlan {
     final HubReactorChain project;
     final HubReactorPlan previous;
     final UUID run;
+    // Absent for pre-launch builds. Never infer a new live event from historical totals.
+    HubReactorLaunch launch;
     private final String[] nodes;
     private final int[][] amounts = new int[2][Material.values().length];
 
@@ -93,8 +95,16 @@ public final class HubReactorPlan {
         this.nodes = new String[]{normal, expert};
     }
 
+    boolean launching() {
+        return project == HubReactorChain.REACTOR && launch != null && launch.position() < HubReactorLaunch.DURATION;
+    }
+
+    boolean reactorBuilt() {
+        return site.gui() && (previous != null || complete());
+    }
+
     boolean canAdvance(HubReactorChain next) {
-        return site.gui() && !site.paused() && complete() && next != null && next == project.next();
+        return site.gui() && !site.paused() && complete() && !launching() && next != null && next == project.next();
     }
 
     // Rehydrate the ordered stages first. Totals for each come from the receipt ledger.

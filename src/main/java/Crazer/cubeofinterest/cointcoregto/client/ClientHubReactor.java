@@ -49,6 +49,8 @@ public final class ClientHubReactor extends Screen {
     private Directory directory;
     private HubReactorChain focus;
     private boolean overview, bill;
+    private ClientHubReactorLaunch launch;
+    private Control watch, replay, gate;
     private int rail;
 
     private ClientHubReactor(Connection connection, Frame frame) {
@@ -81,6 +83,14 @@ public final class ClientHubReactor extends Screen {
     }
 
     public static void receive(Connection connection, Directory data) {
+        receive(connection,data,null);
+    }
+
+    public static void receive(Connection connection, HubReactorNetwork.Broadcast packet) {
+        receive(connection,packet.data(),packet);
+    }
+
+    private static void receive(Connection connection, Directory data, HubReactorNetwork.Broadcast packet) {
         Minecraft client = Minecraft.getInstance();
         if (client.player == null || connection != ClientHub.connection() || !connection.isConnected()) return;
         Frame frame = data.current();
@@ -88,6 +98,10 @@ public final class ClientHubReactor extends Screen {
             var screen = new ClientHubReactor(connection,frame);
             screen.directory = data;
             screen.overview = true;
+            if (packet != null) {
+                screen.launch = new ClientHubReactorLaunch(packet);
+                if (packet.watch()) screen.launch.watch();
+            }
             client.setScreen(screen);
         } else if (client.screen instanceof ClientHubReactor screen && screen.connection == connection
                 && screen.directory != null && screen.directory.current().window().equals(data.replaces())) {
@@ -96,20 +110,28 @@ public final class ClientHubReactor extends Screen {
                 // A new collection got a fresh window. Never carry the previous material or action into it.
                 screen.directory = data;
                 screen.view = frame;
+                boolean keepShow = packet != null && screen.launch != null && screen.launch.watching()
+                        && old.demo() == frame.demo() && frame.project().ordinal() > old.project().ordinal();
+                if (!keepShow) screen.launch = packet == null ? null : new ClientHubReactorLaunch(packet);
                 screen.focus = frame.project();
                 screen.waiting = false;
                 screen.until = 0;
                 screen.received = screen.ticks;
-                screen.toMap();
+                if (!keepShow) screen.toMap();
                 return;
             }
             if (frame.sequence() < old.sequence()) return;
             screen.directory = data;
+            boolean available = screen.launch == null && packet != null;
+            if (available) screen.launch = new ClientHubReactorLaunch(packet);
+            else if (packet != null) screen.launch.sync(packet.position());
             if (frame.sequence() > old.sequence()) screen.waiting = false;
             screen.received = screen.ticks;
             if (screen.overview) screen.view = frame;
             else if (screen.focus == frame.project()) receive(connection,frame);
             else screen.view = data.detail(screen.focus);
+            if (available && screen.focus == HubReactorChain.REACTOR && screen.query == null)
+                screen.rebuildWidgets();
         }
     }
 
@@ -146,13 +168,36 @@ public final class ClientHubReactor extends Screen {
     @Override public void tick() {
         if (connection != ClientHub.connection() || !connection.isConnected()) { onClose(); return; }
         ticks++;
+        if (launch != null) {
+            if (watch != null && ticks % 5 == 0) watch.setMessage(Component.literal(launch.action()));
+            if (launch.watching()) {
+                launch.tick();
+                if (launch.finished() && !gate.visible) {
+                    gate.visible = replay.visible = true;
+                }
+            }
+        }
         if (ticks % 40 == 0) HubReactorNetwork.request(directory == null ? view : directory.current(), -1, 0);
         if (query != null && ticks % (stats == null ? 8 : 40) == 0) HubReactorNetwork.request(query);
         if (ticks - received == 120) updateButtons();
     }
 
     @Override protected void init() {
-        give = previous = next = null;
+        give = previous = next = watch = null;
+        if (launch != null && launch.watching()) {
+            int y = height-30;
+            button(width-36,10,24,20,"×",this::toMap,-1);
+            replay = button(width/2-126,y,105,22,"Ещё раз",()->{
+                launch.replay();
+                gate.visible = replay.visible = false;
+            },-1);
+            gate = button(width/2-16,y,142,22,"Орбитальные врата",()->{
+                focus = HubReactorChain.GATE;
+                toMap();
+            },-2);
+            gate.visible = replay.visible = launch.finished();
+            return;
+        }
         if (overview) {
             initMap();
             return;
@@ -187,6 +232,7 @@ public final class ClientHubReactor extends Screen {
         int by = y+h-34, bx = x+w-10;
         int cta = w < 388 ? 82 : 112;
         give = button(bx-cta, by, cta, 24, "Сдать", this::submit, -2);
+        if (hasLaunch()) watch = button(x+10,by,116,24,launch.action(),this::watch,-1);
         bx -= cta + 6;
         max = button(bx-42, by, 42, 24, "Макс.", () -> { amount = view.limit(selected); updateButtons(); }, -1);
         plus = button(bx-71, by, 24, 24, "+", () -> { amount++; updateButtons(); }, -1);
@@ -254,6 +300,7 @@ public final class ClientHubReactor extends Screen {
     private String feedback() {
         if (stale()) return "Нет свежих данных. Открой /project заново.";
         if (ticks < until) return notice;
+        if (hasLaunch()) return launch.caption();
         if (view.overall() == 10000) return view.project() == HubReactorChain.REACTOR ?
                 "Реактор запущен. Спасибо участникам обоих серверов!" : "Проект завершён. Спасибо участникам обоих серверов!";
         if (view.paused()) return "Сбор приостановлен.";
@@ -267,6 +314,11 @@ public final class ClientHubReactor extends Screen {
     }
 
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        if (launch != null && launch.watching()) {
+            launch.render(g,font,width,height);
+            super.render(g,mouseX,mouseY,delta);
+            return;
+        }
         g.fillGradient(0,0,width,height,0x99010713,0xc7020918);
         if (overview) {
             renderMap(g);
@@ -298,7 +350,7 @@ public final class ClientHubReactor extends Screen {
                 g.fill(px,py,px+1,py+1,0xff284463);
             }
             ClientHubReactorAtlas.model(g,view.project(),mid,(top+bottom)/2,Math.min(wide, bottom-top+4),
-                    view.progress(0),view.progress(1),(Util.getMillis()-started)/1000f);
+                    view.progress(0),view.progress(1),(Util.getMillis()-started)/1000f,ignition());
             for (int i=0;i<2;i++) {
                 int yy = end-41+i*20, tint = i==0 ? BLUE : GOLD;
                 label(g,i==0?"Normal":"Expert",l+9,yy,tint,wide-56,false);
@@ -313,7 +365,8 @@ public final class ClientHubReactor extends Screen {
         label(g,feedback(),x+12,end+6,stale()?GOLD:ticks<until?GREEN:MUTED,w-24,false);
         int len = (readOnly() ? give : minus).getX()-x-18;
         if (readOnly()) {
-            label(g,view.overall()==10000 ? "Проект завершён" : "Только просмотр",x+12,y+h-26,GREEN,len,false);
+            if (watch == null)
+                label(g,view.overall()==10000 ? "Проект завершён" : "Только просмотр",x+12,y+h-26,GREEN,len,false);
         } else {
             int stock = view.rows().get(selected).stock();
             label(g,compact ? "В наличии" : MATERIALS[selected].label,x+12,y+h-33,TEXT,len,false);
@@ -346,7 +399,24 @@ public final class ClientHubReactor extends Screen {
         }
     }
 
+    private boolean hasLaunch() {
+        return focus == HubReactorChain.REACTOR && launch != null;
+    }
+
+    private float ignition() {
+        return hasLaunch() && launch.live() ? Math.max(0,launch.position()) / 1000f : -1;
+    }
+
+    private void watch() {
+        if (!hasLaunch()) return;
+        overview = true;
+        view = directory.current();
+        launch.watch();
+        rebuildWidgets();
+    }
+
     private void toMap() {
+        if (launch != null) launch.leave();
         overview = true;
         bill = false;
         view = directory.current();
@@ -356,7 +426,7 @@ public final class ClientHubReactor extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (key == 256 && directory != null && (!overview || bill)) {
+        if (key == 256 && directory != null && (!overview || bill || launch != null && launch.watching())) {
             toMap();
             return true;
         }
@@ -399,6 +469,7 @@ public final class ClientHubReactor extends Screen {
                 cell.setTooltip(Tooltip.create(Component.literal(stage.title)));
         }
         int left = x+rail+18, area = w-rail-28, by = y+h-34;
+        if (hasLaunch()) watch = button(left+area-119,y+46,112,23,launch.action(),this::watch,-2);
         if (directory.detail(focus) == null) {
             button(left,by,area,24,bill ? "К модели" : "План поставок",()->{bill = !bill; rebuildWidgets();},-1);
         } else {
@@ -411,6 +482,10 @@ public final class ClientHubReactor extends Screen {
 
     private String stateText(HubReactorChain stage) {
         if (stale()) return "Нет связи";
+        if (launch != null && launch.live()) {
+            if (stage == HubReactorChain.REACTOR) return launch.status();
+            if (stage == HubReactorChain.GATE) return "После запуска реактора";
+        }
         return switch (directory.state(stage)) {
             case COMPLETE -> "Завершён";
             case COLLECTING -> "Сбор  ·  "+pct(view.overall());
@@ -461,11 +536,13 @@ public final class ClientHubReactor extends Screen {
         int a = funded?10000:opened?view.progress(0):0, b = funded?10000:opened?view.progress(1):0;
         int meter = base-(opened?36:31);
         box(g,l,top,area,base-top,0xff101f36);
-        label(g,"ЭТАП  0"+n,l+10,top+9,focus.tint,74,false);
-        label(g,stale() || !opened ? stateText(focus) : stateText(focus)+(funded?"  ·  100%":""),
-                right-152,top+9,stateColor(focus),142,true);
+        if (!hasLaunch()) label(g,"ЭТАП  0"+n,l+10,top+9,focus.tint,74,false);
+        if (!hasLaunch())
+            label(g,stale() || !opened ? stateText(focus) : stateText(focus)+(funded?"  ·  100%":""),
+                    right-152,top+9,stateColor(focus),142,true);
+        else label(g,stateText(focus),l+10,top+9,GREEN,area-133,false);
         var name = Component.literal(focus.title).withStyle(ClientHubTabFonts.heading());
-        float scale = Math.min(small?1.18f:1.55f,(area-20f)/font.width(name));
+        float scale = Math.min(small?1.18f:1.55f,(area-(hasLaunch()?134f:20f))/font.width(name));
         g.pose().pushPose();
         g.pose().translate(l+10,top+22,0);
         g.pose().scale(scale,scale,1);
@@ -483,7 +560,7 @@ public final class ClientHubReactor extends Screen {
             return;
         }
         int bottom = meter-(small ? 0 : h<310 ? 17 : 30);
-        ClientHubReactorAtlas.scene(g,focus,l+1,upper,area-2,bottom-upper,a,b,(Util.getMillis()-started)/1000f);
+        ClientHubReactorAtlas.scene(g,focus,l+1,upper,area-2,bottom-upper,a,b,(Util.getMillis()-started)/1000f,ignition());
         if (!small) {
             if (h>=310 && area>=280) {
                 var lines = font.split(Component.literal(focus.description).withStyle(ClientHubTabFonts.body()),area-20);
@@ -500,7 +577,8 @@ public final class ClientHubReactor extends Screen {
                 bar(g,pos,meter+20,wide,4,value,color);
             }
         } else {
-            String hint = state==HubReactorChain.State.READY ? "Сбор откроет администрация хаба"
+            String hint = focus==HubReactorChain.GATE && launch!=null && launch.live() ? "Сейчас · "+launch.status()
+                    : state==HubReactorChain.State.READY ? "Сбор откроет администрация хаба"
                     : "Сначала · "+focus.previous().title;
             label(g,hint,l+10,meter+10,stale()?MUTED:stateColor(focus),area-20,false);
         }

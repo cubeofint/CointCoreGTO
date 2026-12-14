@@ -40,6 +40,10 @@ public final class HubReactorNetwork {
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":project_chain"), () -> VERSION,
             HubReactorNetwork::compatible, HubReactorNetwork::compatible);
 
+    private static final SimpleChannel LAUNCH = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":project_launch"), () -> VERSION,
+            HubReactorNetwork::compatible, HubReactorNetwork::compatible);
+
     private HubReactorNetwork() {}
 
     private static boolean compatible(String v) {
@@ -58,6 +62,8 @@ public final class HubReactorNetwork {
             SCORES.registerMessage(1, Report.class, Report::encode, Report::decode, HubReactorNetwork::report,
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHAIN.registerMessage(0, Directory.class, Directory::encode, Directory::decode, HubReactorNetwork::directory,
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            LAUNCH.registerMessage(0, Broadcast.class, Broadcast::encode, Broadcast::decode, HubReactorNetwork::launch,
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         });
     }
@@ -172,6 +178,37 @@ public final class HubReactorNetwork {
         var ctx = context.get();
         var connection = ctx.getNetworkManager();
         ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHubReactor.receive(connection, directory)));
+        ctx.setPacketHandled(true);
+    }
+
+    // One atomic refresh. A countdown must never get attached to a different project window.
+    public record Broadcast(Directory data, boolean watch, int position, String player, int side) {
+        public Broadcast {
+            if (!data.started() || (data.current.project == HubReactorChain.REACTOR && data.current.overall() != 10000)
+                    || (watch && !data.current.open) || position < -HubReactorLaunch.COUNTDOWN
+                    || position > HubReactorLaunch.DURATION || side < 0 || side > 1)
+                throw new DecoderException("Invalid reactor launch");
+        }
+        static Broadcast of(Directory data, boolean watch, HubReactorLaunch launch) {
+            return launch == null ? new Broadcast(data,watch,HubReactorLaunch.DURATION,"",0)
+                    : new Broadcast(data,watch,launch.position(),launch.player(),launch.side());
+        }
+        void encode(FriendlyByteBuf b) {
+            data.encode(b);
+            b.writeBoolean(watch);
+            b.writeInt(position);
+            b.writeUtf(player,32);
+            b.writeByte(side);
+        }
+        static Broadcast decode(FriendlyByteBuf b) {
+            return new Broadcast(Directory.decode(b),b.readBoolean(),b.readInt(),b.readUtf(32),b.readByte());
+        }
+    }
+
+    private static void launch(Broadcast packet, Supplier<NetworkEvent.Context> context) {
+        var ctx = context.get();
+        var connection = ctx.getNetworkManager();
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHubReactor.receive(connection, packet)));
         ctx.setPacketHandled(true);
     }
 
@@ -373,18 +410,25 @@ public final class HubReactorNetwork {
                     || (plan != null && !plan.site.gui())) return false;
             if (!CHAIN.isRemotePresent(player.connection.connection)
                     && (plan == null || plan.project != HubReactorChain.REACTOR)) return false;
-            replace(player, service, null);
+            replace(player, service, null, false);
             return true;
         }
 
-        private void replace(ServerPlayer player, HubReactor service, Window old) {
+        boolean watch(ServerPlayer player, HubReactor service) {
+            if (player.connection == null || !CHANNEL.isRemotePresent(player.connection.connection)
+                    || !LAUNCH.isRemotePresent(player.connection.connection)) return false;
+            replace(player, service, null, true);
+            return true;
+        }
+
+        private void replace(ServerPlayer player, HubReactor service, Window old, boolean watch) {
             var plan = service.progress();
             var w = new Window(plan == null ? null : plan.site.id());
             if (plan != null)
                 for (int i = 0; i < plan.project.ordinal(); i++) w.archive.add(UUID.randomUUID());
             w.expires = service.clock() + 400;
             windows.put(player, w);
-            send(player, service, w, old == null, "", old == null ? w.token : old.token);
+            send(player, service, w, old == null, "", old == null ? w.token : old.token, watch);
         }
 
         void handle(ServerPlayer player, HubReactor service, Action action) {
@@ -393,7 +437,7 @@ public final class HubReactorNetwork {
             var plan = service.progress();
             if (!java.util.Objects.equals(w.project, plan == null ? null : plan.site.id())) {
                 if (plan != null && plan.site.gui() && CHAIN.isRemotePresent(player.connection.connection)) {
-                    replace(player, service, w);
+                    replace(player, service, w, false);
                     return;
                 }
                 windows.remove(player);
@@ -401,13 +445,13 @@ public final class HubReactorNetwork {
                 return;
             }
             String text = action.index < 0 || plan == null ? "" : service.give(player, action.amount, Material.values()[action.index]);
-            send(player, service, w, false, text, w.token);
+            send(player, service, w, false, text, w.token, false);
         }
 
         void notify(ServerPlayer player, HubReactor service, String message) {
             Window w = windows.get(player);
             if (w != null && service.progress() != null && service.progress().site.id().equals(w.project))
-                send(player, service, w, false, message, w.token);
+                send(player, service, w, false, message, w.token, false);
         }
 
         void stats(ServerPlayer player, HubReactor service, Query query) {
@@ -432,7 +476,7 @@ public final class HubReactorNetwork {
             SCORES.send(PacketDistributor.PLAYER.with(() -> player), new Report(query, page));
         }
 
-        private void send(ServerPlayer player, HubReactor service, Window w, boolean open, String text, UUID replaces) {
+        private void send(ServerPlayer player, HubReactor service, Window w, boolean open, String text, UUID replaces, boolean watch) {
             var plan = service.progress();
             int side = service.settings.lobby() ? -1 : service.settings.defaultGame().equals(service.settings.node()) ? 0 : 1;
             List<Row> rows = new ArrayList<>();
@@ -442,7 +486,10 @@ public final class HubReactorNetwork {
             }
             var frame = new Frame(w.token, w.sequence, open, side, plan != null && plan.site.demo(), plan == null || plan.site.paused(),
                     service.fresh(), rows, service.blocked(player), text, plan == null ? HubReactorChain.REACTOR : plan.project);
-            if (CHAIN.isRemotePresent(player.connection.connection))
+            if (plan != null && plan.reactorBuilt() && LAUNCH.isRemotePresent(player.connection.connection))
+                LAUNCH.send(PacketDistributor.PLAYER.with(() -> player),
+                        Broadcast.of(new Directory(frame, true, w.archive, replaces), watch, plan.launch));
+            else if (CHAIN.isRemotePresent(player.connection.connection))
                 CHAIN.send(PacketDistributor.PLAYER.with(() -> player), new Directory(frame, plan != null, w.archive, replaces));
             else if (frame.project() == HubReactorChain.REACTOR)
                 CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), frame);

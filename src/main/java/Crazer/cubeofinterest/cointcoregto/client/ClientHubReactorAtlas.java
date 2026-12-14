@@ -16,7 +16,7 @@ final class ClientHubReactorAtlas {
     private final float time;
     private final boolean icon;
 
-    private ClientHubReactorAtlas(GuiGraphics g, int tint, float time, boolean icon) {
+    ClientHubReactorAtlas(GuiGraphics g, int tint, float time, boolean icon) {
         this.out = g.bufferSource().getBuffer(RenderType.gui());
         this.pose = g.pose().last().pose();
         this.tint = tint;
@@ -24,7 +24,7 @@ final class ClientHubReactorAtlas {
         this.icon = icon;
     }
 
-    static void scene(GuiGraphics g, HubReactorChain stage, int x,int y,int w,int h,int a,int b,float time) {
+    static void scene(GuiGraphics g, HubReactorChain stage, int x,int y,int w,int h,int a,int b,float time,float ignition) {
         g.fillGradient(x,y,x+w,y+h,0xff0a162c,0xff0d1d35);
         g.flush();
         var art = new ClientHubReactorAtlas(g,stage.tint,time,false);
@@ -53,19 +53,20 @@ final class ClientHubReactorAtlas {
             art.rect(cx+tx-1,cy+ty+tx*tilt-1,2,2,stage.tint);
         }
         g.flush();
-        model(g,stage,(int)cx,(int)cy,h-3,a,b,time);
+        model(g,stage,(int)cx,(int)cy,h-3,a,b,time,ignition);
     }
 
     static void icon(GuiGraphics g, HubReactorChain stage, int x,int y,int size,boolean muted) {
-        paint(g,stage,x,y,size,muted?0xff8395b3:stage.tint,0,true);
+        paint(g,stage,x,y,size,muted?0xff8395b3:stage.tint,0,true,0,0);
     }
 
-    static void model(GuiGraphics g, HubReactorChain stage,int x,int y,int size,int a,int b,float time) {
-        if (stage==HubReactorChain.REACTOR) ClientHubReactorModel.draw(g,x,y,size,a,b,time);
-        else paint(g,stage,x,y,size,stage.tint,time,false);
+    static void model(GuiGraphics g, HubReactorChain stage,int x,int y,int size,int a,int b,float time,float ignition) {
+        if (stage==HubReactorChain.REACTOR) ClientHubReactorModel.draw(g,x,y,size,a,b,time,ignition);
+        else paint(g,stage,x,y,size,stage.tint,time,false,a,b);
     }
 
-    private static void paint(GuiGraphics g,HubReactorChain stage,int x,int y,int size,int color,float t,boolean icon) {
+    private static void paint(GuiGraphics g,HubReactorChain stage,int x,int y,int size,int color,float t,boolean icon,
+                              int normal,int expert) {
         g.flush();
         var stack=g.pose();
         stack.pushPose();
@@ -74,7 +75,10 @@ final class ClientHubReactorAtlas {
         var art=new ClientHubReactorAtlas(g,color,t,icon);
         switch (stage) {
             case REACTOR -> art.core();
-            case GATE -> art.gate(false);
+            case GATE -> {
+                if (icon) art.gate(false);
+                else art.orbitalGate(normal,expert);
+            }
             case STATION -> art.station();
             case SHIPYARD -> art.ship();
             case DYSON -> art.star();
@@ -91,12 +95,12 @@ final class ClientHubReactorAtlas {
     }
 
     private void v(float x,float y,int c) { out.vertex(pose,x,y,0).color(c).endVertex(); }
-    private void rect(float x,float y,float w,float h,int c) {
+    void rect(float x,float y,float w,float h,int c) {
         v(x,y,c);v(x,y+h,c);v(x+w,y+h,c);v(x+w,y,c);
     }
 
     // Orthographic ring strips. A fraction of a turn is used for individual illuminated segments.
-    private void ring(float x,float y,float rx,float ry,float thick,float tilt,int c,float start,float count) {
+    void ring(float x,float y,float rx,float ry,float thick,float tilt,int c,float start,float count) {
         int steps = max(1,(int)ceil((icon?20:64)*count));
         float a=(float)(start*2*PI);
         float ux=(float)cos(a), uy=(float)sin(a);
@@ -112,6 +116,17 @@ final class ClientHubReactorAtlas {
         }
     }
 
+    void glow(float x, float y, float rx, float ry, int color) {
+        float a = rx, b = 0;
+        int clear = color & 0x00ffffff;
+        for (int i = 1; i <= 48; i++) {
+            double turn = i * PI / 24;
+            float c = rx*(float)cos(turn), d = ry*(float)sin(turn);
+            v(x,y,color); v(x+c,y+d,clear); v(x+a,y+b,clear); v(x,y,color);
+            a=c; b=d;
+        }
+    }
+
     private void core() {
         rect(-24,-40,48,80,0xff456285);
         rect(-10,-40,20,80,tint);
@@ -119,6 +134,53 @@ final class ClientHubReactorAtlas {
             int y=i*19;
             rect(-36,y,72,8,0xff6884a5);
             ring(0,y,36,9,7,0,tint,0,1);
+        }
+    }
+
+    // Both halves start at the foot of the ring. Leave incomplete sectors as a wireframe.
+    private void orbitalGate(int normal,int expert) {
+        float w=43+3*(float)sin(time*.49), tilt=-.14f;
+        boolean powered=normal==10000 && expert==10000;
+        if (powered) {
+            glow(0,0,73,71,0xab468eff);
+            glow(0,0,w-4,46,0xff94ffff);
+            for (int i=0;i<5;i++) {
+                float phase=(time*.8f+i*.2f)%1;
+                ring(0,0,(w-8)*phase,43*phase,1.3f,tilt,0x996cfcff,time*.22f+i*.2f,.74f);
+            }
+        }
+        ring(4,2,w,53,9,tilt,0xff152c4b,0,1);
+        ring(0,0,w-8,45,1,tilt,0xff48708f,0,1);
+        for (int side=0;side<2;side++) {
+            int light=side==0?0xff50e6ff:0xffffb452;
+            int amount=side==0?normal:expert;
+            for (int i=0;i<12;i++) {
+                float start=.25f+(side==0 ? i : -1-i)/24f;
+                float fraction=max(0,min(1,amount*.0012f-i));
+                float span=.039f;
+                ring(0,0,w+1,54,1,tilt,0xff507695,start,span);
+                ring(0,0,w-2,51,3,tilt,mix(0xff152c4b,light,.22f),start,span);
+                if (fraction<=0) continue;
+                float t=start+(side==0?0:span*(1-fraction));
+                int plate=mix(0xff32496b,0xffdaf0ff,.56f+.4f*(float)cos((start+.38f)*2*PI));
+                ring(3,2,w+1,54,10,tilt,0xff324666,t,span*fraction);
+                ring(0,0,w+1,54,10,tilt,plate,t,span*fraction);
+                ring(0,0,w-2,51,3,tilt,0xff15283b,t,span*fraction);
+                ring(0,0,w-2,51,1.8f,tilt,light,t,span*fraction);
+                if (fraction==1 && i%2==0) {
+                    ring(0,0,w+5,58,14,tilt,0xff274267,start+.01f,.019f);
+                    ring(0,0,w+4,57,9,tilt,light,start+.015f,.009f);
+                }
+            }
+            if (amount>0) {
+                float f=.5f*amount/10000;
+                ring(0,0,w-9,44,2,tilt,light,side==0?.25f:.25f-f,f);
+            }
+        }
+        for (int i=0;i<4;i++) {
+            float t=time*.055f+i*.25f;
+            ring(0,0,w-12,41,1,tilt,powered?0xffe6ffff:tint,t,.084f);
+            ring(0,0,w+4,57,1,tilt,0xff579bcf,-t,.12f);
         }
     }
 
