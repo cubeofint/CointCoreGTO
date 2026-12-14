@@ -194,7 +194,7 @@ public final class ClientHubReactorArchitect extends Screen {
             case MOUNT -> "Подтверждение монтажа";
             case WARNING, FINAL -> (selected.mounted()?"Разборка":"Удаление")+"   /   "+(view==View.WARNING?1:2)+" из 2";
         };
-        label(g,header,l+1,y+12,r-l-(view==View.LIBRARY?164:0),TEXT,true);
+        label(g,header,l+1,y+12,r-l-(view==View.LIBRARY?239:0),TEXT,true);
         if (pending!=null) {
             label(g,"Ждём ответ хаба…",x+w/2-50,y+h/2-4,100,CYAN,false);
             return;
@@ -229,6 +229,12 @@ public final class ClientHubReactorArchitect extends Screen {
     }
 
     private void initLibrary() {
+        if(selected!=null && !selected.removing() && Crazer.cubeofinterest.cointcoregto.HubReactorMotionNetwork.supported(connection))
+            button(r-233,y+6,73,20,"Анимация",()->{
+                var editor=new ClientHubReactorStudio(this,selected);
+                minecraft.setScreen(editor);
+                editor.load();
+            }).primary();
         button(r-156,y+6,76,20,"Стержень",()->send(TOOL)).tip("Получить инструмент для выделения постройки");
         button(r-76,y+6,76,20,"Обновить",()->send(OPEN));
         boolean pair=panel.first()!=null && panel.second()!=null;

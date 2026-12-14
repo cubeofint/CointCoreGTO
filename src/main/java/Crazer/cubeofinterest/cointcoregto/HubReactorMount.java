@@ -21,6 +21,7 @@ final class HubReactorMount {
     final HubReactorTemplate template;
     final AABB box;
     final BitSet owned=new BitSet();
+    BitSet animated=new BitSet();
     boolean paused,removing;
     private int cursor, normal=-1, expert=-1;
     private long next;
@@ -91,8 +92,9 @@ final class HubReactorMount {
     }
 
     String status() {
-        String label=removing?"Разборка":paused?"Пауза":owned.cardinality()==template.size()?"Готово":"Монтаж";
-        return label+" · "+owned.cardinality()+"/"+template.size()+(issue.isEmpty()?"":" · "+issue);
+        int solid=template.size()-animated.cardinality();
+        String label=removing?"Разборка":paused?"Пауза":owned.cardinality()==solid?"Готово":"Монтаж";
+        return label+" · "+owned.cardinality()+"/"+solid+(animated.isEmpty()?"":" · 3D "+animated.cardinality())+(issue.isEmpty()?"":" · "+issue);
     }
 
     void reset() {
@@ -134,6 +136,7 @@ final class HubReactorMount {
                 break;
             }
             int i=removing ? template.size()-1-cursor++ : cursor++;
+            if (animated.get(i)) continue;
             boolean ours=owned.get(i);
             if (!ours && (removing || !template.earned(i,normal,expert))) continue;
             var p=template.position(center,turns,i);

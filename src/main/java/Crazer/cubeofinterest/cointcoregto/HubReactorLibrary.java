@@ -35,6 +35,19 @@ final class HubReactorLibrary {
         final CompoundTag encoded;
         HubReactorMount mount;
         HubReactorEffects effects=HubReactorEffects.EMPTY;
+        HubReactorMotion motion=HubReactorMotion.EMPTY;
+        byte[] scene=HubReactorMotionCodec.encode(motion);
+        long revision,started=-1;
+
+        java.util.BitSet animated(HubReactorMotion draft) {
+            var indices=new java.util.BitSet();
+            for(var part:draft.parts())for(int cell:part.cells()) {
+                int index=template.indexOf(cell);
+                if(index<0)throw new IllegalArgumentException("Деталь ссылается на отсутствующий блок.");
+                indices.set(index);
+            }
+            return indices;
+        }
 
         Entry(UUID id,String name,HubReactorChain project,HubReactorTemplate template) {
             this.id=id;
@@ -81,8 +94,18 @@ final class HubReactorLibrary {
                 var entry=new Entry(id,name,HubReactorChain.valueOf(tag.getString("Project")),template);
                 if (tag.contains("Effects"))
                     entry.effects=HubReactorEffects.load(tag.getCompound("Effects")).validate(template.layout());
+                if(tag.contains("Animation")) {
+                    entry.scene=tag.getByteArray("Animation");
+                    entry.motion=HubReactorMotionCodec.decode(entry.scene);
+                    entry.animated(entry.motion);
+                    entry.revision=tag.getLong("AnimationRevision");
+                    if(entry.revision<=0)throw new IOException("Invalid animation revision");
+                }
                 if (tag.contains("Mount")) {
                     entry.mount=HubReactorMount.load(template,tag.getCompound("Mount"));
+                    entry.mount.animated=entry.animated(entry.motion);
+                    if(entry.mount.animated.intersects(entry.mount.owned))throw new IOException("Solid block marked as moving");
+                    if(tag.contains("AnimationTime"))entry.started=tag.getLong("AnimationTime");
                     if (overlaps(entry.mount.box)) throw new IOException("Overlapping projects");
                 }
                 library.add(entry);
@@ -137,6 +160,8 @@ final class HubReactorLibrary {
     }
     void bind(Entry e,HubReactorMount mount) {
         if (e.mount!=null || overlaps(mount.box)) throw new IllegalArgumentException("Площадка занята.");
+        mount.animated=e.animated(e.motion);
+        e.started=-1;
         e.mount=mount;
         if (!persist()) {e.mount=null;throw writeError();}
     }
@@ -162,6 +187,37 @@ final class HubReactorLibrary {
         var old=e.effects;
         e.effects=old.replace(e.template.layout(),draft);
         if (!persist()) { e.effects=old;throw writeError(); }
+    }
+
+    void updateMotion(Entry e,long revision,byte[] data) {
+        if(e.revision!=revision)throw new IllegalArgumentException("Сцена изменена. Открой её заново.");
+        var draft=HubReactorMotionCodec.decode(data);
+        var mask=e.animated(draft);
+        if(e.mount!=null && !mask.equals(e.mount.animated))
+            throw new IllegalArgumentException("Состав подвижных блоков меняется до монтажа.");
+        var old=e.motion;
+        var bytes=e.scene;
+        long epoch=e.started;
+        e.scene=HubReactorMotionCodec.encode(draft);
+        e.motion=draft;e.revision++;e.started=-1;
+        if(!persist()) {
+            e.scene=bytes;e.motion=old;e.revision--;e.started=epoch;
+            throw writeError();
+        }
+    }
+
+    List<Entry> animatedSites(HubReactorPlan plan,long now) {
+        var visible=new ArrayList<Entry>();
+        if(unavailable || plan==null)return visible;
+        for(var e:library) {
+            var m=e.mount;
+            if(m==null || m.removing || e.motion.empty())continue;
+            var stage=HubReactorMount.stage(plan,m.run,e.project);
+            if(stage==null || stage.overall()<100*e.motion.start())continue;
+            if(e.started<0 || e.started>now) {e.started=now;dirty=true;}
+            visible.add(e);
+        }
+        return visible;
     }
 
     List<HubReactorEffectNetwork.Site> scenes(HubReactorPlan current) {
@@ -192,6 +248,10 @@ final class HubReactorLibrary {
                 tag.putString("Project",e.project.name());
                 tag.put("Template",e.encoded);
                 if (e.effects.revision()!=0) tag.put("Effects",e.effects.save());
+                if (e.revision!=0) {
+                    tag.putByteArray("Animation",e.scene);tag.putLong("AnimationRevision",e.revision);
+                    if(e.mount!=null && e.started>=0)tag.putLong("AnimationTime",e.started);
+                }
                 if (e.mount!=null) tag.put("Mount",e.mount.save());
                 entries.add(tag);
             }

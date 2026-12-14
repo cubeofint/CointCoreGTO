@@ -58,6 +58,8 @@ public final class HubReactorTemplate {
     public int depth() { return layout.depth(); }
     public int size() { return cells.length; }
     Layout layout() { return layout; }
+    int cell(int index) { return cells[index]; }
+    int indexOf(int cell) { return Arrays.binarySearch(cells,cell); }
 
     // A compact silhouette for the editor. No block data or textures cross the wire.
     int[] preview() {

@@ -21,6 +21,7 @@ public final class HubReactorArchitect {
     private final HubReactor service;
     private final Map<ServerPlayer,Session> sessions=new HashMap<>();
     private boolean effectsVisible;
+    private final HubReactorMotionNetwork.Server animations=new HubReactorMotionNetwork.Server();
 
     record Permit(UUID token,UUID id,UUID run,BlockPos center,int turns,long until) {
         boolean matches(Request r,UUID season,long tick) {
@@ -72,8 +73,13 @@ public final class HubReactorArchitect {
 
     void tick(boolean changing) {
         library.tick(service,changing);
+        animations.tick(service,library);
         if (service.clock()%40==0) syncEffects();
         if (service.clock()%100==0) sessions.entrySet().removeIf(e->e.getKey().hasDisconnected() || e.getValue().expires<service.clock());
+    }
+
+    void motion(ServerPlayer player,HubReactorMotionNetwork.Request req) {
+        animations.receive(service,library,player,req);
     }
 
     private void syncEffects() {
