@@ -49,10 +49,13 @@ public final class HubReactor {
     private long tick, nextRead, lastRead = -1000, nextWarning;
     private boolean reading, changing;
     private HubReactorPlan progress;
-    private HubReactorPlan scored;
-    private HubReactorScores scores;
-    private boolean scoring;
-    private long nextScoreRead;
+    private static final class Board {
+        HubReactorPlan scored;
+        HubReactorScores scores;
+        boolean loading;
+        long nextRead;
+    }
+    private final Map<UUID, Board> boards = new HashMap<>();
     final HubReactorNetwork.Views views = new HubReactorNetwork.Views();
 
     private HubReactor(MinecraftServer server, HubConfig.Settings settings, ClusterConfig cluster) {
@@ -136,38 +139,49 @@ public final class HubReactor {
 
     // Load only while a stats tab is being viewed. Coalesce all viewers on this node.
     HubReactorScores standings() {
-        if (progress == null || !fresh()) return null;
-        if (progress.sameBuild(scored)) return scores;
-        if (!scoring && tick >= nextScoreRead) {
-            var snapshot = progress;
-            scoring = true;
-            nextScoreRead = tick + 60;
-            async(() -> store.scores(snapshot), board -> {
-                scoring = false;
-                scored = snapshot;
-                scores = board;
+        return standings(progress);
+    }
+
+    HubReactorScores standings(HubReactorPlan snapshot) {
+        if (snapshot == null || progress == null || !fresh() || progress.find(snapshot.site.id()) != snapshot) return null;
+        Board b = boards.computeIfAbsent(snapshot.site.id(), ignored -> new Board());
+        if (snapshot.sameBuild(b.scored)) return b.scores;
+        if (!b.loading && tick >= b.nextRead) {
+            b.loading = true;
+            b.nextRead = tick + 60;
+            async(() -> store.scores(snapshot), scores -> {
+                b.loading = false;
+                b.scored = snapshot;
+                b.scores = scores;
             }, () -> {
-                scoring = false;
-                scored = null;
-                scores = null;
-                nextScoreRead = tick + 120;
+                b.loading = false;
+                b.scored = null;
+                b.scores = null;
+                b.nextRead = tick + 120;
             });
         }
-        // While deliveries continue, keep serving the previous complete page for this project only.
-        return scored != null && progress.site.id().equals(scored.site.id()) ? scores : null;
+        return b.scores;
     }
 
     private void accept(HubReactorPlan snapshot) {
         lastRead = tick;
         var previous = progress;
         progress = snapshot;
+        if (snapshot == null || previous == null || !previous.run.equals(snapshot.run)) boards.clear();
         if (builder != null && (snapshot == null || !snapshot.sameBuild(previous))) builder.changed();
-        if (snapshot == null || previous == null || !snapshot.site.id().equals(previous.site.id())) return;
+        if (snapshot == null || previous == null) return;
+        if (!snapshot.site.id().equals(previous.site.id())) {
+            if (snapshot.run.equals(previous.run))
+                server.getPlayerList().broadcastSystemMessage(Component.literal("Мировые проекты · Открыт сбор · "
+                        + snapshot.project.title + " · /project").withStyle(ChatFormatting.AQUA), false);
+            return;
+        }
         if (snapshot.overall() / 2500 > previous.overall() / 2500) {
-            String text = snapshot.complete() ? (snapshot.site.gui() ? "Ядро запущено! Спасибо Normal и Expert."
+            String text = snapshot.complete() ? (snapshot.site.gui() ?
+                    (snapshot.project == HubReactorChain.REACTOR ? "Ядро запущено!" : "Проект завершён!") + " Спасибо Normal и Expert."
                     : "Все материалы собраны! Финальная сборка в хабе.")
                     : "Собрано " + snapshot.overall() / 100 + "% материалов. /project";
-            server.getPlayerList().broadcastSystemMessage(Component.literal("Реактор · " + text)
+            server.getPlayerList().broadcastSystemMessage(Component.literal(snapshot.project.title + " · " + text)
                     .withStyle(ChatFormatting.AQUA), false);
         }
     }
@@ -208,6 +222,15 @@ public final class HubReactor {
             return;
         }
         change(() -> store.startGui(demo), "Открыт новый сбор через /project · " + (demo ? "демо" : "полный"), message);
+    }
+
+    void advance(HubReactorChain target, Consumer<String> message) {
+        if (!settings.lobby() || !fresh() || changing || progress == null || !progress.canAdvance(target)) {
+            message.accept("Доступен только следующий этап после 100% на обеих нодах. Проверь /project status и паузу.");
+            return;
+        }
+        UUID expected = progress.site.id();
+        change(() -> store.advance(expected, target), "Начат проект «" + target.title + "». Прошлые поставки сохранены.", message);
     }
 
     String dismantle(BlockPos center) {
@@ -317,22 +340,25 @@ public final class HubReactor {
             var current = server.getPlayerList().getPlayer(id);
             if (current == null || !canUseInventory(current)) return;
             if (!HubReactorEscrow.finish(current, ticket, result.accepted())) {
-                current.sendSystemMessage(Component.literal("Реактор · Освободи ячейку для возврата. Повтор через 15 секунд."));
+                current.sendSystemMessage(Component.literal("Мировые проекты · Освободи ячейку для возврата. Повтор через 15 секунд."));
                 return;
             }
             cooldown.put(id, tick + 40);
             int refund = ticket.delivery().amount() - result.accepted();
             String notice = "Принято " + result.accepted() + " · " + ticket.delivery().material().label
                     + (refund > 0 ? " · возвращено " + refund : "");
-            current.sendSystemMessage(Component.literal("Реактор · " + notice + " · всего " + progress.overall() / 100 + "%")
+            var source = progress.find(ticket.delivery().project());
+            String summary = source == null ? "Прошлый проект · " + notice
+                    : source.project.title + " · " + notice + " · всего " + source.overall() / 100 + "%";
+            current.sendSystemMessage(Component.literal(summary)
                     .withStyle(ChatFormatting.GREEN));
-            views.notify(current, this, notice);
+            if (source == progress) views.notify(current, this, notice);
         }, () -> {
             busy.remove(id);
             var current = server.getPlayerList().getPlayer(id);
             if (current != null) {
                 current.sendSystemMessage(Component.literal(
-                        "Реактор · Нет подтверждения. Сохранили номер поставки, повторим автоматически."));
+                        "Мировые проекты · Нет подтверждения. Сохранили номер поставки, повторим автоматически."));
                 views.notify(current, this, "Нет подтверждения. Повторим автоматически.");
             }
         });

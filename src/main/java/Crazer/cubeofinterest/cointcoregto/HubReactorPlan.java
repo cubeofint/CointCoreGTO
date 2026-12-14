@@ -74,13 +74,41 @@ public final class HubReactorPlan {
     record Result(int accepted, HubReactorPlan progress) {}
 
     final Site site;
+    final HubReactorChain project;
+    final HubReactorPlan previous;
+    final UUID run;
     private final String[] nodes;
     private final int[][] amounts = new int[2][Material.values().length];
 
     HubReactorPlan(Site site, String normal, String expert) {
+        this(site, normal, expert, null);
+    }
+
+    private HubReactorPlan(Site site, String normal, String expert, HubReactorPlan previous) {
         if (normal.isBlank() || expert.isBlank() || normal.equals(expert)) throw new IllegalArgumentException("Invalid game nodes");
         this.site = site;
+        this.previous = previous;
+        this.run = previous == null ? site.id() : previous.run;
+        this.project = previous == null ? HubReactorChain.REACTOR : previous.project.next();
         this.nodes = new String[]{normal, expert};
+    }
+
+    boolean canAdvance(HubReactorChain next) {
+        return site.gui() && !site.paused() && complete() && next != null && next == project.next();
+    }
+
+    // Rehydrate the ordered stages first. Totals for each come from the receipt ledger.
+    HubReactorPlan successor(UUID id, String key) {
+        var next = project.next();
+        if (!site.gui() || next == null || !next.key.equals(key) || find(id) != null)
+            throw new IllegalStateException("Inconsistent project chain");
+        return new HubReactorPlan(Site.gui(id, site.demo(), site.paused()), nodes[0], nodes[1], this);
+    }
+
+    HubReactorPlan find(UUID id) {
+        for (var plan = this; plan != null; plan = plan.previous)
+            if (plan.site.id().equals(id)) return plan;
+        return null;
     }
 
     int side(String node) {
@@ -90,7 +118,7 @@ public final class HubReactorPlan {
     }
 
     int total(int side, Material mat) { return amounts[side][mat.ordinal()]; }
-    int goal(Material mat) { return mat.goal(site.demo()); }
+    int goal(Material mat) { return project.goal(mat, site.demo()); }
     int remaining(int side, Material mat) { return goal(mat) - total(side, mat); }
 
     void credit(String node, Material mat, int count) {

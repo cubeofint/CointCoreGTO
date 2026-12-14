@@ -43,6 +43,13 @@ final class HubReactorStore {
                     ) ENGINE=InnoDB
                     """);
             s.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_project_stages (
+                        run_id CHAR(36) NOT NULL, stage_no SMALLINT NOT NULL,
+                        stage_key VARCHAR(32) NOT NULL, project_id CHAR(36) NOT NULL UNIQUE,
+                        PRIMARY KEY(run_id,stage_no), UNIQUE KEY(run_id,stage_key)
+                    ) ENGINE=InnoDB
+                    """);
+            s.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS coint_gto_reactor_delivery (
                         operation_id CHAR(36) PRIMARY KEY, project_id CHAR(36) NOT NULL,
                         node_id VARCHAR(64) NOT NULL, player_uuid CHAR(36) NOT NULL,
@@ -130,8 +137,8 @@ final class HubReactorStore {
                     "UPDATE " + table + " SET paused=? WHERE hub_id=? AND project_id=?")) {
                 p.setBoolean(1, paused);
                 p.setString(2, hub);
-                p.setString(3, id.toString());
-                p.executeUpdate();
+                p.setString(3, current.run.toString());
+                if (p.executeUpdate() != 1 && current.site.paused() != paused) throw new SQLException("Run changed");
             }
             return read(db, false);
         });
@@ -139,9 +146,30 @@ final class HubReactorStore {
 
     HubReactorPlan read() throws SQLException { return transaction(db -> read(db, false)); }
 
+    // The original GUI row owns the run and its pause switch. Lock it just like a hand-in,
+    // recheck both servers' quotas and require the exact successor requested by the operator.
+    HubReactorPlan advance(UUID expected, HubReactorChain target) throws SQLException {
+        return transaction(db -> {
+            var active = read(db, true);
+            if (active == null || !active.site.id().equals(expected) || !active.canAdvance(target))
+                throw new SQLException("Project cannot advance");
+            try (var p = db.prepareStatement("""
+                    INSERT INTO coint_gto_project_stages (run_id,stage_no,stage_key,project_id)
+                    VALUES (?,?,?,?)
+                    """)) {
+                p.setString(1, active.run.toString());
+                p.setInt(2, target.ordinal());
+                p.setString(3, target.key);
+                p.setString(4, UUID.randomUUID().toString());
+                p.executeUpdate();
+            }
+            return read(db, false);
+        });
+    }
+
     HubReactorScores scores(HubReactorPlan plan) throws SQLException {
         return transaction(db -> {
-            var scores = new HubReactorScores(plan.site.demo());
+            var scores = new HubReactorScores(plan.site.demo(), plan.project);
             try (var p = db.prepareStatement("""
                     SELECT d.node_id,d.player_uuid,d.item_id,d.accepted,d.recorded_at,
                            a.player_name,a.team_id,a.team_name
@@ -186,15 +214,33 @@ final class HubReactorStore {
         if (site == null) site = site(db, false, lock);
         if (site == null) return null;
         HubReactorPlan plan = new HubReactorPlan(site, normal, expert);
-        try (PreparedStatement q = db.prepareStatement("""
-                SELECT node_id, item_id, SUM(accepted) FROM coint_gto_reactor_delivery
-                WHERE project_id=? GROUP BY node_id, item_id
-                """)) {
-            q.setString(1, site.id().toString());
-            try (ResultSet rs = q.executeQuery()) {
-                while (rs.next()) plan.credit(rs.getString(1), Material.find(rs.getString(2)), rs.getInt(3));
+        if (site.gui()) {
+            try (var q = db.prepareStatement("SELECT stage_no,stage_key,project_id FROM coint_gto_project_stages " +
+                    "WHERE run_id=? ORDER BY stage_no")) {
+                q.setString(1, site.id().toString());
+                try (var rs = q.executeQuery()) {
+                    while (rs.next()) {
+                        if (rs.getInt(1) != plan.project.ordinal()+1) throw new SQLException("Project stage missing");
+                        plan = plan.successor(UUID.fromString(rs.getString(3)), rs.getString(2));
+                    }
+                }
             }
         }
+        String ids = "?" + ",?".repeat(plan.project.ordinal());
+        try (var q = db.prepareStatement("SELECT project_id, node_id, item_id, SUM(accepted) " +
+                "FROM coint_gto_reactor_delivery WHERE project_id IN (" + ids + ") GROUP BY project_id,node_id,item_id")) {
+            int i = 1;
+            for (var stage = plan; stage != null; stage = stage.previous) q.setString(i++, stage.site.id().toString());
+            try (ResultSet rs = q.executeQuery()) {
+                while (rs.next()) {
+                    var stage = plan.find(UUID.fromString(rs.getString(1)));
+                    if (stage == null) throw new SQLException("Unknown project receipt");
+                    stage.credit(rs.getString(2), Material.find(rs.getString(3)), rs.getInt(4));
+                }
+            }
+        }
+        for (var stage = plan.previous; stage != null; stage = stage.previous)
+            if (!stage.complete()) throw new SQLException("Incomplete archived project");
         return plan;
     }
 
@@ -203,8 +249,11 @@ final class HubReactorStore {
                 SELECT project_id FROM coint_gto_reactor WHERE hub_id=? AND project_id=? AND demo AND paused
                 UNION ALL
                 SELECT project_id FROM coint_gto_reactor_gui WHERE hub_id=? AND project_id=? AND demo AND paused
+                UNION ALL
+                SELECT s.project_id FROM coint_gto_project_stages s JOIN coint_gto_reactor_gui g
+                    ON g.project_id=s.run_id WHERE g.hub_id=? AND s.project_id=? AND g.demo AND g.paused
                 """)) {
-            for (int i : new int[]{1, 3}) {
+            for (int i : new int[]{1, 3, 5}) {
                 p.setString(i, hub);
                 p.setString(i + 1, id.toString());
             }
@@ -217,7 +266,8 @@ final class HubReactorStore {
             HubReactorPlan plan = read(db, true);
             if (plan == null) throw new SQLException("No project");
             boolean current = plan.site.id().equals(op.project());
-            if (!current && !archivedDemo(db, op.project())) throw new SQLException("Unknown project");
+            if (!current && plan.find(op.project()) == null && !archivedDemo(db, op.project()))
+                throw new SQLException("Unknown project");
             try (PreparedStatement p = db.prepareStatement("SELECT * FROM coint_gto_reactor_delivery WHERE operation_id=?")) {
                 p.setString(1, op.id().toString());
                 try (ResultSet rs = p.executeQuery()) {
@@ -232,7 +282,7 @@ final class HubReactorStore {
                     }
                 }
             }
-            // An uncommitted receipt from a retired demo is refunded once on the original node.
+            // Refund a late, uncommitted hand-in from an earlier stage on the original node.
             int accepted = current ? plan.accept(op) : 0;
             try (PreparedStatement p = db.prepareStatement("""
                     INSERT INTO coint_gto_reactor_delivery

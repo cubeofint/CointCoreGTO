@@ -1,6 +1,8 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork;
+import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
+import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork.Directory;
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork.Frame;
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork.Query;
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork.Report;
@@ -44,12 +46,17 @@ public final class ClientHubReactor extends Screen {
     private Page stats;
     private int statsReceived;
     private Control previous, next;
+    private Directory directory;
+    private HubReactorChain focus;
+    private boolean overview, bill;
+    private int rail;
 
     private ClientHubReactor(Connection connection, Frame frame) {
         super(Component.literal("Мировые проекты"));
         this.connection = connection;
         statsEnabled = HubReactorNetwork.supportsScores(connection);
         this.view = frame;
+        focus = frame.project();
         for (Material m : MATERIALS) {
             ItemStack icon = ItemStack.EMPTY;
             for (String id : m.ids) {
@@ -61,10 +68,49 @@ public final class ClientHubReactor extends Screen {
             }
             icons.add(icon);
         }
+        selectStock();
+    }
+
+    private void selectStock() {
+        selected = 0;
+        Frame frame = view;
         for (int i = 0; i < MATERIALS.length; i++) {
             if (frame.limit(i) > 0) { selected = i; break; }
         }
         amount = frame.limit(selected);
+    }
+
+    public static void receive(Connection connection, Directory data) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || connection != ClientHub.connection() || !connection.isConnected()) return;
+        Frame frame = data.current();
+        if (frame.open()) {
+            var screen = new ClientHubReactor(connection,frame);
+            screen.directory = data;
+            screen.overview = true;
+            client.setScreen(screen);
+        } else if (client.screen instanceof ClientHubReactor screen && screen.connection == connection
+                && screen.directory != null && screen.directory.current().window().equals(data.replaces())) {
+            var old = screen.directory.current();
+            if (!old.window().equals(frame.window())) {
+                // A new collection got a fresh window. Never carry the previous material or action into it.
+                screen.directory = data;
+                screen.view = frame;
+                screen.focus = frame.project();
+                screen.waiting = false;
+                screen.until = 0;
+                screen.received = screen.ticks;
+                screen.toMap();
+                return;
+            }
+            if (frame.sequence() < old.sequence()) return;
+            screen.directory = data;
+            if (frame.sequence() > old.sequence()) screen.waiting = false;
+            screen.received = screen.ticks;
+            if (screen.overview) screen.view = frame;
+            else if (screen.focus == frame.project()) receive(connection,frame);
+            else screen.view = data.detail(screen.focus);
+        }
     }
 
     public static void receive(Connection connection, Frame frame) {
@@ -100,12 +146,17 @@ public final class ClientHubReactor extends Screen {
     @Override public void tick() {
         if (connection != ClientHub.connection() || !connection.isConnected()) { onClose(); return; }
         ticks++;
-        if (ticks % 40 == 0) HubReactorNetwork.request(view, -1, 0);
+        if (ticks % 40 == 0) HubReactorNetwork.request(directory == null ? view : directory.current(), -1, 0);
         if (query != null && ticks % (stats == null ? 8 : 40) == 0) HubReactorNetwork.request(query);
         if (ticks - received == 120) updateButtons();
     }
 
     @Override protected void init() {
+        give = previous = next = null;
+        if (overview) {
+            initMap();
+            return;
+        }
         w = Math.min(544, width - 12);
         int nav = statsEnabled ? 26 : 0;
         rowH = Math.max(20, Math.min(34, (height - 121 - nav) / 5));
@@ -116,7 +167,8 @@ public final class ClientHubReactor extends Screen {
         table = x + 10 + left;
         rowWidth = x + w - 10 - table;
         button(x+w-30, y+7-nav, 21, 20, "×", this::onClose, -1);
-        give = previous = next = null;
+        if (directory != null) button(x+10,y+7-nav,23,20,"‹",this::toMap,-1)
+                .setTooltip(Tooltip.create(Component.literal("Все проекты")));
         if (statsEnabled) navigation();
         if (query != null) {
             statsControls();
@@ -162,12 +214,12 @@ public final class ClientHubReactor extends Screen {
         give.active = readOnly() || available;
         minus.active = available && amount > 1;
         plus.active = max.active = available && amount < limit;
-        give.setMessage(Component.literal(readOnly() ? "Закрыть" : waiting ? "Ожидание"
+        give.setMessage(Component.literal(readOnly() ? (directory == null ? "Закрыть" : "К проектам") : waiting ? "Ожидание"
                 : view.paused() ? "Пауза" : "Сдать" + (amount > 0 ? " × " + amount : "")));
     }
 
     private void submit() {
-        if (readOnly()) { onClose(); return; }
+        if (readOnly()) { if (directory == null) onClose(); else toMap(); return; }
         if (!give.active || waiting || stale() || amount < 1 || amount > view.limit(selected)) return;
         waiting = true;
         updateButtons();
@@ -202,12 +254,13 @@ public final class ClientHubReactor extends Screen {
     private String feedback() {
         if (stale()) return "Нет свежих данных. Открой /project заново.";
         if (ticks < until) return notice;
-        if (view.overall() == 10000) return "Реактор запущен. Спасибо участникам обеих команд!";
+        if (view.overall() == 10000) return view.project() == HubReactorChain.REACTOR ?
+                "Реактор запущен. Спасибо участникам обоих серверов!" : "Проект завершён. Спасибо участникам обоих серверов!";
         if (view.paused()) return "Сбор приостановлен.";
         if (view.side() == -1) return "Для сдачи материалов перейди на Normal или Expert.";
         if (!view.blocked().isEmpty()) return view.blocked();
         if (view.progress(view.side()) == 10000) return "Все цели твоего сервера выполнены.";
-        if (view.rows().get(selected).amount(view.side()) == MATERIALS[selected].goal(view.demo()))
+        if (view.rows().get(selected).amount(view.side()) == goal(MATERIALS[selected]))
             return "Для твоего сервера этот материал уже собран.";
         if (amount == 0) return "В инвентаре нет подходящих предметов.";
         return "Выбранные предметы будут списаны из инвентаря.";
@@ -215,19 +268,16 @@ public final class ClientHubReactor extends Screen {
 
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         g.fillGradient(0,0,width,height,0x99010713,0xc7020918);
+        if (overview) {
+            renderMap(g);
+            super.render(g,mouseX,mouseY,delta);
+            return;
+        }
         int topY = y - (statsEnabled ? 26 : 0);
         box(g,x,topY,w,h+y-topY,0xff375274);
         box(g,x+1,topY+1,w-2,h+y-topY-2,0xff091224);
         int edge = x+w-10;
-        var heading = title.copy().withStyle(ClientHubTabFonts.heading());
-        g.pose().pushPose();
-        g.pose().translate(x+13,topY+12,0);
-        g.pose().scale(1.25f,1.25f,1);
-        g.drawString(font, heading, 0,0,TEXT,false);
-        g.pose().popPose();
-        String node = view.side() < 0 ? "Хаб GTO" : view.side() == 0 ? "GTO Normal" : "GTO Expert";
-        label(g, (view.demo() ? "Демо   /   " : "") + node, edge-159, topY+13,
-                view.side() == 1 ? GOLD : BLUE, 130, true);
+        heading(g, topY);
         g.fill(x+10,y+33,edge,y+34,BORDER);
         if (query != null) {
             renderStats(g,mouseX,mouseY);
@@ -238,7 +288,7 @@ public final class ClientHubReactor extends Screen {
         if (table > x+10) {
             int l = x+10, wide = table-l-9;
             box(g,l,y+40,wide,end-y-40,0xff102039);
-            label(g, "Реактор", l+9,y+49,TEXT,wide-55,false);
+            label(g, view.project()==HubReactorChain.REACTOR?"Реактор":"Прогресс", l+9,y+49,TEXT,wide-55,false);
             label(g, pct(view.overall()),l+wide-51,y+49,GREEN,42,true);
             bar(g,l+9,y+62,wide-18,3,view.overall(),GREEN);
             int top = y+68, bottom = end-45;
@@ -247,7 +297,7 @@ public final class ClientHubReactor extends Screen {
                 int px = l + 5 + (i*71)%(wide-10), py = top+((i*37)%(bottom-top));
                 g.fill(px,py,px+1,py+1,0xff284463);
             }
-            ClientHubReactorModel.draw(g,mid,(top+bottom)/2,Math.min(wide, bottom-top+4),
+            ClientHubReactorAtlas.model(g,view.project(),mid,(top+bottom)/2,Math.min(wide, bottom-top+4),
                     view.progress(0),view.progress(1),(Util.getMillis()-started)/1000f);
             for (int i=0;i<2;i++) {
                 int yy = end-41+i*20, tint = i==0 ? BLUE : GOLD;
@@ -257,7 +307,7 @@ public final class ClientHubReactor extends Screen {
             }
         }
         boolean compact = table == x+10;
-        label(g,compact ? "Реактор  " + pct(view.overall()) : "Материал",table+6,y+40,MUTED,rowWidth-2*col-12,false);
+        label(g,compact ? "Собрано  " + pct(view.overall()) : "Материал",table+6,y+40,MUTED,rowWidth-2*col-12,false);
         for (int i=0;i<2;i++) label(g,(i==0?"Normal":"Expert") + (compact ? " "+pct(view.progress(i)) : ""),
                 edge-(2-i)*col, y+40, i==0?BLUE:GOLD, col-7,true);
         label(g,feedback(),x+12,end+6,stale()?GOLD:ticks<until?GREEN:MUTED,w-24,false);
@@ -273,6 +323,189 @@ public final class ClientHubReactor extends Screen {
         super.render(g,mouseX,mouseY,delta);
     }
 
+    private int goal(Material mat) { return view.project().goal(mat,view.demo()); }
+
+    private void heading(GuiGraphics g, int top) {
+        boolean detail = !overview && directory != null;
+        String node = view.side() < 0 ? "Хаб GTO" : view.side() == 0 ? "Normal" : "Expert";
+        String server = (view.demo() ? "Демо   /   " : "") + node;
+        int cell = font.width(Component.literal(server).withStyle(ClientHubTabFonts.body()));
+        int left = x + (detail ? 40 : 13);
+        int right = x+w-40-cell;
+        var name = Component.literal(detail ? view.project().title : title.getString()).withStyle(ClientHubTabFonts.heading());
+        float factor = Math.min(1.32f,(right-left-6f)/Math.max(1,font.width(name)));
+        g.pose().pushPose();
+        g.pose().translate(left,top+17-4*factor,0);
+        g.pose().scale(factor,factor,1);
+        g.drawString(font,name,0,0,TEXT,false);
+        g.pose().popPose();
+        label(g,server,right,top+13,view.side()==1?GOLD:BLUE,cell+1,true);
+        if (overview && w>=450) {
+            int finished = view.project().ordinal() + (view.overall()==10000?1:0);
+            label(g, "Завершено  "+finished+" / "+HubReactorChain.ALL.size(),left+148,top+13,MUTED,116,false);
+        }
+    }
+
+    private void toMap() {
+        overview = true;
+        bill = false;
+        view = directory.current();
+        query = null;
+        stats = null;
+        rebuildWidgets();
+    }
+
+    @Override public boolean keyPressed(int key, int scan, int mods) {
+        if (key == 256 && directory != null && (!overview || bill)) {
+            toMap();
+            return true;
+        }
+        return super.keyPressed(key,scan,mods);
+    }
+
+    private void selectStage(HubReactorChain stage) {
+        if (focus == stage && !bill && directory.detail(stage) != null) {
+            openStage(null);
+            return;
+        }
+        focus = stage;
+        bill = false;
+        rebuildWidgets();
+    }
+
+    private void openStage(Tab tab) {
+        Frame selectedFrame = directory.detail(focus);
+        if (selectedFrame == null) return;
+        view = selectedFrame;
+        selectStock();
+        overview = false;
+        if (tab == null) rebuildWidgets();
+        else show(tab,HubReactorScores.BOTH,0);
+    }
+
+    private void initMap() {
+        w = Math.min(570,width-12);
+        h = Math.min(324,height-10);
+        x = (width-w)/2;
+        y = (height-h)/2;
+        rail = w >= 450 ? Math.min(217,w*39/100) : 43;
+        int n = HubReactorChain.ALL.size();
+        button(x+w-30,y+7,21,20,"×",this::onClose,-1);
+        for (HubReactorChain stage : HubReactorChain.ALL) {
+            int i = stage.ordinal();
+            int top = y+36+(h-42)*i/n, bottom = y+36+(h-42)*(i+1)/n-4;
+            var cell = button(x+10,top,rail,bottom-top,stage.title,()->selectStage(stage),-10-i);
+            if (rail < 80 || font.width(Component.literal(stage.title).withStyle(ClientHubTabFonts.body()))>rail-53)
+                cell.setTooltip(Tooltip.create(Component.literal(stage.title)));
+        }
+        int left = x+rail+18, area = w-rail-28, by = y+h-34;
+        if (directory.detail(focus) == null) {
+            button(left,by,area,24,bill ? "К модели" : "План поставок",()->{bill = !bill; rebuildWidgets();},-1);
+        } else {
+            int step = (area+4)*29/100;
+            button(left,by,step-4,24,"Мой вклад",()->openStage(Tab.MINE),-1);
+            button(left+step,by,step-4,24,"Рейтинг",()->openStage(Tab.PLAYERS),-1);
+            button(left+2*step,by,area-2*step,24,area<275 ? "Открыть" : "Открыть проект",()->openStage(null),-2);
+        }
+    }
+
+    private String stateText(HubReactorChain stage) {
+        if (stale()) return "Нет связи";
+        return switch (directory.state(stage)) {
+            case COMPLETE -> "Завершён";
+            case COLLECTING -> "Сбор  ·  "+pct(view.overall());
+            case PAUSED -> "Пауза  ·  "+pct(view.overall());
+            case READY -> "Ожидает запуска";
+            case LOCKED -> "Закрыт";
+        };
+    }
+
+    private int stateColor(HubReactorChain stage) {
+        if (stale()) return GOLD;
+        return switch (directory.state(stage)) {
+            case COMPLETE -> GREEN;
+            case COLLECTING -> BLUE;
+            case READY, PAUSED -> GOLD;
+            case LOCKED -> 0xff8497b2;
+        };
+    }
+
+    private void stageButton(GuiGraphics g, HubReactorChain stage, int l, int top, int wide, int high, boolean over) {
+        boolean chosen = focus == stage;
+        boolean locked = directory.state(stage)==HubReactorChain.State.LOCKED;
+        int tint = stateColor(stage), mid = top+high/2, bx = l+6;
+        int bg = chosen ? 0xff163557 : over ? 0xff172c46 : locked ? 0xff0d192b : 0xff10213a;
+        if (stage.previous()!=null) g.fill(l+1,top-5,l+2,mid,locked?BORDER:tint);
+        if (stage.next()!=null) g.fill(l+1,mid,l+2,top+high, directory.state(stage)==HubReactorChain.State.COMPLETE ? GREEN:BORDER);
+        box(g,l-1,mid-3,5,6,tint);
+        box(g,bx,top,wide-6,high,chosen ? stage.tint : bg);
+        if (chosen) box(g,bx+1,top+1,wide-8,high-2,bg);
+        int size = Math.min(31,high-6);
+        ClientHubReactorAtlas.icon(g,stage,bx+18,mid,size,locked&&!chosen&&!over);
+        if (wide < 80) return;
+        label(g,stage.title,bx+37,mid-10,locked&&!chosen?MUTED:TEXT,wide-49,false);
+        label(g,stateText(stage),bx+37,mid+2,tint,wide-49,false);
+    }
+
+    private void renderMap(GuiGraphics g) {
+        box(g,x,y,w,h,0xff304c6c);
+        box(g,x+1,y+1,w-2,h-2,0xff081222);
+        heading(g,y);
+        int l = x+rail+18, area = w-rail-28, top = y+36, base = y+h-40;
+        int right = l+area;
+        boolean small = h<273;
+        int n = focus.ordinal()+1;
+        var state = directory.state(focus);
+        boolean funded = state == HubReactorChain.State.COMPLETE;
+        boolean opened = directory.started() && focus.ordinal()<=view.project().ordinal();
+        int a = funded?10000:opened?view.progress(0):0, b = funded?10000:opened?view.progress(1):0;
+        int meter = base-(opened?36:31);
+        box(g,l,top,area,base-top,0xff101f36);
+        label(g,"ЭТАП  0"+n,l+10,top+9,focus.tint,74,false);
+        label(g,stale() || !opened ? stateText(focus) : stateText(focus)+(funded?"  ·  100%":""),
+                right-152,top+9,stateColor(focus),142,true);
+        var name = Component.literal(focus.title).withStyle(ClientHubTabFonts.heading());
+        float scale = Math.min(small?1.18f:1.55f,(area-20f)/font.width(name));
+        g.pose().pushPose();
+        g.pose().translate(l+10,top+22,0);
+        g.pose().scale(scale,scale,1);
+        g.drawString(font,name,0,0,TEXT,false);
+        g.pose().popPose();
+        int upper = top+(small?37:42);
+        if (bill) {
+            for (Material mat : MATERIALS) {
+                int i = mat.ordinal(), row = upper+(meter-upper)*i/5, hh = (meter-upper)/5;
+                box(g,l+7,row,area-14,hh-1,0xff0a172b);
+                label(g,mat.label,l+13,row+hh/2-4,TEXT,area-91,false);
+                label(g,"× "+num(focus.goal(mat,view.demo())),right-80,row+hh/2-4,focus.tint,67,true);
+            }
+            label(g,"Для каждого сервера",l+10,meter+8,MUTED,area-20,false);
+            return;
+        }
+        int bottom = meter-(small ? 0 : h<310 ? 17 : 30);
+        ClientHubReactorAtlas.scene(g,focus,l+1,upper,area-2,bottom-upper,a,b,(Util.getMillis()-started)/1000f);
+        if (!small) {
+            if (h>=310 && area>=280) {
+                var lines = font.split(Component.literal(focus.description).withStyle(ClientHubTabFonts.body()),area-20);
+                for (int i=0;i<Math.min(lines.size(),2);i++)
+                    g.drawString(font,lines.get(i),l+10,bottom+4+11*i,MUTED,false);
+            } else label(g,focus.purpose,l+10,(bottom+meter)/2-4,MUTED,area-20,false);
+        }
+        if (opened) {
+            for (int i=0;i<2;i++) {
+                int wide=(area-34)/2, pos=l+10+(wide+14)*i;
+                int value=i==0?a:b, color=i==0?BLUE:GOLD;
+                label(g,i==0?"Normal":"Expert",pos,meter+6,color,wide-37,false);
+                label(g,pct(value),pos+wide-37,meter+6,TEXT,37,true);
+                bar(g,pos,meter+20,wide,4,value,color);
+            }
+        } else {
+            String hint = state==HubReactorChain.State.READY ? "Сбор откроет администрация хаба"
+                    : "Сначала · "+focus.previous().title;
+            label(g,hint,l+10,meter+10,stale()?MUTED:stateColor(focus),area-20,false);
+        }
+    }
+
     private void show(Tab tab, int scope, int page) {
         Query target = tab == null ? null : new Query(view.window(), tab, scope, page);
         if (java.util.Objects.equals(target, query)) return;
@@ -284,7 +517,7 @@ public final class ClientHubReactor extends Screen {
     }
 
     private void navigation() {
-        String[] labels = {"Реактор", "Мой вклад", "Игроки", "Команды"};
+        String[] labels = {view.project()==HubReactorChain.REACTOR?"Реактор":"Материалы", "Мой вклад", "Игроки", "Команды"};
         Tab[] tabs = {null, Tab.MINE, Tab.PLAYERS, Tab.TEAMS};
         Tab active = query == null ? null : query.tab() == Tab.HISTORY ? Tab.MINE : query.tab();
         for (int i = 0; i < tabs.length; i++) {
@@ -415,12 +648,12 @@ public final class ClientHubReactor extends Screen {
                 label(g,mat.label,left+pad,baseline,TEXT,w-32-3*col-pad,false);
                 label(g,num(v.normal()),end-3*col,baseline,BLUE,col,true);
                 label(g,num(v.expert()),end-2*col,baseline,GOLD,col,true);
-                label(g,num(mat.points(view.demo(),v.total(2))),end-col,baseline,GREEN,col,true);
-                if (over) tooltip = mat.label + "  ·  " + num(mat.points(view.demo(),1)) + " очк. за 1 шт.";
+                label(g,num(view.project().points(mat,view.demo(),v.total(2))),end-col,baseline,GREEN,col,true);
+                if (over) tooltip = mat.label + "  ·  " + num(view.project().points(mat,view.demo(),1)) + " очк. за 1 шт.";
             } else if (history && i < stats.history().size()) {
                 var payment = stats.history().get(i);
                 Material mat = MATERIALS[payment.material()];
-                int points = mat.points(view.demo(),payment.amount());
+                int points = view.project().points(mat,view.demo(),payment.amount());
                 box(g,left,top,w-20,stride-2,over?0xff1a3353:0xff111f36);
                 label(g,DATE.format(Instant.ofEpochMilli(payment.time())),left+7,baseline,MUTED,66,false);
                 label(g,payment.side()==0?"Normal":"Expert",left+76,baseline,payment.side()==0?BLUE:GOLD,44,false);
@@ -481,6 +714,10 @@ public final class ClientHubReactor extends Screen {
         @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta) {
             int left = getX(), top = getY(), middle = top+height/2;
             boolean over = active && isHoveredOrFocused();
+            if (row <= -10) {
+                stageButton(g,HubReactorChain.ALL.get(-10-row),left,top,width,height,over);
+                return;
+            }
             if (row <= -3) {
                 boolean current = row == -4;
                 int tint = current ? BLUE : over ? TEXT : MUTED;
@@ -500,7 +737,7 @@ public final class ClientHubReactor extends Screen {
             box(g,left,top,width,height,chosen ? 0xff568fff : over ? 0xff486891 : BORDER);
             box(g,left+1,top+1,width-2,height-2,chosen ? 0xff193766 : over ? 0xff1b304d : 0xff111f36);
             if (!icons.get(row).isEmpty()) g.renderItem(icons.get(row),left+6,middle-8);
-            int col = numberWidth(), need = MATERIALS[row].goal(view.demo());
+            int col = numberWidth(), need = goal(MATERIALS[row]);
             label(g,MATERIALS[row].label,left+27,middle-4,chosen?TEXT:0xffd0ddee,width-2*col-31,false);
             for(int i=0;i<2;i++) {
                 int v = view.rows().get(row).amount(i), at = left+width-(2-i)*col;

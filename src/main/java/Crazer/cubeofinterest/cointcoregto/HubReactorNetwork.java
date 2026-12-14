@@ -36,6 +36,9 @@ public final class HubReactorNetwork {
     private static final SimpleChannel SCORES = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":project_scores"), () -> VERSION,
             HubReactorNetwork::compatible, HubReactorNetwork::compatible);
+    private static final SimpleChannel CHAIN = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":project_chain"), () -> VERSION,
+            HubReactorNetwork::compatible, HubReactorNetwork::compatible);
 
     private HubReactorNetwork() {}
 
@@ -54,6 +57,8 @@ public final class HubReactorNetwork {
                     Optional.of(NetworkDirection.PLAY_TO_SERVER));
             SCORES.registerMessage(1, Report.class, Report::encode, Report::decode, HubReactorNetwork::report,
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            CHAIN.registerMessage(0, Directory.class, Directory::encode, Directory::decode, HubReactorNetwork::directory,
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         });
     }
 
@@ -62,21 +67,25 @@ public final class HubReactorNetwork {
     }
 
     public record Frame(UUID window, int sequence, boolean open, int side, boolean demo, boolean paused,
-                        boolean online, List<Row> rows, String blocked, String notice) {
+                        boolean online, List<Row> rows, String blocked, String notice, HubReactorChain project) {
+        public Frame(UUID window, int sequence, boolean open, int side, boolean demo, boolean paused,
+                     boolean online, List<Row> rows, String blocked, String notice) {
+            this(window,sequence,open,side,demo,paused,online,rows,blocked,notice,HubReactorChain.REACTOR);
+        }
         public Frame {
             rows = List.copyOf(rows);
             if (side < -1 || side > 1 || sequence < 0 || rows.size() != Material.values().length)
                 throw new DecoderException("Invalid project");
             for (Material m : Material.values()) {
                 Row r = rows.get(m.ordinal());
-                if (r.normal < 0 || r.expert < 0 || r.stock < 0 || r.normal > m.goal(demo) || r.expert > m.goal(demo))
+                if (r.normal < 0 || r.expert < 0 || r.stock < 0 || r.normal > project.goal(m,demo) || r.expert > project.goal(m,demo))
                     throw new DecoderException("Invalid project row");
             }
         }
 
         public int progress(int node) {
             int sum = 0;
-            for (Material m : Material.values()) sum += 2000 * rows.get(m.ordinal()).amount(node) / m.goal(demo);
+            for (Material m : Material.values()) sum += 2000 * rows.get(m.ordinal()).amount(node) / project.goal(m,demo);
             return sum;
         }
 
@@ -85,7 +94,7 @@ public final class HubReactorNetwork {
         public int limit(int index) {
             if (side < 0 || paused || !online) return 0;
             Row r = rows.get(index);
-            return Math.min(64, Math.min(r.stock, Material.values()[index].goal(demo) - r.amount(side)));
+            return Math.min(64, Math.min(r.stock, project.goal(Material.values()[index],demo) - r.amount(side)));
         }
 
         void encode(FriendlyByteBuf b) {
@@ -106,6 +115,9 @@ public final class HubReactorNetwork {
         }
 
         static Frame decode(FriendlyByteBuf b) {
+            return decode(b, HubReactorChain.REACTOR);
+        }
+        static Frame decode(FriendlyByteBuf b, HubReactorChain project) {
             UUID id = b.readUUID();
             int seq = b.readVarInt();
             boolean open = b.readBoolean();
@@ -113,8 +125,54 @@ public final class HubReactorNetwork {
             boolean demo = b.readBoolean(), paused = b.readBoolean(), online = b.readBoolean();
             List<Row> rows = new ArrayList<>();
             for (Material ignored : Material.values()) rows.add(new Row(b.readVarInt(), b.readVarInt(), b.readVarInt()));
-            return new Frame(id, seq, open, side, demo, paused, online, rows, b.readUtf(192), b.readUtf(192));
+            return new Frame(id, seq, open, side, demo, paused, online, rows, b.readUtf(192), b.readUtf(192),project);
         }
+    }
+
+    // Archive tokens can request statistics only. Action packets must carry the active window token.
+    public record Directory(Frame current, boolean started, List<UUID> archive, UUID replaces) {
+        public Directory {
+            archive = List.copyOf(archive);
+            if (archive.size() != current.project.ordinal() || (!started && current.project != HubReactorChain.REACTOR))
+                throw new DecoderException("Invalid project chain");
+        }
+        void encode(FriendlyByteBuf b) {
+            b.writeEnum(current.project);
+            b.writeBoolean(started);
+            b.writeUUID(replaces);
+            current.encode(b);
+            for (UUID id : archive) b.writeUUID(id);
+        }
+        static Directory decode(FriendlyByteBuf b) {
+            var stage = b.readEnum(HubReactorChain.class);
+            boolean started = b.readBoolean();
+            UUID replaces = b.readUUID();
+            var current = Frame.decode(b, stage);
+            List<UUID> ids = new ArrayList<>();
+            for (int i = 0; i < stage.ordinal(); i++) ids.add(b.readUUID());
+            return new Directory(current,started,ids,replaces);
+        }
+        public HubReactorChain.State state(HubReactorChain stage) {
+            return stage.state(started ? current.project : null, current.overall() == 10000, current.paused);
+        }
+        public Frame detail(HubReactorChain stage) {
+            if (!started || stage.ordinal() > current.project.ordinal()) return null;
+            if (stage == current.project) return current;
+            List<Row> rows = new ArrayList<>();
+            for (var mat : Material.values()) {
+                int n = stage.goal(mat, current.demo);
+                rows.add(new Row(n,n,0));
+            }
+            return new Frame(archive.get(stage.ordinal()),0,false,current.side,current.demo,false,
+                    current.online,rows,"Архив","",stage);
+        }
+    }
+
+    private static void directory(Directory directory, Supplier<NetworkEvent.Context> context) {
+        var ctx = context.get();
+        var connection = ctx.getNetworkManager();
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHubReactor.receive(connection, directory)));
+        ctx.setPacketHandled(true);
     }
 
     record Action(UUID window, int sequence, int index, int amount) {
@@ -142,7 +200,7 @@ public final class HubReactorNetwork {
 
     public record Query(UUID window, Tab tab, int scope, int page) {
         public Query {
-            if (scope < 0 || scope > HubReactorScores.BOTH || page < 0 || page > 4000
+            if (scope < 0 || scope > HubReactorScores.BOTH || page < 0 || page > (HubReactorScores.MAX_ENTRIES-1)/HubReactorScores.SIZE
                     || (tab == Tab.MINE && page != 0)
                     || ((tab == Tab.MINE || tab == Tab.HISTORY) && scope != HubReactorScores.BOTH))
                 throw new DecoderException("Invalid project statistics query");
@@ -162,7 +220,7 @@ public final class HubReactorNetwork {
         public Report {
             if (page.materials().size() != (query.tab == Tab.MINE ? Material.values().length : 0)
                     || page.ranks().size() > HubReactorScores.SIZE || page.history().size() > HubReactorScores.SIZE
-                    || page.count() < 0 || page.count() > 20000 || page.place() < 0 || page.deliveries() < 0)
+                    || page.count() < 0 || page.count() > HubReactorScores.MAX_ENTRIES || page.place() < 0 || page.deliveries() < 0)
                 throw new DecoderException("Invalid project statistics page");
         }
         void encode(FriendlyByteBuf b) {
@@ -270,12 +328,22 @@ public final class HubReactorNetwork {
     static final class Window {
         final UUID token = UUID.randomUUID();
         final UUID project;
+        final List<UUID> archive = new ArrayList<>();
         int sequence;
         long expires;
         long nextPoll;
         long nextStats;
 
         Window(UUID project) { this.project = project; }
+
+        HubReactorPlan resolve(HubReactorPlan plan, UUID token) {
+            if (plan == null || !plan.site.id().equals(project)) return null;
+            if (this.token.equals(token)) return plan;
+            int index = archive.indexOf(token);
+            if (index < 0) return null;
+            while (plan != null && plan.project.ordinal() > index) plan = plan.previous;
+            return plan;
+        }
 
         boolean consume(Action action, long now) {
             if (!token.equals(action.window) || expires <= now) return false;
@@ -301,42 +369,55 @@ public final class HubReactorNetwork {
 
         boolean open(ServerPlayer player, HubReactor service) {
             var plan = service.progress();
-            if (plan == null || !plan.site.gui() || player.connection == null
-                    || !CHANNEL.isRemotePresent(player.connection.connection)) return false;
-            var w = new Window(plan.site.id());
+            if (player.connection == null || !CHANNEL.isRemotePresent(player.connection.connection)
+                    || (plan != null && !plan.site.gui())) return false;
+            if (!CHAIN.isRemotePresent(player.connection.connection)
+                    && (plan == null || plan.project != HubReactorChain.REACTOR)) return false;
+            replace(player, service, null);
+            return true;
+        }
+
+        private void replace(ServerPlayer player, HubReactor service, Window old) {
+            var plan = service.progress();
+            var w = new Window(plan == null ? null : plan.site.id());
+            if (plan != null)
+                for (int i = 0; i < plan.project.ordinal(); i++) w.archive.add(UUID.randomUUID());
             w.expires = service.clock() + 400;
             windows.put(player, w);
-            send(player, service, w, true, "");
-            return true;
+            send(player, service, w, old == null, "", old == null ? w.token : old.token);
         }
 
         void handle(ServerPlayer player, HubReactor service, Action action) {
             Window w = windows.get(player);
             if (w == null || !w.consume(action, service.clock())) return;
             var plan = service.progress();
-            if (plan == null || !w.project.equals(plan.site.id())) {
+            if (!java.util.Objects.equals(w.project, plan == null ? null : plan.site.id())) {
+                if (plan != null && plan.site.gui() && CHAIN.isRemotePresent(player.connection.connection)) {
+                    replace(player, service, w);
+                    return;
+                }
                 windows.remove(player);
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Проект сменился. Открой /project заново."));
                 return;
             }
-            String text = action.index < 0 ? "" : service.give(player, action.amount, Material.values()[action.index]);
-            send(player, service, w, false, text);
+            String text = action.index < 0 || plan == null ? "" : service.give(player, action.amount, Material.values()[action.index]);
+            send(player, service, w, false, text, w.token);
         }
 
         void notify(ServerPlayer player, HubReactor service, String message) {
             Window w = windows.get(player);
-            if (w != null && service.progress() != null && w.project.equals(service.progress().site.id()))
-                send(player, service, w, false, message);
+            if (w != null && service.progress() != null && service.progress().site.id().equals(w.project))
+                send(player, service, w, false, message, w.token);
         }
 
         void stats(ServerPlayer player, HubReactor service, Query query) {
             Window w = windows.get(player);
             long now = service.clock();
-            var plan = service.progress();
-            if (w == null || !w.token.equals(query.window) || w.expires <= now || w.nextStats > now
-                    || plan == null || !w.project.equals(plan.site.id()) || !supportsScores(player.connection.connection)) return;
+            if (w == null || w.expires <= now || w.nextStats > now || !supportsScores(player.connection.connection)) return;
+            var plan = w.resolve(service.progress(), query.window);
+            if (plan == null) return;
             w.nextStats = now + 3;
-            var board = service.standings();
+            var board = service.standings(plan);
             if (board == null) return;
             Page page = board.page(player.getUUID(), query.tab, query.scope, query.page, id -> {
                 var online = player.server.getPlayerList().getPlayer(id);
@@ -351,17 +432,20 @@ public final class HubReactorNetwork {
             SCORES.send(PacketDistributor.PLAYER.with(() -> player), new Report(query, page));
         }
 
-        private void send(ServerPlayer player, HubReactor service, Window w, boolean open, String text) {
+        private void send(ServerPlayer player, HubReactor service, Window w, boolean open, String text, UUID replaces) {
             var plan = service.progress();
-            int side = service.settings.lobby() ? -1 : plan.side(service.settings.node());
+            int side = service.settings.lobby() ? -1 : service.settings.defaultGame().equals(service.settings.node()) ? 0 : 1;
             List<Row> rows = new ArrayList<>();
             for (Material m : Material.values()) {
-                int count = side < 0 ? 0 : HubReactorEscrow.stock(player, m).count();
-                rows.add(new Row(plan.total(0, m), plan.total(1, m), count));
+                int count = side < 0 || plan == null ? 0 : HubReactorEscrow.stock(player, m).count();
+                rows.add(plan == null ? new Row(0,0,0) : new Row(plan.total(0, m), plan.total(1, m), count));
             }
-            var frame = new Frame(w.token, w.sequence, open, side, plan.site.demo(), plan.site.paused(),
-                    service.fresh(), rows, service.blocked(player), text);
-            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), frame);
+            var frame = new Frame(w.token, w.sequence, open, side, plan != null && plan.site.demo(), plan == null || plan.site.paused(),
+                    service.fresh(), rows, service.blocked(player), text, plan == null ? HubReactorChain.REACTOR : plan.project);
+            if (CHAIN.isRemotePresent(player.connection.connection))
+                CHAIN.send(PacketDistributor.PLAYER.with(() -> player), new Directory(frame, plan != null, w.archive, replaces));
+            else if (frame.project() == HubReactorChain.REACTOR)
+                CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), frame);
         }
     }
 }

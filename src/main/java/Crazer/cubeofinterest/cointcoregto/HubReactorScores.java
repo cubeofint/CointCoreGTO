@@ -15,6 +15,15 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.*;
 /** Built once per changed project on the reactor worker. Only one viewer-specific page leaves the server. */
 public final class HubReactorScores {
     public static final int BOTH = 2, SIZE = 5;
+    // At most one accepted receipt per unit, across both sides of the largest bill.
+    static final int MAX_ENTRIES = HubReactorChain.ALL.stream().mapToInt(stage -> {
+        int full = 0, demo = 0;
+        for (var mat : Material.values()) {
+            full += stage.goal(mat,false);
+            demo += stage.goal(mat,true);
+        }
+        return 2 * Math.max(full,demo);
+    }).max().orElseThrow();
     public enum Tab { MINE, PLAYERS, TEAMS, HISTORY }
     public record Counts(int normal, int expert) {
         public int total(int scope) { return scope == BOTH ? normal + expert : scope == 0 ? normal : expert; }
@@ -53,13 +62,18 @@ public final class HubReactorScores {
     private final Map<TeamKey, Tally> teams = new HashMap<>();
     private final List<List<Tally>> playerBoards = new ArrayList<>(), teamBoards = new ArrayList<>();
     private final boolean demo;
+    private final HubReactorChain project;
 
-    HubReactorScores(boolean demo) { this.demo = demo; }
+    HubReactorScores(boolean demo) { this(demo, HubReactorChain.REACTOR); }
+    HubReactorScores(boolean demo, HubReactorChain project) {
+        this.demo = demo;
+        this.project = project;
+    }
 
     // Receipts arrive in reverse chronological order so the latest known name wins.
     void add(UUID id, Author author, int side, Material mat, int accepted, long time) {
         if (accepted <= 0) return;
-        int points = mat.points(demo, accepted);
+        int points = project.points(mat, demo, accepted);
         Player player = players.computeIfAbsent(id, Player::new);
         if (player.name.isEmpty()) player.name = author.name();
         player.points[side] += points;

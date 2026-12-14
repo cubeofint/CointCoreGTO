@@ -64,6 +64,17 @@ public final class HubReactorCommands {
                     })));
         }
         root.then(start.then(gui));
+        var next = Commands.literal("next").requires(HubReactorCommands::admin);
+        for (HubReactorChain stage : HubReactorChain.ALL) {
+            if (stage == HubReactorChain.REACTOR) continue;
+            next.then(Commands.literal(stage.key).executes(ctx -> {
+                var source = ctx.getSource();
+                if (!admin(source)) return 0;
+                HubReactor.get(source.getServer()).advance(stage, text -> reply(source, text));
+                return 1;
+            }));
+        }
+        root.then(next);
         root.then(Commands.literal("dismantle").requires(HubReactorCommands::admin)
                 .then(Commands.argument("center", BlockPosArgument.blockPos()).executes(ctx -> {
                     var source = ctx.getSource();
@@ -113,14 +124,15 @@ public final class HubReactorCommands {
     private static int status(CommandSourceStack source) {
         var reactor = HubReactor.get(source.getServer());
         if (reactor == null) return 0;
-        if (!reactor.fresh()) return reply(source, "Реактор · Ожидание ответа общей базы.");
+        if (!reactor.fresh()) return reply(source, "Мировые проекты · Ожидание ответа общей базы.");
         var plan = reactor.progress();
         if (plan == null) {
             if (admin(source)) reply(source, "/project start gui demo|full");
             return reply(source, "Реактор · Стройка ещё не началась.");
         }
         var site = plan.site;
-        reply(source, "§bРеактор §7· §f" + (site.gui() ? "GUI · " : "") + (site.demo() ? "Демо" : "Полный") + " · собрано " + plan.overall() / 100
+        reply(source, "§b" + plan.project.title + " §7· §f" + (site.gui() ? "Этап " + (plan.project.ordinal()+1) + "/" +
+                HubReactorChain.ALL.size() + " · " : "") + (site.demo() ? "Демо" : "Полный") + " · собрано " + plan.overall() / 100
                 + "%" + (site.paused() ? " §c· Пауза" : ""));
         reply(source, "§bNormal " + meter(plan.progress(0), "§b") + "  §6Expert " + meter(plan.progress(1), "§6"));
         for (Material mat : Material.values()) {
@@ -128,7 +140,13 @@ public final class HubReactorCommands {
             reply(source, mat.label + "  §b" + plan.total(0, mat) + "/" + need + "  §6" + plan.total(1, mat) + "/" + need);
         }
         if (reactor.builder != null) {
-            if (site.gui()) return reply(source, plan.complete() ? "Ядро запущено" : "Поставки принимают Normal и Expert.");
+            if (site.gui()) {
+                if (site.paused()) return reply(source, "Сбор приостановлен.");
+                if (!plan.complete()) return reply(source, "Поставки принимают Normal и Expert.");
+                var next = plan.project.next();
+                if (next == null) return reply(source, "Все мировые проекты завершены.");
+                return reply(source, "Следующий проект · " + next.title + (admin(source) ? " · /project next " + next.key : ""));
+            }
             if (site.demo() && site.paused() && admin(source)) reply(source, "/project start gui demo|full");
             return reply(source, "Центр · " + site.x() + " " + site.y() + " " + site.z()
                     + (site.paused() ? "" : " · " + reactor.builder.status()));
