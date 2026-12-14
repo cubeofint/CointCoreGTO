@@ -1,0 +1,288 @@
+package Crazer.cubeofinterest.cointcoregto;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Callable;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.*;
+
+@Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+public final class HubReactor {
+    private static final Logger LOG = LogManager.getLogger("CointCoreGTO:Reactor");
+    private static volatile HubReactor active;
+
+    final MinecraftServer server;
+    final HubConfig.Settings settings;
+    final HubReactorSite builder;
+    private final HubReactorStore store;
+    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(64), task -> {
+                Thread thread = new Thread(task, "CointCoreGTO-Reactor");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private final Set<UUID> busy = new HashSet<>();
+    private final Map<UUID, Long> cooldown = new HashMap<>();
+    private long tick, nextRead, lastRead = -1000, nextWarning;
+    private boolean reading, changing;
+    private HubReactorPlan progress;
+
+    private HubReactor(MinecraftServer server, HubConfig.Settings settings, ClusterConfig cluster) {
+        this.server = server;
+        this.settings = settings;
+        this.builder = settings.lobby() ? HubReactorSite.get(server.overworld()) : null;
+        this.store = new HubReactorStore(() -> HubStore.connect(cluster), settings.hub(), settings.defaultGame(), settings.expert());
+    }
+
+    static HubReactor get(MinecraftServer server) {
+        HubReactor service = active;
+        return service != null && service.server == server ? service : null;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void start(ServerStartedEvent event) {
+        if (!event.getServer().isDedicatedServer() || !HubService.enabled(event.getServer())) return;
+        try {
+            var cluster = ClusterConfig.load();
+            var s = HubConfig.read(cluster);
+            if (s.expert().isEmpty() || s.defaultGame().isEmpty() || s.defaultGame().equals(s.hub())) return;
+            if (!s.lobby() && !s.node().equals(s.defaultGame()) && !s.expertNode(s.node())) return;
+            active = new HubReactor(event.getServer(), s, cluster);
+            LOG.info("Reactor project ready on {}", s.node());
+        } catch (Exception failure) {
+            LOG.error("Cannot initialize the reactor project", failure);
+        }
+    }
+
+    @SubscribeEvent
+    public static void stop(ServerStoppingEvent event) {
+        var reactor = get(event.getServer());
+        if (reactor == null) return;
+        active = null;
+        // Pending receipts survive shutdown in player data and are retried on that node.
+        reactor.worker.shutdownNow();
+    }
+
+    @SubscribeEvent
+    public static void onTick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        var reactor = get(event.getServer());
+        if (reactor != null) reactor.update();
+    }
+
+    private void update() {
+        tick++;
+        if (!reading && tick >= nextRead) {
+            reading = true;
+            nextRead = tick + (progress == null ? 120 : 60);
+            async(store::read, snapshot -> {
+                reading = false;
+                accept(snapshot);
+            }, () -> {
+                reading = false;
+                nextRead = tick + 200;
+                lastRead = -1000;
+            });
+        }
+        if (!fresh()) return;
+        if (builder != null) {
+            if (tick % 4 == 0 && !changing && progress != null && !progress.site.paused())
+                builder.tick(server.overworld(), progress, tick);
+        } else if (tick % 40 == 0) {
+            cooldown.entrySet().removeIf(entry -> entry.getValue() <= tick);
+            for (var player : server.getPlayerList().getPlayers()) {
+                UUID user = player.getUUID();
+                if (busy.contains(user) || cooldown.containsKey(user) || !canUseInventory(player)) continue;
+                if (HubReactorEscrow.pending(player)) {
+                    submit(player);
+                    break;
+                }
+            }
+        }
+    }
+
+    boolean fresh() { return tick - lastRead <= 320; }
+    HubReactorPlan progress() { return progress; }
+
+    private void accept(HubReactorPlan snapshot) {
+        lastRead = tick;
+        var previous = progress;
+        progress = snapshot;
+        if (builder != null && (snapshot == null || !snapshot.sameBuild(previous))) builder.changed();
+        if (snapshot == null || previous == null || !snapshot.site.id().equals(previous.site.id())) return;
+        if (snapshot.overall() / 2500 > previous.overall() / 2500) {
+            String text = snapshot.complete() ? "Все материалы собраны! Финальная сборка в хабе."
+                    : "Собрано " + snapshot.overall() / 100 + "% материалов. /project";
+            server.getPlayerList().broadcastSystemMessage(Component.literal("Реактор · " + text)
+                    .withStyle(ChatFormatting.AQUA), false);
+        }
+    }
+
+    void create(BlockPos pos, boolean demo, Consumer<String> message) {
+        if (!settings.lobby() || !fresh() || changing || progress != null) {
+            message.accept("Проект уже существует или база ещё не готова. Проверь /project.");
+            return;
+        }
+        String issue = HubReactorSite.check(server.overworld(), pos);
+        if (issue != null) {
+            message.accept(issue);
+            return;
+        }
+        UUID id;
+        try {
+            id = builder.bind(server.overworld());
+        } catch (java.io.IOException error) {
+            warn(error);
+            message.accept("Не удалось сохранить привязку к миру. Стройка не запущена.");
+            return;
+        }
+        var site = new Site(id, pos.getX(), pos.getY(), pos.getZ(), demo, false);
+        change(() -> store.create(site), "Стройка началась на " + pos.toShortString(), message);
+    }
+
+    void pause(boolean paused, Consumer<String> message) {
+        if (!settings.lobby() || !fresh() || changing || progress == null || (!paused && !builder.matches(progress.site.id()))) {
+            message.accept("Проверь состояние проекта и привязку мира через /project.");
+            return;
+        }
+        UUID id = progress.site.id();
+        change(() -> store.pause(id, paused), paused ? "Стройка и сбор приостановлены." : "Стройка продолжена.", message);
+    }
+
+    private void change(Callable<HubReactorPlan> query, String success, Consumer<String> message) {
+        changing = true;
+        async(query, result -> {
+            changing = false;
+            accept(result);
+            message.accept(success);
+        }, () -> {
+            changing = false;
+            nextRead = 0;
+            lastRead = -1000;
+            message.accept("Нет подтверждения от базы. Проверь /project перед повтором.");
+        });
+    }
+
+    private static boolean canUseInventory(ServerPlayer player) {
+        return player.isAlive() && !player.isRemoved() && !player.isSpectator()
+                && player.containerMenu == player.inventoryMenu && player.inventoryMenu.getCarried().isEmpty()
+                && !ClusterTransferGuard.isLocked(player);
+    }
+
+    String give(ServerPlayer player, int requested) {
+        if (settings.lobby()) return "Материалы принимают на Normal и Expert.";
+        if (!fresh()) return "Нет свежего ответа от базы. Инвентарь не изменён.";
+        if (progress == null || progress.site.paused()) return "Сбор материалов закрыт.";
+        if (player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL || !canUseInventory(player))
+            return "Для сдачи нужен режим выживания. Закрой меню и дождись конца перехода.";
+        if (busy.contains(player.getUUID()) || HubReactorEscrow.pending(player))
+            return "Предыдущая поставка ещё обрабатывается. Для возврата оставь свободную ячейку.";
+        if (cooldown.getOrDefault(player.getUUID(), 0L) > tick) return "Подожди пару секунд перед новой поставкой.";
+        String item = HubReactorEscrow.item(player.getMainHandItem());
+        Material mat;
+        try { mat = Material.find(item); }
+        catch (IllegalArgumentException unknown) { return "Возьми обычный материал из списка /project в основную руку."; }
+        int remaining = progress.remaining(progress.side(settings.node()), mat);
+        if (remaining == 0) return "На этом сервере материал уже собран.";
+        int amount = Math.min(64, Math.min(remaining, player.getMainHandItem().getCount()));
+        if (requested > 0) amount = Math.min(amount, requested);
+        var delivery = new Delivery(UUID.randomUUID(), progress.site.id(), player.getUUID(), settings.node(), item, amount);
+        try {
+            HubReactorEscrow.take(player, delivery);
+        } catch (RuntimeException failure) {
+            LOG.error("Could not prepare reactor receipt {}", delivery.id(), failure);
+            return "Не удалось подготовить поставку. Проверь /project.";
+        }
+        submit(player);
+        return "На проверке · " + mat.label + " × " + amount;
+    }
+
+    private void submit(ServerPlayer player) {
+        UUID id = player.getUUID();
+        cooldown.put(id, tick + 300);
+        HubReactorEscrow.Ticket ticket;
+        try {
+            ticket = HubReactorEscrow.save(player);
+            if (!settings.node().equals(ticket.delivery().node())) throw new IllegalStateException("Different delivery node");
+        } catch (RuntimeException error) {
+            warn(error);
+            return;
+        }
+        busy.add(id);
+        async(() -> {
+            ticket.verify();
+            return store.deliver(ticket.delivery());
+        }, result -> {
+            busy.remove(id);
+            accept(result.progress());
+            var current = server.getPlayerList().getPlayer(id);
+            if (current == null || !canUseInventory(current)) return;
+            if (!HubReactorEscrow.finish(current, ticket, result.accepted())) {
+                current.sendSystemMessage(Component.literal("Реактор · Освободи ячейку для возврата. Повтор через 15 секунд."));
+                return;
+            }
+            cooldown.put(id, tick + 40);
+            int refund = ticket.delivery().amount() - result.accepted();
+            current.sendSystemMessage(Component.literal("Реактор · Принято " + result.accepted()
+                    + (refund > 0 ? " · возвращено " + refund : "") + " · всего " + progress.overall() / 100 + "%")
+                    .withStyle(ChatFormatting.GREEN));
+        }, () -> {
+            busy.remove(id);
+            var current = server.getPlayerList().getPlayer(id);
+            if (current != null) current.sendSystemMessage(Component.literal(
+                    "Реактор · Нет подтверждения. Сохранили номер поставки, повторим автоматически."));
+        });
+    }
+
+    private void warn(Throwable error) {
+        if (tick < nextWarning) return;
+        nextWarning = tick + 1200;
+        LOG.warn("Reactor operation failed on {}", settings.node(), error);
+    }
+
+    private <T> void async(Callable<T> task, Consumer<T> success, Runnable fail) {
+        try {
+            worker.execute(() -> {
+                try {
+                    T result = task.call();
+                    callback(() -> success.accept(result));
+                } catch (Exception | LinkageError error) {
+                    callback(() -> { warn(error); fail.run(); });
+                }
+            });
+        } catch (RejectedExecutionException full) {
+            fail.run();
+        }
+    }
+
+    private void callback(Runnable action) {
+        if (active == this) server.execute(() -> {
+            if (active != this) return;
+            try { action.run(); }
+            catch (RuntimeException error) { warn(error); }
+        });
+    }
+}

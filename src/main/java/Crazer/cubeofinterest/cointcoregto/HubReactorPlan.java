@@ -1,0 +1,92 @@
+package Crazer.cubeofinterest.cointcoregto;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+
+/** One pilot project per hub. Each node supplies its own half, without transferring items. */
+final class HubReactorPlan {
+    enum Material {
+        IRON("Железо", 8, 5000, "minecraft:iron_ingot"),
+        COPPER("Медь", 4, 2500, "minecraft:copper_ingot"),
+        STEEL("Стальные пластины", 2, 1000, "gtceu:steel_plate", "ad_astra:steel_plate"),
+        CIRCUIT("Электронные схемы", 1, 250, "gtceu:basic_electronic_circuit"),
+        MOTOR("Двигатели LV", 1, 50, "gtceu:lv_electric_motor");
+
+        final String label;
+        final List<String> ids;
+        private final int demo, full;
+
+        Material(String label, int demo, int full, String... ids) {
+            this.label = label;
+            this.demo = demo;
+            this.full = full;
+            this.ids = List.of(ids);
+        }
+
+        int goal(boolean small) { return small ? demo : full; }
+
+        static Material find(String item) {
+            for (Material m : values()) if (m.ids.contains(item)) return m;
+            throw new IllegalArgumentException("Unknown project item");
+        }
+    }
+
+    record Site(UUID id, int x, int y, int z, boolean demo, boolean paused) {}
+
+    record Delivery(UUID id, UUID project, UUID player, String node, String item, int amount) {
+        Delivery {
+            Material.find(item);
+            if (amount < 1 || amount > 64 || node.isBlank()) throw new IllegalArgumentException("Invalid delivery");
+        }
+        Material material() { return Material.find(item); }
+    }
+
+    record Result(int accepted, HubReactorPlan progress) {}
+
+    final Site site;
+    private final String[] nodes;
+    private final int[][] amounts = new int[2][Material.values().length];
+
+    HubReactorPlan(Site site, String normal, String expert) {
+        if (normal.isBlank() || expert.isBlank() || normal.equals(expert)) throw new IllegalArgumentException("Invalid game nodes");
+        this.site = site;
+        this.nodes = new String[]{normal, expert};
+    }
+
+    int side(String node) {
+        if (nodes[0].equals(node)) return 0;
+        if (nodes[1].equals(node)) return 1;
+        throw new IllegalArgumentException("Not a participating game node");
+    }
+
+    int total(int side, Material mat) { return amounts[side][mat.ordinal()]; }
+    int goal(Material mat) { return mat.goal(site.demo()); }
+    int remaining(int side, Material mat) { return goal(mat) - total(side, mat); }
+
+    void credit(String node, Material mat, int count) {
+        int side = side(node);
+        if (count < 0 || count > remaining(side, mat)) throw new IllegalArgumentException("Invalid project totals");
+        amounts[side][mat.ordinal()] += count;
+    }
+
+    int accept(Delivery delivery) {
+        if (!site.id().equals(delivery.project())) throw new IllegalArgumentException("Different project");
+        int take = site.paused() ? 0 : Math.min(delivery.amount(), remaining(side(delivery.node()), delivery.material()));
+        credit(delivery.node(), delivery.material(), take);
+        return take;
+    }
+
+    // Equal weight per material. Never round a partly paid half to completion.
+    int progress(int side) {
+        int sum = 0;
+        for (Material mat : Material.values()) sum += 2000 * total(side, mat) / goal(mat);
+        return sum;
+    }
+
+    int overall() { return (progress(0) + progress(1)) / 2; }
+    boolean complete() { return overall() == 10000; }
+    boolean sameBuild(HubReactorPlan other) {
+        return other != null && site.equals(other.site) && Arrays.deepEquals(amounts, other.amounts);
+    }
+}

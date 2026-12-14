@@ -1,0 +1,115 @@
+package Crazer.cubeofinterest.cointcoregto;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Material;
+
+@Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+public final class HubReactorCommands {
+    private HubReactorCommands() {}
+
+    @SubscribeEvent
+    public static void register(RegisterCommandsEvent event) {
+        var root = Commands.literal("project")
+                .requires(s -> HubReactor.get(s.getServer()) != null)
+                .executes(ctx -> status(ctx.getSource()))
+                .then(Commands.literal("give").requires(s -> s.getEntity() instanceof ServerPlayer
+                                && !HubService.isLobby(s.getServer()))
+                        .executes(ctx -> give(ctx, 0))
+                        .then(Commands.argument("amount", IntegerArgumentType.integer(1, 64))
+                                .executes(ctx -> give(ctx, IntegerArgumentType.getInteger(ctx, "amount")))))
+                .then(Commands.literal("check").requires(HubReactorCommands::admin)
+                        .then(Commands.argument("center", BlockPosArgument.blockPos()).executes(ctx -> {
+                            if (!admin(ctx.getSource())) return 0;
+                            var position = BlockPosArgument.getBlockPos(ctx, "center");
+                            String issue = HubReactorSite.check(ctx.getSource().getLevel(), position);
+                            return reply(ctx.getSource(), issue != null ? issue :
+                                    "Свободно · от " + position.offset(-6, 0, -6).toShortString()
+                                            + " до " + position.offset(6, 14, 6).toShortString());
+                        })));
+        var start = Commands.literal("start").requires(HubReactorCommands::admin);
+        for (String size : new String[]{"demo", "full"}) {
+            start.then(Commands.literal(size).then(Commands.argument("center", BlockPosArgument.blockPos())
+                    .executes(ctx -> {
+                        var source = ctx.getSource();
+                        if (!admin(source)) return 0;
+                        HubReactor.get(source.getServer()).create(BlockPosArgument.getBlockPos(ctx, "center"),
+                                size.equals("demo"), text -> reply(source, text));
+                        return 1;
+                    })));
+        }
+        root.then(start);
+        for (String action : new String[]{"pause", "resume"}) {
+            root.then(Commands.literal(action).requires(HubReactorCommands::admin).executes(ctx -> {
+                var source = ctx.getSource();
+                if (!admin(source)) return 0;
+                HubReactor.get(source.getServer()).pause(action.equals("pause"), text -> reply(source, text));
+                return 1;
+            }));
+        }
+        event.getDispatcher().register(root);
+    }
+
+    private static boolean admin(CommandSourceStack source) {
+        return source.hasPermission(3) && HubReactor.get(source.getServer()) != null
+                && HubService.isLobby(source.getServer()) && source.getLevel().dimension() == Level.OVERWORLD;
+    }
+
+    private static int reply(CommandSourceStack source, String text) {
+        source.sendSuccess(() -> Component.literal(text), false);
+        return 1;
+    }
+
+    private static String meter(int basisPoints, String color) {
+        int filled = basisPoints / 1000;
+        return color + "|".repeat(filled) + "§8" + "|".repeat(10 - filled) + color + " " + basisPoints / 100 + "%";
+    }
+
+    private static int give(CommandContext<CommandSourceStack> ctx, int amount) throws CommandSyntaxException {
+        var source = ctx.getSource();
+        var reactor = HubReactor.get(source.getServer());
+        return reactor == null ? 0 : reply(source, reactor.give(source.getPlayerOrException(), amount));
+    }
+
+    private static int status(CommandSourceStack source) {
+        var reactor = HubReactor.get(source.getServer());
+        if (reactor == null) return 0;
+        if (!reactor.fresh()) return reply(source, "Реактор · Ожидание ответа общей базы.");
+        var plan = reactor.progress();
+        if (plan == null) {
+            if (admin(source)) reply(source, "/project check <x> <y> <z> · /project start demo|full <x> <y> <z>");
+            return reply(source, "Реактор · Стройка ещё не началась.");
+        }
+        var site = plan.site;
+        reply(source, "§bРеактор §7· §f" + (site.demo() ? "Демо" : "Полный") + " · собрано " + plan.overall() / 100
+                + "%" + (site.paused() ? " §c· Пауза" : ""));
+        reply(source, "§bNormal " + meter(plan.progress(0), "§b") + "  §6Expert " + meter(plan.progress(1), "§6"));
+        for (Material mat : Material.values()) {
+            int need = plan.goal(mat);
+            reply(source, mat.label + "  §b" + plan.total(0, mat) + "/" + need + "  §6" + plan.total(1, mat) + "/" + need);
+        }
+        if (reactor.builder != null) {
+            return reply(source, "Центр · " + site.x() + " " + site.y() + " " + site.z()
+                    + (site.paused() ? "" : " · " + reactor.builder.status()));
+        }
+        if (source.getEntity() instanceof ServerPlayer p && HubReactorEscrow.pending(p))
+            return reply(source, "Ждём подтверждения поставки. Для возврата оставь свободную ячейку.");
+        if (!site.paused() && !plan.complete()) {
+            if (plan.progress(plan.side(reactor.settings.node())) == 10000)
+                return reply(source, "Все материалы этой ноды собраны. Ждём вторую половину.");
+            reply(source, "/project give [число] · Сдать из основной руки. Без числа — до одной стопки.");
+        }
+        return 1;
+    }
+}
