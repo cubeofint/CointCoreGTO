@@ -30,6 +30,10 @@ public final class HubReactorCommands {
                     return status(source);
                 })
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(Commands.literal("architect").requires(HubReactorCommands::admin)
+                        .executes(ctx -> HubReactorArchitect.open(ctx.getSource().getPlayerOrException(),true)))
+                .then(Commands.literal("blueprints").requires(HubReactorCommands::admin)
+                        .executes(ctx -> HubReactorArchitect.open(ctx.getSource().getPlayerOrException(),false)))
                 .then(Commands.literal("admin").requires(s -> s.getEntity() instanceof ServerPlayer player
                                 && HubReactorAdmin.allowed(player))
                         .executes(ctx -> {
@@ -152,6 +156,8 @@ public final class HubReactorCommands {
     private static int status(CommandSourceStack source) {
         var reactor = HubReactor.get(source.getServer());
         if (reactor == null) return 0;
+        if (reactor.installation != null && !reactor.installation.status().isEmpty())
+            reply(source, "Площадка реактора · " + reactor.installation.status());
         if (!reactor.fresh()) return reply(source, "Мировые проекты · Ожидание ответа общей базы.");
         var plan = reactor.progress();
         if (plan == null) {

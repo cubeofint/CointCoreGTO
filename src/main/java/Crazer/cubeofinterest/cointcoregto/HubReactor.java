@@ -39,6 +39,8 @@ public final class HubReactor {
     final MinecraftServer server;
     final HubConfig.Settings settings;
     final HubReactorSite builder;
+    final HubReactorWorldSite installation;
+    final HubReactorArchitect architect;
     final HubReactorStore store;
     final HubReactorAdmin admin = new HubReactorAdmin();
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
@@ -68,6 +70,8 @@ public final class HubReactor {
         this.server = server;
         this.settings = settings;
         this.builder = settings.lobby() ? HubReactorSite.get(server.overworld()) : null;
+        this.installation = settings.lobby() ? HubReactorWorldSite.get(server.overworld()) : null;
+        this.architect = settings.lobby() ? new HubReactorArchitect(this) : null;
         this.store = new HubReactorStore(() -> HubStore.connect(cluster), settings.hub(), settings.defaultGame(), settings.expert());
         this.grid = new HubReactorGridService(this, new HubReactorGridStore(store));
         this.expeditions = new HubReactorExpeditionService(this,new HubReactorExpeditionStore(store));
@@ -100,6 +104,7 @@ public final class HubReactor {
         var reactor = get(event.getServer());
         if (reactor == null) return;
         active = null;
+        if (reactor.architect != null) reactor.architect.library.flush();
         // Pending receipts survive shutdown in player data and are retried on that node.
         reactor.worker.shutdownNow();
     }
@@ -131,6 +136,8 @@ public final class HubReactor {
         }
         grid.tick();
         expeditions.tick();
+        if (installation != null) installation.tick(this, changing);
+        if (architect != null) architect.tick(changing);
         if (!fresh()) return;
         if (builder != null) {
             if (tick % 4 == 0 && !changing && progress != null && !progress.site.gui() && !progress.site.paused())
@@ -160,6 +167,7 @@ public final class HubReactor {
     }
 
     boolean fresh() { return tick - lastRead <= 320; }
+    boolean readyToMount() { return fresh() && !changing; }
 
     @SubscribeEvent
     public static void onJoin(PlayerEvent.PlayerLoggedInEvent event) {

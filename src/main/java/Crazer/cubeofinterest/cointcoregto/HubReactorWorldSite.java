@@ -1,0 +1,407 @@
+package Crazer.cubeofinterest.cointcoregto;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.AABB;
+import org.apache.logging.log4j.LogManager;
+
+import java.io.IOException;
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import static Crazer.cubeofinterest.cointcoregto.HubReactorBlueprint.*;
+import static Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.*;
+
+/** Physical installation of a GUI run. Coordinates and ownership belong to this overworld, never to SQL. */
+final class HubReactorWorldSite extends SavedData {
+    private static final String FILE="coint_hub_reactor_site";
+    private static final int BATCH=48, SCAN=512;
+    private static final int FLAGS=Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
+    private static final int LAYOUT=PARTS.hashCode();
+
+    private UUID run;
+    private BlockPos center=BlockPos.ZERO;
+    private int turns;
+    private final BitSet owned=new BitSet();
+    private boolean paused, removing, incompatible;
+    private boolean occupied;
+    private CompoundTag original;
+    private int cursor, normal, expert;
+    private long nextWork;
+    private String issue="", obstruction="";
+    private State last=State.HIDDEN;
+    private final Map<String,BlockState> palette=new HashMap<>();
+    private record Permit(UUID token, UUID run, BlockPos center, int turns, boolean bound, long expires) {
+        boolean accepts(Request req, UUID current, boolean mounted, long tick) {
+            return expires>=tick && token.equals(req.token()) && run.equals(current) && bound==mounted
+                    && center.equals(req.center()) && turns==req.turns();
+        }
+    }
+    private final Map<ServerPlayer,Permit> permits=new HashMap<>();
+    private final Map<ServerPlayer,Long> cooldown=new HashMap<>();
+
+    static HubReactorWorldSite get(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(HubReactorWorldSite::load,HubReactorWorldSite::new,FILE);
+    }
+
+    static HubReactorWorldSite load(CompoundTag tag) {
+        var site=new HubReactorWorldSite();
+        if (!tag.hasUUID("Run")) return site;
+        site.run=tag.getUUID("Run");
+        site.center=BlockPos.of(tag.getLong("Center"));
+        site.turns=tag.getInt("Turns");
+        site.paused=tag.getBoolean("Paused");
+        site.removing=tag.getBoolean("Removing");
+        site.owned.or(BitSet.valueOf(tag.getLongArray("Owned")));
+        if (tag.getInt("Layout")!=LAYOUT || !tag.contains("Center",4) || !tag.contains("Owned",12)
+                || site.owned.length()>PARTS.size() || site.turns<0 || site.turns>3) {
+            site.incompatible=true;
+            site.original=tag.copy();
+        }
+        return site;
+    }
+
+    @Override public CompoundTag save(CompoundTag tag) {
+        if (incompatible) return original.copy();
+        if (run!=null) {
+            tag.putUUID("Run",run);
+            tag.putInt("Layout",LAYOUT);
+            tag.putLong("Center",center.asLong());
+            tag.putInt("Turns",turns);
+            tag.putBoolean("Paused",paused);
+            tag.putBoolean("Removing",removing);
+            tag.putLongArray("Owned",owned.toLongArray());
+        }
+        return tag;
+    }
+
+    // Before the first world edit, ensure the binding (or dismantle intent) reached disk.
+    private boolean persist(ServerLevel level) {
+        setDirty();
+        var file=level.getServer().getWorldPath(LevelResource.ROOT).resolve("data").resolve(FILE+".dat").toFile();
+        try {
+            save(file);
+            if (!NbtIo.readCompressed(file).getCompound("data").equals(save(new CompoundTag())))
+                throw new IOException("World site data did not persist");
+            return true;
+        } catch (IOException | RuntimeException e) {
+            LogManager.getLogger("CointCoreGTO:Reactor").error("Cannot persist reactor installation",e);
+            return false;
+        }
+    }
+
+    static BlockPos position(BlockPos base,int turns,Part part) {
+        int x=part.x(), y=part.y(), z=part.z();
+        return switch (turns) {
+            case 0 -> base.offset(x,y,z);
+            case 1 -> base.offset(-z,y,x);
+            case 2 -> base.offset(-x,y,-z);
+            case 3 -> base.offset(z,y,-x);
+            default -> throw new IllegalArgumentException("Invalid orientation");
+        };
+    }
+
+    boolean nearPiston(BlockPos pos) {
+        return run!=null && Math.abs(pos.getX()-center.getX())<=RADIUS+14
+                && Math.abs(pos.getZ()-center.getZ())<=RADIUS+14
+                && pos.getY()>=center.getY()-14 && pos.getY()<center.getY()+HEIGHT+14;
+    }
+
+    static AABB boundsAt(BlockPos p) {
+        return new AABB(p.offset(-RADIUS,0,-RADIUS),p.offset(RADIUS+1,HEIGHT,RADIUS+1));
+    }
+
+    boolean overlaps(AABB box) {
+        return run!=null && boundsAt(center).intersects(box);
+    }
+
+    boolean contains(BlockPos p) {
+        return run!=null && Math.abs((long)p.getX()-center.getX())<=RADIUS
+                && Math.abs((long)p.getZ()-center.getZ())<=RADIUS
+                && p.getY()>=center.getY() && p.getY()<center.getY()+HEIGHT;
+    }
+
+    private static String bounds(ServerLevel level,BlockPos p) {
+        if (p.getY()<level.getMinBuildHeight() || p.getY()>level.getMaxBuildHeight()-HEIGHT)
+            return "Проверь высоту. От основания нужно 40 блоков вверх.";
+        if (Math.abs((long)p.getX())>=30000000-RADIUS || Math.abs((long)p.getZ())>=30000000-RADIUS
+                || !level.getWorldBorder().isWithinBounds(p.offset(-RADIUS,0,-RADIUS))
+                || !level.getWorldBorder().isWithinBounds(p.offset(RADIUS,0,RADIUS)))
+            return "Площадка выходит за границу мира.";
+        for (int x=(p.getX()-RADIUS)>>4; x<=(p.getX()+RADIUS)>>4; x++)
+            for (int z=(p.getZ()-RADIUS)>>4; z<=(p.getZ()+RADIUS)>>4; z++)
+                if (level.getChunkSource().getChunkNow(x,z)==null) return "Не все чанки загружены. Подойди ближе.";
+        return "";
+    }
+
+    private static String check(ServerLevel level,BlockPos p) {
+        String error=bounds(level,p);
+        if (!error.isEmpty()) return error;
+        var service=HubReactor.get(level.getServer());
+        if (service!=null && service.architect!=null && service.architect.library.overlaps(boundsAt(p)))
+            return "Площадка пересекает другую стройку.";
+        BlockPos spawn=level.getSharedSpawnPos();
+        if (Math.abs(spawn.getX()-p.getX())<=RADIUS && Math.abs(spawn.getZ()-p.getZ())<=RADIUS
+                && spawn.getY()+1>=p.getY() && spawn.getY()<p.getY()+HEIGHT)
+            return "Здесь точка появления игроков. Выбери другое место.";
+        for (var pos:BlockPos.betweenClosed(p.offset(-RADIUS,0,-RADIUS),p.offset(RADIUS,HEIGHT-1,RADIUS))) {
+            if (!level.isEmptyBlock(pos) || level.getBlockEntity(pos)!=null)
+                return "Занято на "+pos.toShortString()+". Нужен воздух 31×31×40.";
+        }
+        return "";
+    }
+
+    private void reply(ServerPlayer player,UUID token,String text) {
+        send(player,new Reply(run!=null,paused,center,turns,token,text));
+    }
+
+    private void permit(ServerPlayer player,UUID id,BlockPos p,int rotation,long tick,String text) {
+        UUID token=UUID.randomUUID();
+        permits.put(player,new Permit(token,id,p,rotation,run!=null,tick+2400));
+        send(player,new Reply(run!=null,paused,p,rotation,token,text));
+    }
+
+    void handle(HubReactor service,ServerPlayer player,Request req) {
+        long tick=service.clock();
+        var level=service.server.overworld();
+        var plan=service.progress();
+        if (req.action()==Action.CHECK && cooldown.getOrDefault(player,0L)>tick) {
+            reply(player,null,"Подожди секунду перед повторной проверкой.");
+            return;
+        }
+        Permit proof=permits.remove(player);
+        if (incompatible || removing) {
+            reply(player,null,status());
+            return;
+        }
+        if (run!=null) {
+            if (req.action()!=Action.STATUS) {
+                if (proof==null || !proof.accepts(req,run,true,tick)) {
+                    permit(player,run,center,turns,tick,"Площадка изменилась. Проверь данные ещё раз.");
+                    return;
+                }
+                switch (req.action()) {
+                    case PAUSE -> paused=true;
+                    case RESUME -> paused=false;
+                    case REMOVE -> {
+                        removing=true;
+                        cursor=0;
+                        if (!persist(level)) {
+                            removing=false;
+                            setDirty();
+                            reply(player,null,"Ошибка записи мира. Разборка отменена.");
+                            return;
+                        }
+                    }
+                    default -> { reply(player,null,"Место уже выбрано."); return; }
+                }
+                permits.clear();
+                issue="";
+                nextWork=0;
+                setDirty();
+            }
+            if (removing) reply(player,null,status());
+            else permit(player,run,center,turns,tick,status());
+            return;
+        }
+        if (!service.fresh() || plan==null || !plan.site.gui()) {
+            reply(player,null,"Сначала запусти проект в GUI и дождись ответа базы.");
+            return;
+        }
+        if (req.action()==Action.STATUS) {
+            reply(player,null,"Укажи центр нижнего слоя. Нужен воздух 31×31 и 40 вверх.");
+            return;
+        }
+        if (req.action()!=Action.CHECK && (req.action()!=Action.BIND || proof==null
+                || !proof.accepts(req,plan.run,false,tick))) {
+            reply(player,null,"Повтори проверку места.");
+            return;
+        }
+        cooldown.put(player,tick+5);
+        var problem=check(level,req.center());
+        if (!problem.isEmpty()) {
+            reply(player,null,problem);
+            return;
+        }
+        if (req.action()==Action.CHECK) {
+            permit(player,plan.run,req.center(),req.turns(),tick,"Место свободно. Подтверди монтаж в течение 2 минут.");
+            return;
+        }
+        run=plan.run;
+        center=req.center().immutable();
+        turns=req.turns();
+        paused=false;
+        if (!persist(level)) {
+            clear();
+            reply(player,null,"Ошибка записи мира. Монтаж отменён.");
+            return;
+        }
+        permits.clear();
+        permit(player,run,center,turns,tick,"Площадка закреплена. Прогресс берётся из проекта.");
+    }
+
+    private void clear() {
+        run=null;
+        center=BlockPos.ZERO;
+        turns=normal=expert=cursor=0;
+        paused=removing=occupied=false;
+        issue=obstruction="";
+        nextWork=0;
+        permits.clear();
+        owned.clear();
+        setDirty();
+    }
+
+    String status() {
+        if (run==null) return "";
+        if (incompatible) return "Чертёж изменился. Монтаж и разборка заблокированы.";
+        String label=removing?"Разборка":paused?"Пауза монтажа":owned.cardinality()==PARTS.size()?"Готово":"Монтаж";
+        return label+" · "+owned.cardinality()+"/"+PARTS.size()+" · "+center.toShortString()
+                +(issue.isEmpty()?"":" · "+issue);
+    }
+
+    static HubReactorPlan reactor(HubReactorPlan current,UUID id) {
+        return current!=null && current.site.gui() && current.run.equals(id) ? current.find(id) : null;
+    }
+
+    void tick(HubReactor service,boolean changing) {
+        long tick=service.clock();
+        if (tick%100==0) {
+            permits.entrySet().removeIf(e->e.getValue().expires<tick || e.getKey().hasDisconnected());
+            cooldown.entrySet().removeIf(e->e.getValue()<=tick);
+        }
+        if (run==null || incompatible) return;
+        var level=service.server.overworld();
+        var current=service.progress();
+        var project=reactor(current,run);
+        boolean online=service.fresh() && !changing;
+        boolean halted=!removing && (paused || !online || project==null || current.site.paused());
+        if (project!=null && online && !removing && (tick%10==0 || !last.active())) {
+            int n=project.progress(0), e=project.progress(1);
+            if (n!=normal || e!=expert) {
+                normal=n;
+                expert=e;
+                nextWork=0;
+            }
+        }
+        if (halted) {
+            issue=!online?"Ждём базу":project==null?"Другой сезон":current.site.paused()?"Сбор на паузе":"";
+        } else if (tick>=nextWork && (removing || normal+expert>0)) {
+            String boundary=bounds(level,center);
+            if (boundary.isEmpty()) advance(level,tick);
+            else {
+                issue=boundary;
+                nextWork=tick+40;
+            }
+        }
+        boolean active=run!=null && project!=null && !removing;
+        boolean ready=active && normal==10000 && expert==10000 && owned.cardinality()==PARTS.size();
+        int at=ready ? (current.launch==null ? HubReactorLaunch.DURATION : Math.max(-1,current.launch.position())) : -1;
+        if (tick%40==0 || active!=last.active() || ready!=last.built() || halted!=last.paused() || occupied!=last.occupied()
+                || normal!=last.normal() || expert!=last.expert() || (at>=0)!=(last.launch()>=0)) {
+            if (!active && !last.active()) return;
+            last=active ? new State(true,center,turns,normal,expert,ready,at,halted,occupied) : State.HIDDEN;
+            for (var player:level.players()) send(player,last);
+        }
+    }
+
+    private BlockState block(Part part) {
+        return palette.computeIfAbsent(part.block(),id->
+                BuiltInRegistries.BLOCK.get(ResourceLocation.tryParse(id)).defaultBlockState());
+    }
+
+    // Skipping just one occupied cube would allow a later layer to wall a player or mob in.
+    private boolean occupied(ServerLevel level) {
+        var area=new AABB(center.offset(-RADIUS,0,-RADIUS),center.offset(RADIUS+1,HEIGHT,RADIUS+1));
+        var inside=level.getEntitiesOfClass(LivingEntity.class,area,e->e.isAlive() && !e.isSpectator());
+        occupied=!inside.isEmpty();
+        if (occupied) {
+            issue="Освободи площадку · "+inside.get(0).blockPosition().toShortString();
+            for (var entity:inside) if (entity instanceof ServerPlayer player)
+                player.displayClientMessage(Component.literal("Выйди за границы площадки, чтобы продолжить монтаж реактора."),true);
+        }
+        return occupied;
+    }
+
+    // Only the bits set by a successful setBlock can ever be removed. Never erase a replacement.
+    private void advance(ServerLevel level,long tick) {
+        int edits=0;
+        boolean checkedArea=false;
+        for (int checked=0; checked<SCAN && edits<BATCH; checked++) {
+            if (cursor>=PARTS.size()) {
+                cursor=0;
+                if (removing && owned.isEmpty()) {
+                    clear();
+                    return;
+                }
+                issue=obstruction;
+                obstruction="";
+                nextWork=tick+(issue.isEmpty()?100:20);
+                return;
+            }
+            int i=removing ? PARTS.size()-1-cursor++ : cursor++;
+            Part part=PARTS.get(i);
+            boolean ours=owned.get(i);
+            if (!ours && (removing || !part.earned(normal,expert))) continue;
+            BlockPos pos=position(center,turns,part);
+            BlockState expected=block(part), actual=level.getBlockState(pos);
+            if (expected.isAir() || expected.hasBlockEntity()) {
+                issue="Нет блока "+part.block();
+                nextWork=tick+200;
+                cursor--;
+                return;
+            }
+            if (ours && actual==expected && !actual.hasBlockEntity()) {
+                if (!removing) continue;
+                if (level.setBlock(pos,Blocks.AIR.defaultBlockState(),FLAGS)) {
+                    owned.clear(i);
+                    edits++;
+                    setDirty();
+                } else obstruction="Не удалось убрать "+pos.toShortString();
+                continue;
+            }
+            if (ours) {
+                owned.clear(i);
+                setDirty();
+            }
+            if (removing || !part.earned(normal,expert)) continue;
+            if (!checkedArea) {
+                if (occupied(level)) {
+                    cursor--;
+                    nextWork=tick+20;
+                    return;
+                }
+                checkedArea=true;
+                issue="";
+            }
+            if (!actual.isAir() || level.getBlockEntity(pos)!=null) {
+                obstruction="Занято "+pos.toShortString();
+                continue;
+            }
+            if (!level.getEntities((Entity)null,new AABB(pos),e->e.isAlive() && !e.isSpectator()).isEmpty()) {
+                obstruction="Кто-то на "+pos.toShortString();
+                continue;
+            }
+            if (level.setBlock(pos,expected,FLAGS)) {
+                edits++;
+                owned.set(i);
+                setDirty();
+            } else obstruction="Не удалось поставить "+pos.toShortString();
+        }
+    }
+}

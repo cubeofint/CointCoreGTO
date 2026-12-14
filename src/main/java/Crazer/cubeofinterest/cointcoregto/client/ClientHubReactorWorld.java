@@ -1,0 +1,456 @@
+package Crazer.cubeofinterest.cointcoregto.client;
+
+import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubReactorLaunch;
+import Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.State;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FastColor;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.joml.Vector3f;
+
+import static java.lang.Math.*;
+
+/** The moving parts occupy the open chamber of the hub structure. No entities or block entities. */
+@Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, value = Dist.CLIENT)
+public final class ClientHubReactorWorld {
+    private static final int CYAN = 0xff54e5ff, AMBER = 0xffffb85d, ICE = 0xffe6f6ff;
+    private static final int N = 48;
+    private static final float[] X = new float[N+1], Y = new float[N+1];
+    static {
+        for (int i = 0; i <= N; i++) {
+            X[i] = (float)cos(i*2*PI/N);
+            Y[i] = (float)sin(i*2*PI/N);
+        }
+    }
+
+    private record Scene(Connection connection, ClientLevel level, State state, long received, long ignition) {}
+    private static Scene scene;
+    private static MultiBufferSource.BufferSource buffers;
+
+    public static void receive(Connection connection, State state) {
+        if (connection != ClientHub.connection()) return;
+        ClientLevel level = Minecraft.getInstance().level;
+        if (!state.active() || level == null || level.dimension() != Level.OVERWORLD) {
+            scene = null;
+            return;
+        }
+        long now = Util.getMillis(), start = now - state.launch();
+        // Keep turning smoothly after the server clock saturates at the end of the show.
+        if (state.launch() >= 0 && scene != null && scene.connection == connection && scene.level == level
+                && scene.state.center().equals(state.center()) && scene.state.launch() >= 0
+                && (abs(start-scene.ignition) < 200 || state.launch() >= HubReactorLaunch.DURATION
+                    && now-scene.ignition >= HubReactorLaunch.DURATION-200)) start = scene.ignition;
+        scene = new Scene(connection, level, state, now, start);
+    }
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        if (scene != null && (event.getConnection() == null || event.getConnection() == scene.connection)) scene = null;
+    }
+
+    @SubscribeEvent
+    public static void unload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ClientLevel && scene != null && event.getLevel() == scene.level) scene = null;
+    }
+
+    @SubscribeEvent
+    public static void render(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES || scene == null) return;
+        long now = Util.getMillis();
+        var mc = Minecraft.getInstance();
+        if (scene.level != mc.level || scene.connection != ClientHub.connection() || !scene.connection.isConnected()
+                || now-scene.received > 12_000) {
+            scene = null;
+            return;
+        }
+        State s = scene.state;
+        var center = s.center();
+        var eye = event.getCamera().getPosition();
+        double x = center.getX()+.5, y = center.getY()+19.5, z = center.getZ()+.5;
+        if (eye.distanceToSqr(x,y,z) > 160*160 || !mc.level.hasChunkAt(center)
+                || !event.getFrustum().isVisible(new AABB(x-17,y-20,z-17,x+17,y+21,z+17))) return;
+
+        if (buffers == null) buffers = MultiBufferSource.immediate(new BufferBuilder(65536));
+        var pose = event.getPoseStack();
+        pose.pushPose();
+        try {
+            pose.translate(x-eye.x, y-eye.y, z-eye.z);
+            pose.mulPose(Axis.YP.rotationDegrees(-90*s.turns()));
+            float seconds = !s.built() || s.launch() < 0 ? 0 : (now-scene.ignition)/1000f;
+            float clock = (now % 60000) * (float)(PI/30000);
+            var model = new ClientHubReactorWorld(pose, buffers.getBuffer(RenderType.debugQuads()));
+            if (!s.built()) model.blueprint(s,clock);
+            int total = s.normal()+s.expert();
+            if (total >= 18000) model.core(seconds,clock,.53f+.47f*smooth((total-18000)/2000f),eye.distanceToSqr(x,y,z) < 70*70);
+            double front = switch (s.turns()) {
+                case 1 -> x-eye.x;
+                case 2 -> z-eye.z;
+                case 3 -> eye.x-x;
+                default -> eye.z-z;
+            };
+            if (abs(front) > 16.65 && eye.distanceToSqr(x,y,z) < 84*84) {
+                if (front < 0) pose.mulPose(Axis.YP.rotationDegrees(180));
+                model.plate(s,seconds,mc.font);
+            }
+            buffers.endBatch();
+        } finally {
+            pose.popPose();
+        }
+    }
+
+    private final PoseStack pose;
+    private final VertexConsumer mesh;
+
+    private ClientHubReactorWorld(PoseStack pose, VertexConsumer mesh) {
+        this.pose = pose;
+        this.mesh = mesh;
+    }
+
+    private static float smooth(float k) {
+        k = min(1,max(0,k));
+        return k*k*(3-2*k);
+    }
+
+    private static int alpha(int color, float a) {
+        return color & 0x00ffffff | (int)(255*min(1,max(0,a))) << 24;
+    }
+
+    private static final Vector3f POSITION = new Vector3f();
+
+    private void vertex(float x, float y, float z, int color) {
+        pose.last().pose().transformPosition(x,y,z,POSITION);
+        mesh.vertex(POSITION.x,POSITION.y,POSITION.z).color(color).endVertex();
+    }
+
+    // Center at the bearing axis. Each half of the blueprint fades with its own server's progress.
+    private void blueprint(State state, float clock) {
+        float scan = -18+37*(clock*6/(float)(2*PI)%1);
+        for (int side = -1; side <= 1; side += 2) {
+            float k = (side < 0 ? state.normal() : state.expert())/10000f;
+            int color = side < 0 ? CYAN : AMBER;
+            int outline = alpha(color,(.77f+.08f*(float)sin(26*clock))*(1-smooth(k)));
+            if ((outline >>> 24) == 0) continue;
+            pose.pushPose();
+            pose.scale(side,1,1);
+            frame(-19,15.55f,outline);
+            frame(-17,13.55f,outline);
+            frame(-15,14.55f,outline);
+            frame(-9,12.55f,outline);
+            frame(9,12.55f,outline);
+            frame(15,14.55f,outline);
+            frame(20,2,outline);
+            for (int dir = -1; dir <= 1; dir += 2) {
+                line(11,-18,dir*9,11,15,dir*9,outline);
+                line(11,15,dir*9,1,20,dir*2,outline);
+            }
+            line(14,-18,0,14,15,0,outline);
+            frame(scan,min(14,2+(20-scan)*2.4f),alpha(color,.78f*(1-k)));
+            pose.popPose();
+        }
+    }
+
+    private void frame(float y, float r, int color) {
+        float l = r*.4f;
+        line(r,y,-l,r,y,l,color);
+        for (int dir = -1; dir <= 1; dir += 2) {
+            line(0,y,r*dir,l,y,r*dir,color);
+            line(l,y,r*dir,r,y,l*dir,color);
+        }
+    }
+
+    // Two crossed strips keep a fine, readable line from all viewing angles.
+    private void line(float x, float y, float z, float u, float v, float w, int c) {
+        for (int axis = 0; axis < 2; axis++) {
+            boolean alongX = y == v && abs(x-u) > abs(z-w);
+            float dx = axis == 0 && !alongX ? .093f : 0;
+            float dy = axis == 1 && y == v ? .093f : 0;
+            float dz = (axis == 1 && y != v || axis == 0 && alongX) ? .093f : 0;
+            vertex(x-dx,y-dy,z-dz,c); vertex(u-dx,v-dy,w-dz,c);
+            vertex(u+dx,v+dy,w+dz,c); vertex(x+dx,y+dy,z+dz,c);
+        }
+    }
+
+    // Same milestones as the GUI broadcast: power, acceleration, charge, ignition and steady state.
+    private void core(float t, float clock, float size, boolean near) {
+        float power = smooth(t/4), charge = smooth((t-8)/5), burn = smooth((t-12.65f)/.55f);
+        float flare = burn*(1-smooth((t-13.2f)/1.8f));
+        float surge = flare + .46f*smooth((t-16)/2)*smooth((Mth.sin(clock*9)-.77f)/.23f);
+        float spin = max(0,t-4);
+        // Integral of a ramp to constant speed, so a late join needs no animation simulation.
+        float angle = spin < 4 ? .19f*spin*spin : 1.52f*(spin-2);
+        float radius = .88f+.42f*power+.77f*charge+.32f*surge+.045f*Mth.sin(clock*18);
+        pose.pushPose();
+        pose.scale(size,size,size);
+        pose.pushPose();
+        pose.mulPose(Axis.YP.rotation(.23f*angle+clock));
+        star(radius,clock,charge,surge,near);
+        pose.popPose();
+
+        for (int tier = 0; tier < 3; tier++) {
+            pose.pushPose();
+            float speed = tier == 1 ? -.78f : tier == 0 ? 1 : .53f;
+            pose.mulPose(Axis.YP.rotation(.57f*(tier-1)+angle*speed*.27f));
+            pose.mulPose(Axis.XP.rotation((tier-1)*.92f+.35f+.25f*(float)sin(clock*5+tier)));
+            pose.mulPose(Axis.ZP.rotation(tier*.72f+angle*speed));
+            float orbit = 3.42f+tier*1.51f;
+            winding(orbit,power,charge,clock*22+tier*2);
+            if (charge > 0) {
+                for (int side = 0; side < 2; side++) {
+                    float phase = clock*(13+tier)+tier*2.7f+side*(float)PI;
+                    float arc = charge*min(1,surge+smooth((Mth.sin(phase)-.42f)/.58f));
+                    if (arc < .03f) continue;
+                    pose.pushPose();
+                    pose.mulPose(Axis.ZP.rotationDegrees((tier-1)*45+side*180));
+                    discharge(radius,orbit-.32f,side == 0 ? AMBER : CYAN,phase,arc,near);
+                    pose.popPose();
+                }
+            }
+            pose.popPose();
+        }
+        if (power > 0) {
+            pose.mulPose(Axis.XP.rotationDegrees(90));
+            float length = 8.48f*power;
+            for (int i = 0; i < N; i += 3) {
+                int paint = X[i]+X[i+3] < 0 ? CYAN : AMBER;
+                float r = .11f+.17f*burn+.42f*surge;
+                band(i,3,r,-length,r,length,alpha(ICE,.88f*power));
+                band(i,3,r*2,-length,r*2,length,alpha(paint,.21f*power));
+                if (t > 13 && t < 15) {
+                    float wave = 2+5*(t-13)/2;
+                    band(i,3,wave,0,wave+.3f,0,alpha(paint,flare));
+                }
+            }
+            for (int dir = -1; dir <= 1; dir += 2) {
+                helix(length*dir,clock*12,power,CYAN,near);
+                helix(length*dir,clock*12+(float)PI,power,AMBER,near);
+            }
+        }
+        pose.popPose();
+    }
+
+    // Render-thread scratch space for two consecutive latitude rows. Both poles share one
+    // colour and position across all longitudes. No texture seams or per-particle allocation.
+    private static final float[] SX = new float[2*N], SY = new float[2*N], SZ = new float[2*N];
+    private static final int[] TINT = new int[2*N];
+
+    private void star(float radius, float clock, float charge, float surge, boolean near) {
+        // Transform the eye direction back into the rotating stellar frame for limb brightening.
+        var m = pose.last().pose();
+        float ex = -(m.m00()*m.m30()+m.m01()*m.m31()+m.m02()*m.m32());
+        float ey = -(m.m10()*m.m30()+m.m11()*m.m31()+m.m12()*m.m32());
+        float ez = -(m.m20()*m.m30()+m.m21()*m.m31()+m.m22()*m.m32());
+        float inv = 1/(float)sqrt(ex*ex+ey*ey+ez*ez+.00001f);
+        ex *= inv;
+        ey *= inv;
+        ez *= inv;
+        // The photosphere and two soft volumes of ionised gas all have real depth.
+        for (int layer = 0; layer <= 2; layer++) {
+            int step = layer == 0 ? (near ? 1 : 2) : (near ? 2 : 3);
+            int lat = layer == 0 && near ? 2 : 3;
+            int row = 0;
+            for (int j = -N/4; j <= N/4; j += lat) {
+                int p = (N+j)%N;
+                for (int i = 0; i < N; i += step) {
+                    float x = X[p]*X[i], y = Y[p], z = X[p]*Y[i];
+                    float facing = abs(x*ex+y*ey+z*ez);
+                    float stream = Mth.sin(4*x-3*z+2*y+clock*7);
+                    float warm = smooth(.5f+.9f*x+.36f*stream-.32f*y);
+                    float r;
+                    int tint;
+                    if (layer == 0) {
+                        // Fold several moving waves into bright filaments and darker convection cells.
+                        float curl = Mth.sin(7*y+4*z+2.3f*stream-clock*12);
+                        float cells = .59f*curl+.41f*Mth.sin(9*x+5*y-6*z+clock*9+1.6f*curl);
+                        float ridge = 1-abs(cells);
+                        float heat = min(1,.12f+.74f*ridge*ridge+.19f*(1-facing)+.24f*surge);
+                        int base = FastColor.ARGB32.lerp(warm,0xff123fbd,0xffcc381c);
+                        int fire = FastColor.ARGB32.lerp(warm,0xff30e6ff,0xffffad27);
+                        tint = FastColor.ARGB32.lerp(smooth(heat/.64f),base,fire);
+                        tint = FastColor.ARGB32.lerp(smooth((heat-.55f)/.45f),tint,0xfffff8dd);
+                        r = radius*(.955f+.083f*ridge+.023f*stream);
+                    } else {
+                        float glow = layer == 1 ? 1.3f : 1.88f;
+                        // Fade both the outer silhouette and the centre so the star retains contrast.
+                        float edge = 4*facing*facing*(1-facing*facing);
+                        float density = layer == 1 ? .29f*edge*edge : .105f*edge;
+                        int gas = FastColor.ARGB32.lerp(warm,0xff32baff,0xffff8c26);
+                        tint = alpha(gas,density*(.63f+.37f*charge+.38f*surge));
+                        r = radius*(glow+.032f*stream+.14f*surge);
+                    }
+                    int v = row+i;
+                    SX[v] = r*x;
+                    SY[v] = r*y;
+                    SZ[v] = r*z;
+                    TINT[v] = tint;
+                }
+                if (j > -N/4) {
+                    for (int i = 0; i < N; i += step) {
+                        int next = (i+step)%N;
+                        point(row+i);
+                        point(row+next);
+                        point(N-row+next);
+                        point(N-row+i);
+                    }
+                }
+                row = N-row;
+            }
+        }
+    }
+
+    private void point(int i) {
+        vertex(SX[i],SY[i],SZ[i],TINT[i]);
+    }
+
+    // A pulsing, curved plasma bridge in the moving frame of a winding, rooted at one clamp.
+    private void discharge(float radius, float orbit, int tint, float phase, float power, boolean near) {
+        float x = radius*.86f, y = 0, z = 0;
+        int n = near ? 14 : 8;
+        int hot = alpha(FastColor.ARGB32.lerp(.46f,tint,ICE),power);
+        for (int i = 1; i <= n; i++) {
+            float u = (float)i/n;
+            float arch = Mth.sin((float)PI*u);
+            float a = radius*.86f*(1-u)+orbit*u;
+            float b = arch*(.61f+.17f*Mth.sin(phase*5+13*u));
+            float c = arch*(.39f*Mth.sin(phase*3+7*u)+.1f*Mth.sin(phase*7+21*u));
+            float w = (.07f+.07f*power)*(.7f+.54f*arch);
+            // Crossed ribbons taper out to the gas colour, visible from every side of the chamber.
+            for (int dir = -1; dir <= 1; dir += 2) {
+                float v = w*dir;
+                vertex(x,y,z,hot); vertex(a,b,c,hot);
+                vertex(a,b+v,c,alpha(tint,0)); vertex(x,y+v,z,alpha(tint,0));
+                if (near) {
+                    vertex(x,y,z,hot); vertex(a,b,c,hot);
+                    vertex(a,b,c+v,alpha(tint,0)); vertex(x,y,z+v,alpha(tint,0));
+                }
+            }
+            x = a;
+            y = b;
+            z = c;
+        }
+    }
+
+    // Counter-wound streams link the two nozzles to the poles of the star.
+    private void helix(float length, float phase, float power, int color, boolean near) {
+        int n = near ? 22 : 12;
+        float x = 0, y = 0, z = 0;
+        int c = 0;
+        for (int i = 0; i <= n; i++) {
+            float u = (float)i/n;
+            float turn = phase+u*7.8f, r = .61f+.68f*u;
+            float a = r*Mth.cos(turn), b = r*Mth.sin(turn), depth = length*u;
+            float light = .55f+.4f*Mth.sin(phase*2+u*11);
+            int next = alpha(color,power*light);
+            if (i > 0) {
+                vertex(x,y,z,c); vertex(a,b,depth,next);
+                vertex(a*1.23f,b*1.23f,depth,alpha(color,0)); vertex(x*1.23f,y*1.23f,z,alpha(color,0));
+            }
+            x = a;
+            y = b;
+            z = depth;
+            c = next;
+        }
+    }
+
+    private void winding(float radius, float power, float charge, float phase) {
+        float inner = radius-.32f;
+        for (int i = 0; i < N; i++) {
+            boolean brace = i%6 == 0;
+            float z = brace ? .28f : .155f;
+            float outer = radius+(brace ? .22f : 0);
+            int color = i >= 12 && i < 36 ? CYAN : AMBER;
+            int panel = brace ? 0xff9caeca : (i%6 == 1 ? 0xff1a2e47 : 0xff385070);
+            float streak = smooth((Mth.cos(phase-i*(float)(4*PI/N))-.45f)/.55f);
+            int light = FastColor.ARGB32.lerp(power,0xff647894,FastColor.ARGB32.lerp(.73f*streak,color,ICE));
+            for (int face = -1; face <= 1; face += 2) {
+                float h = z*face;
+                band(i,1,inner,h,outer,h,panel);
+                if (!brace) band(i,1,inner+.06f,h*1.12f,inner+.185f,h*1.12f,light);
+            }
+            band(i,1,inner,-z,inner,z,0xff152641);
+            band(i,1,outer,-z,outer,z,brace ? 0xff425977 : light);
+            if (brace) {
+                cap(i,inner,outer,z);
+                cap(i+1,inner,outer,z);
+            } else if (charge > 0) {
+                float tail = outer+.2f+.18f*streak;
+                int glow = alpha(color,charge*(.31f+.46f*streak));
+                vertex(outer*X[i],outer*Y[i],0,glow);
+                vertex(outer*X[i+1],outer*Y[i+1],0,glow);
+                vertex(tail*X[i+1],tail*Y[i+1],0,alpha(color,0));
+                vertex(tail*X[i],tail*Y[i],0,alpha(color,0));
+            }
+        }
+    }
+
+    private void cap(int i, float a, float b, float z) {
+        vertex(a*X[i],a*Y[i],-z,0xff425977); vertex(b*X[i],b*Y[i],-z,0xff425977);
+        vertex(b*X[i],b*Y[i], z,0xff425977); vertex(a*X[i],a*Y[i], z,0xff425977);
+    }
+
+    private void band(int i, int step, float r, float z, float end, float depth, int tint) {
+        int j = i+step;
+        vertex(r*X[i],r*Y[i],z,tint); vertex(r*X[j],r*Y[j],z,tint);
+        vertex(end*X[j],end*Y[j],depth,tint); vertex(end*X[i],end*Y[i],depth,tint);
+    }
+
+    private void plate(State s, float t, Font font) {
+        pose.translate(0,-13,16.58);
+        pose.scale(.067f,-.067f,.067f);
+        rect(-96,-26,96,26,0,0xec09182d);
+        rect(-96,-26,-95,26,.1f,CYAN);
+        rect(95,-26,96,26,.1f,AMBER);
+        for (int i = 0; i < 2; i++) {
+            int left = -87+90*i, amount = i == 0 ? s.normal() : s.expert();
+            rect(left,5,left+84,7,.1f,0xff284368);
+            if (amount > 0) rect(left,5,left+84*amount/10000f,7,.2f,i == 0 ? CYAN : AMBER);
+        }
+        buffers.endBatch();
+        String phase = s.paused() ? "Пауза" : s.occupied() ? "Площадка занята" :
+                !s.built() && s.normal()+s.expert()==20000 ? "Монтаж" : !s.built() ? percent((s.normal()+s.expert())/2)
+                : t >= 13 ? "Ядро запущено" : s.launch() >= 0 ? "Запуск" : "Готов к запуску";
+        label(font,"РЕАКТОР   ·   "+phase,0,-20,176,1.24f,ICE);
+        label(font,"Normal  "+percent(s.normal()),-45,-6,82,1,CYAN);
+        label(font,"Expert  "+percent(s.expert()),45,-6,82,1,AMBER);
+        label(font,s.normal()+s.expert()==0 ? "Сбор материалов  ·  /project" : "ПКМ по блоку  ·  /project",0,13,176,1,0xffc7dcf2);
+    }
+
+    private static String percent(int p) {
+        return p/100+(p%100 >= 10 ? ","+p/10%10 : "")+"%";
+    }
+
+    private void rect(float x, float y, float u, float v, float z, int c) {
+        vertex(x,y,z,c); vertex(u,y,z,c);
+        vertex(u,v,z,c); vertex(x,v,z,c);
+    }
+
+    private void label(Font font, String text, int x, int y, int width, float scale, int tint) {
+        var label = Component.literal(text).withStyle(scale > 1 ? ClientHubTabFonts.heading() : ClientHubTabFonts.body());
+        int pixels = max(1,font.width(label));
+        scale = min(scale,width/(float)pixels);
+        pose.pushPose();
+        pose.translate(x,y,.4f);
+        pose.scale(scale,scale,1);
+        font.drawInBatch(label,-pixels/2f,0,tint,false,pose.last().pose(),buffers,Font.DisplayMode.NORMAL,0,LightTexture.FULL_BRIGHT);
+        pose.popPose();
+    }
+}

@@ -5,6 +5,8 @@ import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
 import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition;
 import Crazer.cubeofinterest.cointcoregto.HubReactorGrid;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
+import Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork;
+import Crazer.cubeofinterest.cointcoregto.HubReactorArchitectNetwork;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -12,14 +14,18 @@ import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static Crazer.cubeofinterest.cointcoregto.HubReactorAdminNetwork.*;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorRules.*;
+import static Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.Action.*;
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactor.box;
 
 /** Keeps unsaved values local, including across resize and validation errors. */
@@ -44,6 +50,7 @@ public final class ClientHubReactorAdmin extends Screen {
             case ERROR -> {
                 if (screen!=null) {
                     screen.waitUntil=0;
+                    screen.site=null;
                     screen.mode=Mode.EDIT;
                     screen.notice=data.error();
                     screen.rebuildWidgets();
@@ -55,7 +62,7 @@ public final class ClientHubReactorAdmin extends Screen {
     private static final int TEXT=0xffeef5ff, MUTED=0xff9db2cf, CYAN=0xff61e2ff, GOLD=0xffffbd62,
             GREEN=0xff6be8bb, ERR=0xffff9394, BORDER=0xff294566;
     private static final int ROWS=6;
-    private enum Mode { EDIT, PREVIEW, EXIT, SWITCH, RELOAD, CONTROL, PICK, REMOVE }
+    private enum Mode { EDIT, PREVIEW, EXIT, SWITCH, RELOAD, CONTROL, PICK, REMOVE, SITE }
     private Mode mode=Mode.EDIT;
     private Reply source;
     private ClientHubReactorDraft draft;
@@ -72,6 +79,7 @@ public final class ClientHubReactorAdmin extends Screen {
     private long waitUntil;
     private String notice="";
     private Action primary;
+    private Site site;
 
 
     private ClientHubReactorAdmin(Reply source) {
@@ -81,6 +89,7 @@ public final class ClientHubReactorAdmin extends Screen {
 
     private void accept(Reply next) {
         source=next;
+        site=null;
         if (page==11 && source.options()==null) page=0;
         draft=new ClientHubReactorDraft(next.rules());
         first=0;
@@ -334,7 +343,192 @@ public final class ClientHubReactorAdmin extends Screen {
         }
     }
 
+    // The hub sends management options only to OP 3 in its overworld. The
+    // project editor permission alone is not enough to change world blocks.
+    private boolean canManageSite() {
+        var connection=ClientHub.connection();
+        return source.options()!=null && connection!=null && connection==granted && connection.isConnected()
+                && HubReactorWorldNetwork.supported(connection);
+    }
+
+    public static void siteReply(Connection connection,HubReactorWorldNetwork.Reply data) {
+        if (connection==granted && Minecraft.getInstance().screen instanceof ClientHubReactorAdmin screen
+                && screen.mode==Mode.SITE && screen.waitUntil!=0 && screen.canManageSite())
+            screen.site.accept(data);
+    }
+
+    /** Independent of the unsaved rules draft and of the collection pause. */
+    private final class Site {
+        private final String[] coords={"","",""};
+        private int turns;
+        private HubReactorWorldNetwork.Request pending;
+        private HubReactorWorldNetwork.Reply state;
+        private boolean checked,removing;
+        private String message="";
+
+        Site() {
+            if (minecraft.player!=null) setCenter(minecraft.player.blockPosition());
+        }
+
+        private void setCenter(BlockPos p) {
+            coords[0]=Integer.toString(p.getX());
+            coords[1]=Integer.toString(p.getY());
+            coords[2]=Integer.toString(p.getZ());
+        }
+
+        private BlockPos center() {
+            try {
+                return new BlockPos(Integer.parseInt(coords[0]),Integer.parseInt(coords[1]),Integer.parseInt(coords[2]));
+            } catch (NumberFormatException incomplete) { return null; }
+        }
+
+        private boolean bound() { return state!=null && state.bound(); }
+
+        private void request(HubReactorWorldNetwork.Action action) {
+            if (site!=this || mode!=Mode.SITE || waitUntil!=0 || !canManageSite()) return;
+            if (action==STATUS) {
+                if (checked || removing) return;
+                pending=new HubReactorWorldNetwork.Request(STATUS,BlockPos.ZERO,0,null);
+            } else if (action==CHECK) {
+                var p=center();
+                if (bound() || checked || p==null) return;
+                pending=new HubReactorWorldNetwork.Request(CHECK,p,turns,null);
+            } else {
+                if (state==null || state.token()==null) return;
+                var expected=checked?BIND:removing?REMOVE:state.paused()?RESUME:PAUSE;
+                if (action!=expected || !checked && !bound()) return;
+                pending=new HubReactorWorldNetwork.Request(action,state.center(),state.turns(),state.token());
+            }
+            waitUntil=Util.getMillis()+12000;
+            HubReactorWorldNetwork.request(pending);
+            rebuildWidgets();
+        }
+
+        private void accept(HubReactorWorldNetwork.Reply data) {
+            if (pending==null) return;
+            checked=pending.action()==CHECK && !data.bound() && data.token()!=null
+                    && data.center().equals(pending.center()) && data.turns()==pending.turns();
+            removing=false;
+            state=data;
+            message=data.message();
+            pending=null;
+            waitUntil=0;
+            rebuildWidgets();
+        }
+
+        private void back() {
+            if (checked || removing) {
+                if (checked) { state=null; message=""; }
+                checked=removing=false;
+                rebuildWidgets();
+            } else show(Mode.EDIT);
+        }
+
+        private String facing(int rotation) {
+            return switch (rotation) { case 1 -> "запад"; case 2 -> "север"; case 3 -> "восток"; default -> "юг"; };
+        }
+        private int line(int i) { return top+4+i*(26+Math.max(0,(h-232)/6)); }
+        private int column(int i) { return x+10+i*(w-16)/3; }
+        private void fill(BlockPos p) {
+            setCenter(p);
+            message="";
+            rebuildWidgets();
+        }
+
+        private void init() {
+            button(x+10,y+h-30,77,21,"Назад",this::back,0);
+            if (checked || removing) {
+                // Keep confirmation away from the original button, even on a double click.
+                var confirm=removing?REMOVE:BIND;
+                button(end-154,y+h-30,154,21,removing?"Подтвердить разборку":"Подтвердить монтаж",
+                        ()->request(confirm),removing?5:1);
+                return;
+            }
+            button(end-85,y+h-30,85,21,"Обновить",()->request(STATUS),0);
+            if (bound()) {
+                if (state.token()==null) return;
+                boolean paused=state.paused();
+                button(x+10,line(3),(w-24)/2,21,paused?"Продолжить монтаж":"Пауза монтажа",
+                        ()->request(paused?RESUME:PAUSE),paused?1:0);
+                button(x+w/2+2,line(3),(w-24)/2,21,"Разобрать",()->{
+                    removing=true;
+                    rebuildWidgets();
+                },5);
+                return;
+            }
+            for (int i=0;i<3;i++) {
+                int axis=i,l=column(i);
+                var field=new EditBox(font,l+18,line(1)+6,column(i+1)-l-27,11,Component.literal("XYZ".substring(i,i+1)));
+                field.setBordered(false);
+                field.setMaxLength(9);
+                field.setFilter(v->v.matches("-?[0-9]{0,8}"));
+                field.setValue(coords[i]);
+                field.setResponder(v->{coords[axis]=v; message=""; primary.active=center()!=null;});
+                fields.add(addRenderableWidget(field));
+            }
+            button(column(0),line(2),column(1)-column(0)-4,21,"Мои координаты",()->{
+                if (minecraft.player!=null) fill(minecraft.player.blockPosition());
+            },0);
+            BlockPos hit=minecraft.hitResult instanceof BlockHitResult result && result.getType()==HitResult.Type.BLOCK
+                    ?result.getBlockPos().above():null;
+            var aim=button(column(1),line(2),column(2)-column(1)-4,21,"По прицелу",()->fill(hit),0);
+            aim.active=hit!=null;
+            aim.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                    hit==null?"Перед открытием меню наведите прицел на блок":"Центр над блоком прицела")));
+            button(column(2),line(2),end-column(2),21,"Фасад · "+facing(turns)+" ›",()->{
+                turns=(turns+1)%4;
+                message="";
+                rebuildWidgets();
+            },0);
+            primary=button(end-120,line(3),120,21,"Проверить место",()->request(CHECK),1);
+            primary.active=center()!=null;
+        }
+
+        private void render(GuiGraphics g) {
+            int l=x+10,span=end-l;
+            if (!bound() && !checked) {
+                label(g,"Центр нижнего слоя   ·   Объём 31 × 40 × 31",l,line(0)+5,span,CYAN,true);
+                for (int i=0;i<3;i++) {
+                    var field=fields.get(i);
+                    int xx=column(i),width=column(i+1)-xx-4;
+                    box(g,xx,line(1),width,21,field.isFocused()?CYAN:BORDER);
+                    box(g,xx+1,line(1)+1,width-2,19,0xff081628);
+                    label(g,"XYZ".substring(i,i+1),xx+5,line(1)+6,10,CYAN,true);
+                }
+                label(g,"X и Z ±15   ·   Y … Y+39",l,line(3)+6,span-126,MUTED,false);
+            } else {
+                var p=state.center();
+                String title=checked?"Начать монтаж реактора?":removing?"Разобрать реактор?":
+                        state.paused()?"Монтаж приостановлен":"Площадка привязана";
+                label(g,title,l,line(0)+5,span,removing?ERR:state.paused()?GOLD:CYAN,true);
+                box(g,l,line(1),span,21,0xff102039);
+                label(g,"Центр   "+p.getX()+"   "+p.getY()+"   "+p.getZ()+"      /      Фасад · "+facing(state.turns()),
+                        l+6,line(1)+6,span-12,TEXT,true);
+                if (checked || removing) {
+                    label(g,"X  "+(p.getX()-15)+" … "+(p.getX()+15)+"     Y  "+p.getY()+" … "+(p.getY()+39)
+                            +"     Z  "+(p.getZ()-15)+" … "+(p.getZ()+15),l,line(2)+6,span,MUTED,false);
+                    label(g,removing?"Будут сняты только блоки проекта. Вклады сохранятся.":
+                            "В хабе появятся блоки по прогрессу текущего проекта.",l,line(3)+6,span,GOLD,false);
+                } else if (state.token()==null) {
+                    label(g,"Управление временно недоступно.",l,line(2)+6,span,GOLD,false);
+                    label(g,"Нажмите «Обновить», чтобы проверить состояние.",l,line(3)+6,span,MUTED,false);
+                } else label(g,"Пауза монтажа не останавливает сбор ресурсов.",l,line(2)+6,span,MUTED,false);
+            }
+            int base=line(4),room=y+h-37-base;
+            String text=message.isBlank()?source.options().status():message;
+            var lines=font.split(Component.literal(text).withStyle(ClientHubTabFonts.body()),span-12);
+            float scale=Math.min(1f,(float)(room-8)/Math.max(1,lines.size()*11));
+            box(g,l,base,span,room,0xff102039);
+            g.pose().pushPose();
+            g.pose().translate(l+6,base+5,0);
+            g.pose().scale(scale,scale,1);
+            for (int i=0;i<lines.size();i++) g.drawString(font,lines.get(i),0,11*i,checked?GREEN:TEXT,false);
+            g.pose().popPose();
+        }
+    }
+
     private void show(Mode next) {
+        if (next!=Mode.SITE) site=null;
         mode=next;
         offset=0;
         notice="";
@@ -375,6 +569,7 @@ public final class ClientHubReactorAdmin extends Screen {
     @Override public void onClose() {
         if (waitUntil!=0) return;
         if (mode==Mode.EDIT) confirm(Mode.EXIT);
+        else if (mode==Mode.SITE) site.back();
         else show(Mode.EDIT);
     }
     @Override public boolean isPauseScreen() { return false; }
@@ -398,6 +593,7 @@ public final class ClientHubReactorAdmin extends Screen {
         top=y+33;
         if (waitUntil!=0) return;
         if (mode==Mode.PICK) { initPicker(); return; }
+        if (mode==Mode.SITE) { site.init(); return; }
         if (mode!=Mode.EDIT) {
             button(x+10,y+h-30,77,21,"Назад",()->show(Mode.EDIT),0);
             if (mode==Mode.PREVIEW && draft.changed.size()>ROWS) {
@@ -424,6 +620,16 @@ public final class ClientHubReactorAdmin extends Screen {
                     show(Mode.CONTROL);
                 },i+1==labels.size()?1:0).active=draft.changed.isEmpty();
             }
+            if (canManageSite()) button(x+8,y+h-30,rail-5,21,"Площадка реактора",()->{
+                if (!canManageSite() || mode!=Mode.EDIT || waitUntil!=0) return;
+                site=new Site();
+                mode=Mode.SITE;
+                site.request(STATUS);
+            },0);
+            if (canManageSite() && HubReactorArchitectNetwork.supported(ClientHub.connection()))
+                button(left,y+h-30,Math.min(134,end-left-104),21,"Чертежи",()->
+                    HubReactorArchitectNetwork.request(HubReactorArchitectNetwork.Request.simple(
+                            HubReactorArchitectNetwork.Action.OPEN,BlockPos.ZERO)),2).active=draft.changed.isEmpty();
             button(end-100,y+h-30,100,21,"К настройкам",()->{page=0;show(Mode.EDIT);},0);
             return;
         }
@@ -458,14 +664,20 @@ public final class ClientHubReactorAdmin extends Screen {
         box(g,x+1,y+1,w-2,h-2,0xff081323);
         g.fill(x+8,y+30,end,y+31,BORDER);
         String profile=source.demo()?"Демо":"Сезон";
-        label(g,mode==Mode.PICK?section(page)+"   /   "+(editing<0?"Добавить ресурс":"Изменить ресурс"):mode==Mode.EDIT?"Настройки проектов":"Настройки проектов   /   "+profile,x+11,y+12,
-                mode==Mode.EDIT?w-184:w-24,TEXT,true);
+        String header=switch (mode) {
+            case SITE -> "Управление   /   Площадка реактора";
+            case PICK -> section(page)+"   /   "+(editing<0?"Добавить ресурс":"Изменить ресурс");
+            case EDIT -> "Настройки проектов";
+            default -> "Настройки проектов   /   "+profile;
+        };
+        label(g,header,x+11,y+12,mode==Mode.EDIT?w-184:w-24,TEXT,true);
         if (waitUntil!=0) {
             label(g,"Ждём ответ сервера…",x+w/2-60,y+h/2-4,120,CYAN,false);
             return;
         }
         if (mode==Mode.EDIT) renderFields(g,mx,my);
         else if (mode==Mode.PICK) renderPicker(g,mx,my);
+        else if (mode==Mode.SITE) site.render(g);
         else renderReview(g);
         super.render(g,mx,my,dt);
     }
