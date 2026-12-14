@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.*;
 import Crazer.cubeofinterest.cointcoregto.HubReactorArchitectNetwork.Card;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMotionNetwork.Asset;
+import Crazer.cubeofinterest.cointcoregto.HubReactorSequence.Cue;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -35,7 +36,8 @@ public final class ClientHubReactorStudio extends Screen {
         this.parent=parent;this.card=card;connection=ClientHub.connection();
     }
 
-    private enum View { EDIT, FILES, PICK, CONFIG, PARTS, EXIT, CLEAR, REMOVE }
+    private enum View { EDIT, FILES, PICK, CONFIG, PARTS, EXIT, CLEAR, REMOVE, SEQUENCE }
+    private Sequencer sequence;
     private View view=View.EDIT;
     private Asset asset;
     private ClientHubReactorMotionModel renderer;
@@ -96,6 +98,7 @@ public final class ClientHubReactorStudio extends Screen {
     }
     @Override public void onClose(){
         if(waitUntil!=0)return;
+        if(view==View.SEQUENCE)sequence=null;
         if(view!=View.EDIT){show(View.EDIT);return;}
         if(scene!=saved){show(View.EXIT);return;}
         minecraft.setScreen(parent);
@@ -200,7 +203,7 @@ public final class ClientHubReactorStudio extends Screen {
         var part=new Part("Куб "+(picked+1),b.part(),b.from().mix(b.to(),.5f),ZERO,List.of());
         boxes.set(picked,new Cube(i,b.from(),b.to(),b.pivot(),b.rotation(),b.color(),b.faces()));
         var list=new ArrayList<>(scene.parts());list.add(part);
-        var next=new HubReactorMotion(list,boxes,scene.skins(),scene.clips(),scene.active(),scene.start());
+        var next=new HubReactorMotion(list,boxes,scene.skins(),scene.clips(),scene.active(),scene.start(),scene.cues());
         remember();scene=next;select(i);
     }
     private void clearScene(){
@@ -224,7 +227,7 @@ public final class ClientHubReactorStudio extends Screen {
         if(add){
             var list=new ArrayList<>(scene.clips());
             list.add(new Clip(name,length,clip.loop(),List.of()));
-            next=new HubReactorMotion(next.parts(),next.cubes(),next.skins(),list,list.size()-1,start);
+            next=new HubReactorMotion(next.parts(),next.cubes(),next.skins(),list,list.size()-1,start,next.cues());
         }else next=next.update(new Clip(name,length,clip.loop(),clip.keys())).choose(scene.active(),start);
         remember();scene=next;ms=add?0:Math.min(length,ms);show(View.EDIT);
     }
@@ -289,8 +292,9 @@ public final class ClientHubReactorStudio extends Screen {
         split=r-Math.min(210,(r-l)*43/100);
         row=(timeline-top)/7;rail=l+53;
         if(waitUntil!=0)return;
-        button(l,footer,53,"Назад",this::onClose);
+        button(l,footer,53,view==View.SEQUENCE?"Отмена":"Назад",this::onClose);
         if(asset==null)return;
+        if(view==View.SEQUENCE){sequence.layout();return;}
         if(view==View.EXIT || view==View.CLEAR || view==View.REMOVE){
             button(r-118,footer,118,view==View.EXIT?"Не сохранять":view==View.REMOVE?"Удалить ветку":"Очистить",()->{
                 if(view==View.EXIT)minecraft.setScreen(parent);else if(view==View.REMOVE)removeBranch();else clearScene();
@@ -311,6 +315,11 @@ public final class ClientHubReactorStudio extends Screen {
         button(r-244,head,40,clean?"Оси":"Чисто",()->{clean=!clean;rebuildWidgets();}).tip("Показать или скрыть Gizmo");
         int sw=r-split,third=sw/3,half=sw/2;
         if(!scene.empty()){
+            var scenario=button(l+74,timeline,Math.min(83,(r-l)/4),"Сценарий",()->{
+                sequence=new Sequencer();show(View.SEQUENCE);
+            });
+            scenario.color=scene.cues().isEmpty()?0xff165471:0xff137373;
+            scenario.tip("Порядок сцен и пороги общего прогресса Normal и Expert");
             button(split,top,18,"‹",()->select(Math.floorMod(selected-1,scene.parts().size())));
             button(split+20,top,sw-40,(selected+1)+" · "+current().name(),()->show(View.PARTS)).tip("Выбрать деталь");
             button(r-18,top,18,"›",()->select((selected+1)%scene.parts().size()));
@@ -347,6 +356,7 @@ public final class ClientHubReactorStudio extends Screen {
         int step=(footer-top-20)/6,mid=(l+r)/2;
         String[] data={scene.clip().name(),num(scene.clip().length()/1000f),""+scene.start(),current().name(),""+(current().parent()+1)};
         for(int i=0;i<5;i++)field(mid,top+step*(i+1),r-mid-5,bh,configLabels[i],data[i],48);
+        if(!scene.cues().isEmpty())fields.get(2).setEditable(false);
         button(r-94,footer,94,"Применить",()->configure(false)).color=BLUE;
         button(r-204,footer,107,"+ Новая сцена",()->configure(true)).tip("Новый набор ключей для той же геометрии");
     }
@@ -386,8 +396,9 @@ public final class ClientHubReactorStudio extends Screen {
     private void timeline(GuiGraphics g){
         var clip=scene.clip();
         int edge=r-5,step=line();
-        label(g,seconds(ms)+" / "+seconds(clip.length())+" с",l+77,timeline+bh/2-4,
-                r-Math.min(175,(r-l)*43/100)-l-81,CYAN);
+        int tx=l+78+(scene.empty()?0:Math.min(83,(r-l)/4));
+        label(g,seconds(ms)+" / "+seconds(clip.length())+" с",tx,timeline+bh/2-4,
+                r-Math.min(175,(r-l)*43/100)-tx-4,CYAN);
         int y=timeline+bh+2;
         for(var type:Track.values()){
             int u=y+step*type.ordinal();
@@ -413,14 +424,18 @@ public final class ClientHubReactorStudio extends Screen {
         box(g,l-5,head-3,r-l+10,footer-head+bh+7,0xff081324);
         String title=switch(view){
             case EDIT->"Анимация  /  "+card.name();case PARTS->"Детали";case CONFIG->"Настройки сцены";
+            case SEQUENCE->"Сценарий  /  "+card.name();
             case FILES->"Импорт .bbmodel";case PICK->"Новая деталь";case CLEAR->"Очистить сцену";case EXIT->"Несохранённые изменения";case REMOVE->"Удаление детали";
         };
-        label(g,title,l,head+bh/2-4,r-l-(view==View.EDIT?248:view==View.FILES?170:85),TEXT);
+        label(g,title,l,head+bh/2-4,r-l-(view==View.EDIT?248:view==View.FILES?170:view==View.SEQUENCE?94:102),TEXT);
         if(waitUntil!=0){label(g,"Ждём ответ хаба…",l+10,top+25,r-l-20,CYAN);return;}
         if(asset==null){label(g,message,l+10,top+20,r-l-20,GOLD);super.render(g,mx,my,dt);return;}
         String hint="";
         int span=r-l-62;
-        if(view==View.EDIT || view==View.PICK){
+        if(view==View.SEQUENCE){
+            sequence.draw(g);span-=Math.min(168,(r-l)/2);
+            hint="Изменения попадут в черновик";
+        }else if(view==View.EDIT || view==View.PICK){
             boolean picking=view==View.PICK;
             if(playing){
                 long clock=Util.getMillis()-playStart;ms=scene.clip().at(clock);
@@ -450,13 +465,14 @@ public final class ClientHubReactorStudio extends Screen {
                 timeline(g);play.setMessage(Component.literal(playing?"Пауза":"Пуск"));
                 undo.active=!history.isEmpty();save.active=saved!=scene && validFields();
                 span-=136;
-                if(selected>=0 && !clean)label(g,(pivot?"Центр вращения":track.title)+"   ·   "+scene.start()+"%",l+5,top+5,split-l-14,CYAN);
+                if(selected>=0 && !clean)label(g,(pivot?"Центр вращения":track.title)+"   ·   "+
+                        (scene.cues().isEmpty()?scene.start()+"%":"Сценарий · "+scene.cues().size()+" шаг."),l+5,top+5,split-l-14,CYAN);
                 hint=scene==saved?"ПКМ — поворот · колёсико — масштаб · Shift + ПКМ — сдвиг":"Черновик  ·  "+scene.parts().size()+" дет.  ·  "+scene.clip().keys().size()+" ключ.";
             }
         }else if(view==View.CONFIG){
             int mid=(l+r)/2;
             label(g,"Родитель — номер предыдущей детали. 0 — корень.",l,top+2,r-l,MUTED);
-            for(int i=0;i<5;i++)label(g,configLabels[i],l+6,fields.get(i).getY()+bh/2-4,mid-l-10,TEXT);
+            for(int i=0;i<5;i++)label(g,i==2 && !scene.cues().isEmpty()?"Старт задаёт сценарий":configLabels[i],l+6,fields.get(i).getY()+bh/2-4,mid-l-10,TEXT);
             span-=207;
         }else if(view==View.EXIT || view==View.CLEAR || view==View.REMOVE){
             String prompt=view==View.EXIT?"Выйти без сохранения черновика?":view==View.REMOVE?
@@ -486,11 +502,13 @@ public final class ClientHubReactorStudio extends Screen {
     }
     @Override public boolean mouseClicked(double x,double y,int button){
         if(waitUntil!=0)return true;
-        if(asset!=null && (view==View.EDIT || view==View.PICK)){
+        if(view==View.SEQUENCE && button==0 && sequence.click(x,y))return true;
+        if(asset!=null && (view==View.EDIT || view==View.PICK || view==View.SEQUENCE)){
             if(gizmo.inside(x,y)){
                 setFocused(null);
                 if(button==1||button==2){drag=button==2||hasShiftDown()?4:1;return true;}
                 if(button!=0)return false;
+                if(view==View.SEQUENCE){drag=1;return true;}
                 if(view==View.PICK){
                     int cell=gizmo.pick(x,y,scene,true);
                     if(cell>=0)safe(()->pick(cell));else message="Выбери свободный блок чертежа.";
@@ -522,6 +540,7 @@ public final class ClientHubReactorStudio extends Screen {
         if(drag==1){gizmo.yaw+=dx*.016f;gizmo.pitch=Mth.clamp(gizmo.pitch+(float)dy*.016f,-1.54f,1.54f);}
         else if(drag==4){gizmo.panX+=dx;gizmo.panY+=dy;}
         else if(drag==2)scrub(x);
+        else if(drag==5||drag==6)sequence.scrub(x);
         else if(drag==3)safe(()->{property(gizmo.drag(x,y,pivot?-128:track.min,pivot?128:track.max,hasShiftDown()));sync();});
         else return super.mouseDragged(x,y,button,dx,dy);
         return true;
@@ -531,12 +550,16 @@ public final class ClientHubReactorStudio extends Screen {
         return super.mouseReleased(x,y,button);
     }
     @Override public boolean mouseScrolled(double x,double y,double delta){
-        if(gizmo!=null && (view==View.EDIT||view==View.PICK) && gizmo.inside(x,y)){
+        if(view==View.SEQUENCE && x>=split && delta!=0){sequence.scroll(delta>0?-1:1);return true;}
+        if(gizmo!=null && (view==View.EDIT||view==View.PICK||view==View.SEQUENCE) && gizmo.inside(x,y)){
             gizmo.zoom=Mth.clamp(gizmo.zoom*(delta>0?1.13f:1/1.13f),.08f,30f);return true;
         }
         return super.mouseScrolled(x,y,delta);
     }
     @Override public boolean keyPressed(int code,int scan,int mods){
+        if(view==View.SEQUENCE && code==GLFW.GLFW_KEY_SPACE && !(getFocused() instanceof EditBox)){
+            safe(sequence::toggle);return true;
+        }
         if(asset!=null && waitUntil==0 && view==View.EDIT){
             if(code==GLFW.GLFW_KEY_Z && hasControlDown()){undo();return true;}
             if(!(getFocused() instanceof EditBox)){
@@ -548,6 +571,252 @@ public final class ClientHubReactorStudio extends Screen {
         }
         return super.keyPressed(code,scan,mods);
     }
+    /** Separate draft so testing delivery percentages cannot change the site or the normal clip editor. */
+    private final class Sequencer {
+        private HubReactorMotion draft=scene;
+        private int index=0,offset,visible,first,percent,elapsed,total,listY,propertyY,stageY,timeY,edge;
+        private boolean running;
+        private long since;
+        private Button run,apply;
+        private String initialPercent,initialBlend;
+
+        Sequencer(){focus(0);}
+        private List<Cue> steps(){return draft.cues();}
+        private Cue currentStep(){return steps().get(index);}
+        private void preview(int value){
+            int next=HubReactorSequence.phase(draft,value*100);
+            if(next!=first)restart();
+            percent=value;first=next;total=HubReactorSequence.duration(draft,next);
+        }
+        private void focus(int i){
+            index=i;running=false;elapsed=0;
+            preview(steps().isEmpty()?scene.start():currentStep().percent());
+            for(int j=first;j<index;j++)elapsed+=draft.clips().get(steps().get(j).clip()).length()+steps().get(j+1).blendMs();
+            message="";
+        }
+        private void selectStep(int i){
+            checkInputs();focus(i);rebuildWidgets();
+        }
+        private void changed(List<Cue> next,int i){
+            draft=draft.schedule(next);
+            focus(i);rebuildWidgets();
+        }
+        private void add(boolean all){
+            checkInputs();
+            var list=new ArrayList<>(steps());
+            if(all){
+                for(int i=0;i<draft.clips().size();i++)list.add(new Cue(draft.start(),i,i==0?0:350));
+                changed(list,0);
+            }else{
+                int pos=list.isEmpty()?0:index+1;
+                list.add(pos,list.isEmpty()?new Cue(scene.start(),scene.active(),0):
+                        new Cue(currentStep().percent(),(currentStep().clip()+1)%draft.clips().size(),350));
+                changed(list,pos);
+            }
+        }
+        private void remove(){
+            checkInputs();
+            var list=new ArrayList<>(steps());list.remove(index);
+            changed(list,Math.max(0,Math.min(index,list.size()-1)));
+        }
+        private void shift(int delta) {
+            checkInputs();
+            var list=new ArrayList<>(steps());
+            java.util.Collections.swap(list,index,index+delta);
+            changed(list,index+delta);
+        }
+        private void cycle(int delta) {
+            checkInputs();
+            var c=currentStep();
+            var list=new ArrayList<>(steps());
+            list.set(index,new Cue(c.percent(),Math.floorMod(c.clip()+delta,draft.clips().size()),c.blendMs()));
+            changed(list,index);
+        }
+        private boolean pending(){
+            return !steps().isEmpty() && (!fields.get(0).getValue().equals(initialPercent) || !fields.get(1).getValue().equals(initialBlend));
+        }
+        private void checkInputs(){
+            if(pending())throw new IllegalArgumentException("Сначала нажми «Задать».");
+        }
+        private void commitFields(){
+            if(!pending())return;
+            int value=Integer.parseInt(fields.get(0).getValue());
+            int blend=Math.round(parse(fields.get(1))*1000);
+            var list=new ArrayList<>(steps());
+            Cue next=new Cue(value,currentStep().clip(),blend);
+            list.set(index,next);
+            list.sort(java.util.Comparator.comparingInt(Cue::percent));
+            int pos=0;
+            while(list.get(pos)!=next)pos++;
+            changed(list,pos);
+        }
+        private void finish(boolean edit){
+            commitFields();
+            int clip=edit?currentStep().clip():scene.active();
+            if(!draft.cues().equals(scene.cues()) || clip!=scene.active()){
+                remember();scene=draft.choose(clip,scene.start());ms=0;
+            }
+            sequence=null;show(View.EDIT);
+        }
+        private void restart(){
+            elapsed=0;since=Util.getMillis();
+        }
+        private void toggle(){
+            if(first<0)return;
+            if(!running){
+                if(elapsed>=total)elapsed=0;
+                since=Util.getMillis()-elapsed;
+            }
+            running=!running;
+        }
+        private void scroll(int delta){
+            offset=Mth.clamp(offset+delta,0,Math.max(0,steps().size()-visible));
+        }
+        void layout(){
+            split=r-Math.min(250,(r-l)*48/100);
+            int sw=r-split;
+            edge=split-7;
+            timeY=footer-16;
+            stageY=timeY-27;
+            int controls=stageY-bh-17;
+            gizmo.x=l;gizmo.y=top;gizmo.w=edge-l;gizmo.h=controls-top-4;
+            int fw=Math.min(80,(r-l)/4-3);
+            button(r-fw,footer,fw,"Готово",()->finish(false)).color=BLUE;
+            button(r-2*fw-4,footer,fw,"К ключам",()->finish(true)).enable(!steps().isEmpty()).tip("Перейти к выбранной сцене в редакторе");
+            button(r-90,head,90,"Сбросить вид",()->gizmo.fit(draft));
+            button(l,controls,24,"|‹",this::restart);
+            run=button(l+26,controls,Math.min(54,(edge-l)/3),"Пуск",this::toggle);
+            listY=top+bh+7;
+            int last=footer-bh-7;
+            propertyY=last-bh-15;
+            int bottom=propertyY-bh-4;
+            visible=Math.max(1,(bottom-listY-4)/(bh+3));
+            offset=Mth.clamp(offset,Math.max(0,index-visible+1),Math.min(index,Math.max(0,steps().size()-visible)));
+            int third=sw/3;
+            button(split,top,third-2,"+ Шаг",()->add(false)).enable(steps().size()<HubReactorSequence.LIMIT)
+                    .tip("Добавить после выбранного шага");
+            button(split+third,top,third-2,"Из сцен",()->add(true)).enable(steps().isEmpty())
+                    .tip("Добавить все сцены по порядку с одним порогом");
+            button(split+2*third,top,sw-2*third,"− Шаг",this::remove).enable(!steps().isEmpty())
+                    .tip("Убрать из сценария. Ключи и модель сохранятся.");
+            if(steps().isEmpty())return;
+            var c=currentStep();
+            int size=steps().size();
+            int unit=sw/4;
+            button(split,bottom,unit-2,"Выше",()->shift(-1)).enable(index>0 && steps().get(index-1).percent()==c.percent());
+            button(split+unit,bottom,unit-2,"Ниже",()->shift(1)).enable(index+1<size && steps().get(index+1).percent()==c.percent());
+            button(split+unit*2,bottom,unit-2,"‹ Сцена",()->cycle(-1)).enable(draft.clips().size()>1);
+            button(split+unit*3,bottom,sw-unit*3,"Сцена ›",()->cycle(1)).enable(draft.clips().size()>1);
+            initialPercent=""+c.percent();initialBlend=num(c.blendMs()/1000f);
+            field(split,last,third-3,bh,"Порог, %",initialPercent,3);
+            field(split+third,last,third-3,bh,"Переход, с",initialBlend,6);
+            apply=button(split+third*2,last,sw-third*2,"Задать",this::commitFields).enable(false);
+            apply.color=BLUE;
+            for(var f:fields)f.setResponder(s->{apply.active=pending();message="";});
+            apply.tip("Переход действует между шагами одного порога");
+        }
+        boolean click(double x,double y){
+            if(x>=split && x<=r && y>=listY && y<listY+visible*(bh+3)){
+                int i=offset+(int)(y-listY)/(bh+3);
+                if(i<steps().size())safe(()->selectStep(i));
+                return true;
+            }
+            if(x>=l-2 && x<=edge+2 && (Math.abs(y-stageY)<7 || Math.abs(y-timeY)<7)){
+                drag=Math.abs(y-stageY)<7?5:6;
+                setFocused(null);scrub(x);return true;
+            }
+            return false;
+        }
+        private int pixel(int value,int max){
+            return l+(int)Math.round((double)value*(edge-l-1)/Math.max(1,max));
+        }
+        private void scrub(double x){
+            double t=Mth.clamp((x-l)/(edge-l-1),0,1);
+            if(drag==5)preview((int)Math.round(t*100));
+            else {running=false;elapsed=(int)Math.round(t*total);}
+        }
+        private void bar(GuiGraphics g,int y,int value,int max,int color,String caption){
+            int pos=pixel(value,max);
+            label(g,caption,l,y-12,edge-l,TEXT);
+            g.fill(l,y,edge,y+3,LINE);g.fill(l,y,pos,y+3,color);
+            g.fill(pos-1,y-2,pos+2,y+5,0xffffffff);
+        }
+        void draw(GuiGraphics g){
+            if(running)elapsed=(int)Math.min(Integer.MAX_VALUE,Util.getMillis()-since);
+            var frame=first<0?null:HubReactorSequence.sample(draft,first,elapsed);
+            if(frame!=null){
+                elapsed=frame.cursor();
+                if(frame.ended())running=false;
+            }
+            gizmo.draw(g,renderer,draft,frame,-1,Track.POSITION,false,false,null,true);
+            int playX=run.getX()+run.getWidth()+5;
+            run.active=first>=0;run.setMessage(Component.literal(running?"Пауза":"Пуск"));
+            String now=frame==null?"До старта":(frame.from()>=0?"Переход  →  ":"")+draft.clips().get(frame.clip()).name();
+            label(g,now,playX,run.getY()+bh/2-4,edge-playX,first<0?MUTED:CYAN);
+            bar(g,stageY,percent,100,CYAN,"Прогресс стройки    "+percent+"%");
+            bar(g,timeY,elapsed,total,GOLD,"Время    "+seconds(elapsed)+" / "+seconds(total)+" с");
+            int t=0;
+            if(steps().isEmpty()){
+                int x=pixel(scene.start(),100);
+                g.fill(x,stageY-1,x+1,stageY+4,GOLD);
+                label(g,"Одна сцена  ·  "+scene.start()+"%",split+5,listY+6,r-split-10,CYAN);
+                label(g,"«+ Шаг» добавит текущую сцену.",split+5,listY+25,r-split-10,TEXT);
+                label(g,"«Из сцен» соберёт всю цепочку.",split+5,listY+39,r-split-10,TEXT);
+                label(g,"При одинаковом пороге шаги",split+5,listY+62,r-split-10,MUTED);
+                label(g,"идут сверху вниз.",split+5,listY+75,r-split-10,MUTED);
+                return;
+            }
+            for(int i=0;i<steps().size();i++){
+                var c=steps().get(i);
+                var clip=draft.clips().get(c.clip());
+                boolean group=HubReactorSequence.first(draft,i);
+                boolean last=i+1==steps().size() || HubReactorSequence.first(draft,i+1);
+                if(group){
+                    int x=pixel(c.percent(),100);g.fill(x,stageY-1,x+1,stageY+4,GOLD);
+                }
+                if(first>=0 && c.percent()==steps().get(first).percent()){
+                    int x=pixel(t,total);
+                    if(!group){
+                        t+=c.blendMs();g.fill(x,timeY,Math.max(x+1,pixel(t,total)),timeY+3,CYAN);
+                    }
+                    t+=clip.length();
+                }
+                if(i<offset || i>=offset+visible)continue;
+                int y=listY+(i-offset)*(bh+3);
+                int mid=y+bh/2-4;
+                boolean selected=i==index;
+                boolean live=frame!=null && frame.step()==i;
+                box(g,split,y,r-split,bh,selected?0xff224377:0xff11243d);
+                if(live)g.fill(split,y+1,split+2,y+bh-1,CYAN);
+                int a=split+Math.min(43,(r-split)/4),b=r-Math.min(60,(r-split)/4);
+                label(g,group||i==offset?c.percent()+"%":"↳",split+6,mid,a-split-9,group?GOLD:MUTED);
+                label(g,(i+1)+" · "+clip.name(),a,mid,b-a-3,live?CYAN:TEXT);
+                label(g,last && clip.loop()?"По кругу":num(clip.length()/1000f)+" с",b,mid,r-b-3,live?CYAN:MUTED);
+            }
+            if(steps().size()>visible){
+                int height=visible*(bh+3);
+                int y=listY+height*offset/steps().size();
+                g.fill(r-2,y,r,y+height*visible/steps().size(),MUTED);
+            }
+            int detailY=propertyY-bh-50;
+            if(detailY>=listY+steps().size()*(bh+3)+6){
+                var c=currentStep();
+                var clip=draft.clips().get(c.clip());
+                boolean last=index+1==steps().size() || HubReactorSequence.first(draft,index+1);
+                String mode=last?(clip.loop()?"Повтор по кругу":"Стоп на последнем кадре"):"Один раз  →  "+draft.clips().get(steps().get(index+1).clip()).name();
+                box(g,split,detailY,r-split,40,0xff0f233e);
+                label(g,clip.name()+"   ·   "+num(clip.length()/1000f)+" с",split+6,detailY+6,r-split-12,TEXT);
+                label(g,mode,split+6,detailY+19,r-split-12,CYAN);
+                String info=HubReactorSequence.first(draft,index)?"Начало этапа при "+c.percent()+"%":"Переход от предыдущего шага   "+num(c.blendMs()/1000f)+" с";
+                label(g,info,split+6,detailY+30,r-split-12,MUTED);
+            }
+            int third=(r-split)/3;
+            label(g,"Порог, %",split,propertyY+bh+3,third-3,MUTED);
+            label(g,"Переход, с",split+third,propertyY+bh+3,third-3,MUTED);
+            label(g,"Шаг "+(index+1)+" / "+steps().size(),split+2*third,propertyY+bh+3,third-2,CYAN);
+        }
+    }
+
     private Button button(int x,int y,int w,String text,Runnable action){
         return addRenderableWidget(new Button(x,y,w,bh,text,action));
     }

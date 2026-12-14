@@ -76,13 +76,14 @@ public final class ClientHubReactorMotion {
             var sz=s.asset.layout();int turns=site.turns();
             int w=turns%2==0?sz.width():sz.depth(),d=turns%2==0?sz.depth():sz.width();
             var center=site.center();
-            int time=s.motion.clip().at((level.getGameTime()-site.epoch())*50+(long)(event.getPartialTick()*50));
+            if(!HubReactorSequence.first(s.motion,site.phase()))continue;
+            var frame=HubReactorSequence.sample(s.motion,site.phase(),(level.getGameTime()-site.epoch())*50+(long)(event.getPartialTick()*50));
             pose.pushPose();
             try {
                 pose.translate(center.getX()+(w%2)*.5-eye.x,center.getY()+.5-eye.y,center.getZ()+(d%2)*.5-eye.z);
                 pose.mulPose(Axis.YP.rotationDegrees(-90*turns));
                 pose.translate(-(sz.width()-1)*.5,0,-(sz.depth()-1)*.5);
-                s.renderer.draw(pose,buffers,s.motion,ClientHubReactorMotionModel.matrices(s.motion,time),false);
+                s.renderer.draw(pose,buffers,s.motion,ClientHubReactorMotionModel.matrices(s.motion,frame),false);
             }finally{pose.popPose();buffers.endBatch();}
         }
     }

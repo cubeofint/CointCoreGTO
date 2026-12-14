@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorMotion;
+import Crazer.cubeofinterest.cointcoregto.HubReactorSequence.Frame;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMotionNetwork.Asset;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -68,15 +69,27 @@ final class ClientHubReactorMotionModel implements AutoCloseable {
     }
     private static Quaternionf rotation(Vec v) {return new Quaternionf().rotationZYX(v.z()*RAD,v.y()*RAD,v.x()*RAD);}
     static Matrix4f[] matrices(HubReactorMotion model,int time){
+        return matrices(model,new Frame(0,model.active(),time,time,false,-1,1));
+    }
+    static Matrix4f[] matrices(HubReactorMotion model,Frame frame){
         var transforms=new Matrix4f[model.parts().size()];
-        var clip=model.clip();
+        var clip=model.clips().get(frame.clip());
+        var previous=frame.from()<0?null:model.clips().get(frame.from());
+        int time=frame.ms();
         for(int i=0;i<transforms.length;i++){
             var p=model.parts().get(i);
-            Vec pos=clip.sample(i,Track.POSITION,time).add(p.pivot());
-            Vec rot=clip.sample(i,Track.ROTATION,time).add(p.base());
+            Vec pos=clip.sample(i,Track.POSITION,time);
+            var rot=rotation(clip.sample(i,Track.ROTATION,time).add(p.base()));
             Vec scale=clip.sample(i,Track.SCALE,time);
+            if(previous!=null){
+                int end=previous.length();
+                pos=previous.sample(i,Track.POSITION,end).mix(pos,frame.mix());
+                scale=previous.sample(i,Track.SCALE,end).mix(scale,frame.mix());
+                rot=rotation(previous.sample(i,Track.ROTATION,end).add(p.base())).slerp(rot,frame.mix());
+            }
+            pos=pos.add(p.pivot());
             var matrix=p.parent()<0?new Matrix4f():new Matrix4f(transforms[p.parent()]);
-            transforms[i]=matrix.translate(pos.x(),pos.y(),pos.z()).rotate(rotation(rot))
+            transforms[i]=matrix.translate(pos.x(),pos.y(),pos.z()).rotate(rot)
                     .scale(scale.x(),scale.y(),scale.z()).translate(-p.pivot().x(),-p.pivot().y(),-p.pivot().z());
         }
         return transforms;
@@ -98,6 +111,7 @@ final class ClientHubReactorMotionModel implements AutoCloseable {
             int step=(asset.cells().length+1023)/1024;
             for(int i=0;i<asset.cells().length;i+=Math.max(1,step))if(!mask.get(asset.cells()[i]))block(pose,buffers,i);
         }
+        if(transforms==null)return; // Only the static reference before the first threshold.
         for(int i=0;i<model.parts().size();i++) {
             var p=model.parts().get(i);
             if(p.cells().isEmpty())continue;

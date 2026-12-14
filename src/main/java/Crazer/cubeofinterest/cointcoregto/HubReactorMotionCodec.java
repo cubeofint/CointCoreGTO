@@ -12,7 +12,7 @@ public final class HubReactorMotionCodec {
     public static byte[] encode(HubReactorMotion m) {
         var b=new FriendlyByteBuf(Unpooled.buffer(512,BYTES));
         try {
-            b.writeByte(1).writeByte(m.start()).writeByte(m.active());b.writeVarInt(m.parts().size());
+            b.writeByte(m.cues().isEmpty()?1:2).writeByte(m.start()).writeByte(m.active());b.writeVarInt(m.parts().size());
             for(var p:m.parts()) {
                 b.writeUtf(p.name(),48);b.writeShort(p.parent());vec(b,p.pivot());vec(b,p.base());
                 b.writeVarInt(p.cells().size());
@@ -32,6 +32,10 @@ public final class HubReactorMotionCodec {
                     b.writeByte(k.part());b.writeEnum(k.track());b.writeVarInt(k.ms());vec(b,k.value());b.writeEnum(k.ease());
                 }
             }
+            if(!m.cues().isEmpty()) {
+                b.writeByte(m.cues().size());
+                for(var c:m.cues())b.writeByte(c.percent()).writeByte(c.clip()).writeShort(c.blendMs());
+            }
             byte[] data=new byte[b.readableBytes()];b.readBytes(data);return data;
         } catch (IndexOutOfBoundsException e) {
             throw new IllegalArgumentException("Сцена больше 768 КиБ. Уменьши текстуры.");
@@ -46,7 +50,8 @@ public final class HubReactorMotionCodec {
         check(bytes.length>0 && bytes.length<=BYTES,"Проверь размер сцены.");
         var b=new FriendlyByteBuf(Unpooled.wrappedBuffer(bytes));
         try {
-            check(b.readUnsignedByte()==1,"Неизвестный формат сцены.");
+            int version=b.readUnsignedByte();
+            check(version==1 || version==2,"Неизвестный формат сцены.");
             int start=b.readUnsignedByte(),active=b.readUnsignedByte();
             var parts=new ArrayList<Part>();var cubes=new ArrayList<Cube>();
             var skins=new ArrayList<Skin>();var clips=new ArrayList<Clip>();
@@ -71,8 +76,14 @@ public final class HubReactorMotionCodec {
                 left-=keys.size();
                 clips.add(new Clip(name,length,loop,keys));
             }
+            var cues=new ArrayList<HubReactorSequence.Cue>();
+            if(version==2) {
+                int n=b.readUnsignedByte();
+                check(n>0 && n<=HubReactorSequence.LIMIT,"Неверное число шагов.");
+                for(int i=0;i<n;i++)cues.add(new HubReactorSequence.Cue(b.readUnsignedByte(),b.readUnsignedByte(),b.readUnsignedShort()));
+            }
             check(!b.isReadable(),"Лишние данные сцены.");
-            return new HubReactorMotion(parts,cubes,skins,clips,active,start);
+            return new HubReactorMotion(parts,cubes,skins,clips,active,start,cues);
         } catch(IllegalArgumentException ex) {throw ex;}
         catch(RuntimeException ex) {throw new IllegalArgumentException("Не удалось прочитать сцену.",ex);}
         finally { b.release(); }

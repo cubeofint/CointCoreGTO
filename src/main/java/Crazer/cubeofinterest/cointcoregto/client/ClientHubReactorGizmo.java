@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorMotion;
+import Crazer.cubeofinterest.cointcoregto.HubReactorSequence.Frame;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMotionNetwork.Asset;
 import com.mojang.math.Axis;
 import net.minecraft.client.gui.GuiGraphics;
@@ -65,6 +66,10 @@ final class ClientHubReactorGizmo {
     private static Vector3f project(Matrix4f m,Vec p) {return m.transformPosition(p.x(),p.y(),p.z(),new Vector3f());}
     void draw(GuiGraphics g,ClientHubReactorMotionModel renderer,HubReactorMotion scene,int ms,int selected,Track track,boolean pivot,
               boolean picking,Vec corner,boolean clean) {
+        draw(g,renderer,scene,new Frame(0,scene.active(),ms,ms,false,-1,1),selected,track,pivot,picking,corner,clean);
+    }
+    void draw(GuiGraphics g,ClientHubReactorMotionModel renderer,HubReactorMotion scene,Frame sample,int selected,Track track,
+              boolean pivot,boolean picking,Vec corner,boolean clean) {
         g.fillGradient(x,y,x+w,y+h,0xff060d1d,0xff142e4d);
         for(int i=1;i<94;i++){
             int u=x+(i*137)%w,v=y+(i*i*31)%h;
@@ -80,7 +85,7 @@ final class ClientHubReactorGizmo {
             stack.mulPose(Axis.XP.rotation(pitch));stack.mulPose(Axis.YP.rotation(yaw));
             stack.translate(-cx,-cy,-cz);
             frame=new Matrix4f(stack.last().pose());
-            transforms=ClientHubReactorMotionModel.matrices(scene,ms);
+            transforms=sample==null?null:ClientHubReactorMotionModel.matrices(scene,sample);
             renderer.draw(stack,g.bufferSource(),scene,transforms,true);
         }finally{stack.popPose();g.flush();}
         stack.pushPose();stack.translate(0,0,290);
@@ -93,7 +98,7 @@ final class ClientHubReactorGizmo {
             Part part=scene.parts().get(selected);
             var matrix=new Matrix4f(frame);
             if(part.parent()>=0)matrix.mul(transforms[part.parent()]);
-            var center=project(matrix,part.pivot().add(scene.clip().sample(selected,Track.POSITION,ms)));
+            var center=project(matrix,part.pivot().add(scene.clip().sample(selected,Track.POSITION,sample.ms())));
             float range=Math.min(41,Math.min(w,h)*.24f);
             var vectors=new Vector3f[3];
             for(int i=0;i<3;i++){

@@ -38,6 +38,14 @@ final class HubReactorLibrary {
         HubReactorMotion motion=HubReactorMotion.EMPTY;
         byte[] scene=HubReactorMotionCodec.encode(motion);
         long revision,started=-1;
+        int phase;
+
+        boolean advance(int next,long now) {
+            if(next<0 && started<0 || next==phase && started>=0 && started<=now)return false;
+            phase=Math.max(next,0);
+            started=next<0?-1:now;
+            return true;
+        }
 
         java.util.BitSet animated(HubReactorMotion draft) {
             var indices=new java.util.BitSet();
@@ -106,6 +114,8 @@ final class HubReactorLibrary {
                     entry.mount.animated=entry.animated(entry.motion);
                     if(entry.mount.animated.intersects(entry.mount.owned))throw new IOException("Solid block marked as moving");
                     if(tag.contains("AnimationTime"))entry.started=tag.getLong("AnimationTime");
+                    entry.phase=tag.getInt("AnimationPhase");
+                    if(!HubReactorSequence.first(entry.motion,entry.phase))entry.started=-1;
                     if (overlaps(entry.mount.box)) throw new IOException("Overlapping projects");
                 }
                 library.add(entry);
@@ -213,8 +223,10 @@ final class HubReactorLibrary {
             var m=e.mount;
             if(m==null || m.removing || e.motion.empty())continue;
             var stage=HubReactorMount.stage(plan,m.run,e.project);
-            if(stage==null || stage.overall()<100*e.motion.start())continue;
-            if(e.started<0 || e.started>now) {e.started=now;dirty=true;}
+            if(stage==null)continue;
+            int next=HubReactorSequence.phase(e.motion,stage.overall());
+            if(e.advance(next,now))dirty=true;
+            if(next<0)continue;
             visible.add(e);
         }
         return visible;
@@ -250,7 +262,10 @@ final class HubReactorLibrary {
                 if (e.effects.revision()!=0) tag.put("Effects",e.effects.save());
                 if (e.revision!=0) {
                     tag.putByteArray("Animation",e.scene);tag.putLong("AnimationRevision",e.revision);
-                    if(e.mount!=null && e.started>=0)tag.putLong("AnimationTime",e.started);
+                    if(e.mount!=null && e.started>=0){
+                        tag.putLong("AnimationTime",e.started);
+                        tag.putInt("AnimationPhase",e.phase);
+                    }
                 }
                 if (e.mount!=null) tag.put("Mount",e.mount.save());
                 entries.add(tag);

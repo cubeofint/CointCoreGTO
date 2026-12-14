@@ -83,7 +83,7 @@ public final class HubReactorBlockbench {
             selected=previous.clips().size();
             clips.addAll(0,previous.clips());
         }
-        var scene=new HubReactorMotion(parts,cubes,skins,clips,selected,previous.start());
+        var scene=new HubReactorMotion(parts,cubes,skins,clips,selected,previous.start(),previous.cues());
         HubReactorMotionCodec.encode(scene);
         return new Result(scene,first,count,unpainted);
     }

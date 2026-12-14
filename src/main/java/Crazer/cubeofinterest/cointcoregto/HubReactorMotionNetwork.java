@@ -26,9 +26,9 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorMotion.*;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubReactorMotionNetwork {
     private static final SimpleChannel NET=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_motion"),()->"1",
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_motion_v2"),()->"2",
             HubReactorMotionNetwork::accepts,HubReactorMotionNetwork::accepts);
-    private static boolean accepts(String v){return "1".equals(v)|| NetworkRegistry.ABSENT.version().equals(v);}
+    private static boolean accepts(String v){return "2".equals(v)|| NetworkRegistry.ABSENT.version().equals(v);}
     public static boolean supported(Connection c){return c!=null && NET.isRemotePresent(c);}
     private static final int CHUNK=24000;
     @SubscribeEvent public static void setup(FMLCommonSetupEvent event) {
@@ -46,19 +46,19 @@ public final class HubReactorMotionNetwork {
             return new Request(b.readUUID(),b.readLong(),b.readInt(),b.readInt(),b.readByteArray(CHUNK));
         }
     }
-    public record Live(UUID id,long revision,BlockPos center,int turns,long epoch) {}
+    public record Live(UUID id,long revision,BlockPos center,int turns,long epoch,int phase) {}
     public record Nearby(List<Live> sites) {
         void write(FriendlyByteBuf b) {
             b.writeByte(sites.size());
             for(var s:sites) {
-                b.writeUUID(s.id);b.writeLong(s.revision);b.writeBlockPos(s.center);b.writeByte(s.turns);b.writeLong(s.epoch);
+                b.writeUUID(s.id);b.writeLong(s.revision);b.writeBlockPos(s.center);b.writeByte(s.turns);b.writeLong(s.epoch);b.writeByte(s.phase);
             }
         }
         static Nearby read(FriendlyByteBuf b) {
             int n=b.readUnsignedByte();
             check(n<=HubReactorArchitectNetwork.CAPACITY,"Слишком много сцен.");
             var list=new ArrayList<Live>();
-            while(n-->0)list.add(new Live(b.readUUID(),b.readLong(),b.readBlockPos(),b.readUnsignedByte(),b.readLong()));
+            while(n-->0)list.add(new Live(b.readUUID(),b.readLong(),b.readBlockPos(),b.readUnsignedByte(),b.readLong(),b.readUnsignedByte()));
             return new Nearby(List.copyOf(list));
         }
     }
@@ -186,7 +186,7 @@ public final class HubReactorMotionNetwork {
                         send(p,asset(e,false,""));
                         state.sent.put(e.id,e.revision);sent=true;
                     }
-                    live.add(new Live(e.id,e.revision,m.center,m.turns,e.started));
+                    live.add(new Live(e.id,e.revision,m.center,m.turns,e.started,e.phase));
                 }
                 boolean removed=state.sent.keySet().retainAll(near);
                 if(removed || !live.isEmpty())send(p,new Nearby(live));

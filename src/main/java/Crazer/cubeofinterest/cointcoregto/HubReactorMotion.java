@@ -3,7 +3,8 @@ package Crazer.cubeofinterest.cointcoregto;
 import java.util.*;
 
 /** Block-local, data-only animation. Parents precede children, pivots share the source frame. */
-public record HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skins,List<Clip> clips,int active,int start) {
+public record HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skins,List<Clip> clips,int active,int start,
+                               List<HubReactorSequence.Cue> cues) {
     public static final int PARTS=128,CUBES=1024,BLOCKS=512,CLIPS=16,KEYS=4096,IMAGES=8,BYTES=786432;
     public static final Vec ZERO=new Vec(0,0,0),ONE=new Vec(1,1,1);
     public static final HubReactorMotion EMPTY=new HubReactorMotion(List.of(),List.of(),List.of(),
@@ -124,11 +125,16 @@ public record HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skin
             return new Clip(name,length,loop,next);
         }
     }
+    public HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skins,List<Clip> clips,int active,int start) {
+        this(parts,cubes,skins,clips,active,start,List.of());
+    }
     public HubReactorMotion {
         parts=List.copyOf(parts);cubes=List.copyOf(cubes);skins=List.copyOf(skins);clips=List.copyOf(clips);
         check(parts.size()<=PARTS && cubes.size()<=CUBES,"Максимум 128 деталей и 1024 куба модели.");
         check(skins.size()<=IMAGES && skins.stream().mapToInt(s->s.pixels).sum()<=2097152,"Максимум 8 текстур и 2 Мп в сумме.");
         check(start>=0 && start<=100 && active>=0 && active<clips.size() && clips.size()<=CLIPS,"Проверь порог и анимацию (до 16 сцен).");
+        cues=List.copyOf(cues);
+        HubReactorSequence.validate(cues,clips.size());
         Set<Integer> cells=new HashSet<>();
         for(int i=0;i<parts.size();i++) {
             var p=parts.get(i);
@@ -158,15 +164,18 @@ public record HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skin
     }
     public HubReactorMotion update(Clip clip) {
         var list=new ArrayList<>(clips);list.set(active,clip);
-        return new HubReactorMotion(parts,cubes,skins,list,active,start);
+        return new HubReactorMotion(parts,cubes,skins,list,active,start,cues);
     }
     public HubReactorMotion change(int i,Part part) {
         var list=new ArrayList<>(parts);
         if (i==list.size())list.add(part);else list.set(i,part);
-        return new HubReactorMotion(list,cubes,skins,clips,active,start);
+        return new HubReactorMotion(list,cubes,skins,clips,active,start,cues);
     }
     public HubReactorMotion choose(int selected,int threshold) {
-        return new HubReactorMotion(parts,cubes,skins,clips,selected,threshold);
+        return new HubReactorMotion(parts,cubes,skins,clips,selected,threshold,cues);
+    }
+    public HubReactorMotion schedule(List<HubReactorSequence.Cue> next) {
+        return new HubReactorMotion(parts,cubes,skins,clips,active,start,next);
     }
 
     /** Remove a whole branch, remapping the remaining parent, cube, texture and key references. */
@@ -196,6 +205,6 @@ public record HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skin
         }
         var animations=clips.stream().map(clip->new Clip(clip.name,clip.length,clip.loop,
                 clip.keys.stream().filter(k->remap[k.part]>=0).map(k->new Key(remap[k.part],k.track,k.ms,k.value,k.ease)).toList())).toList();
-        return new HubReactorMotion(kept,boxes,textures,animations,active,start);
+        return new HubReactorMotion(kept,boxes,textures,animations,active,start,cues);
     }
 }
