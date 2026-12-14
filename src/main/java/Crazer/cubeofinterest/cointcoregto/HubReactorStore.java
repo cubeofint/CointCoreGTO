@@ -75,9 +75,9 @@ final class HubReactorStore {
         ready = true;
     }
 
-    private interface Transaction<T> { T run(Connection db) throws SQLException; }
+    interface Transaction<T> { T run(Connection db) throws SQLException; }
 
-    private <T> T transaction(Transaction<T> tx) throws SQLException {
+    <T> T transaction(Transaction<T> tx) throws SQLException {
         try (Connection db = connections.open()) {
             initialize(db);
             db.setAutoCommit(false);
@@ -198,7 +198,7 @@ final class HubReactorStore {
         });
     }
 
-    private Site site(Connection db, boolean gui, boolean lock) throws SQLException {
+    Site site(Connection db, boolean gui, boolean lock) throws SQLException {
         String query = gui ? "SELECT * FROM coint_gto_reactor_gui WHERE hub_id=? ORDER BY demo LIMIT 1"
                 : "SELECT * FROM coint_gto_reactor WHERE hub_id=?";
         try (PreparedStatement q = db.prepareStatement(query + (lock ? " FOR UPDATE" : ""))) {
@@ -215,7 +215,7 @@ final class HubReactorStore {
         }
     }
 
-    private HubReactorPlan read(Connection db, boolean lock) throws SQLException {
+    HubReactorPlan read(Connection db, boolean lock) throws SQLException {
         Site site = site(db, true, lock);
         if (site == null) site = site(db, false, lock);
         if (site == null) return null;

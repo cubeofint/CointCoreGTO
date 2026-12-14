@@ -8,6 +8,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -59,12 +60,14 @@ public final class HubReactor {
     }
     private final Map<UUID, Board> boards = new HashMap<>();
     final HubReactorNetwork.Views views = new HubReactorNetwork.Views();
+    final HubReactorGridService grid;
 
     private HubReactor(MinecraftServer server, HubConfig.Settings settings, ClusterConfig cluster) {
         this.server = server;
         this.settings = settings;
         this.builder = settings.lobby() ? HubReactorSite.get(server.overworld()) : null;
         this.store = new HubReactorStore(() -> HubStore.connect(cluster), settings.hub(), settings.defaultGame(), settings.expert());
+        this.grid = new HubReactorGridService(this, new HubReactorGridStore(store));
     }
 
     static HubReactor get(MinecraftServer server) {
@@ -81,6 +84,8 @@ public final class HubReactor {
             if (s.expert().isEmpty() || s.defaultGame().isEmpty() || s.defaultGame().equals(s.hub())) return;
             if (!s.lobby() && !s.node().equals(s.defaultGame()) && !s.expertNode(s.node())) return;
             active = new HubReactor(event.getServer(), s, cluster);
+            if (!s.lobby() && net.minecraftforge.fml.ModList.get().isLoaded("gtceu"))
+                LOG.info("Reactor grid connected to {} GT machine definitions", ReactorMachineBonuses.install());
             LOG.info("Reactor project ready on {}", s.node());
         } catch (Exception failure) {
             LOG.error("Cannot initialize the reactor project", failure);
@@ -120,6 +125,7 @@ public final class HubReactor {
                 lastRead = -1000;
             });
         }
+        grid.tick();
         if (!fresh()) return;
         if (builder != null) {
             if (tick % 4 == 0 && !changing && progress != null && !progress.site.gui() && !progress.site.paused())
@@ -137,7 +143,28 @@ public final class HubReactor {
         }
     }
 
+    /** Cached on the server tick. Never touch the database from a machine or player event. */
+    static HubReactorGrid.Bonus gridBonus() {
+        var service = active;
+        return service == null ? null : service.grid.bonus;
+    }
+
     boolean fresh() { return tick - lastRead <= 320; }
+
+    @SubscribeEvent
+    public static void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            var service = get(player.server);
+            if (service != null && service.grid.bonus == HubReactorGrid.Bonus.MINING) service.grid.syncMining(player);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onMining(PlayerEvent.BreakSpeed event) {
+        if (event.getEntity() instanceof ServerPlayer player && get(player.server) != null
+                && gridBonus() == HubReactorGrid.Bonus.MINING && event.getNewSpeed() > 0)
+            event.setNewSpeed(event.getNewSpeed() * 1.25f);
+    }
     long clock() { return tick; }
     HubReactorPlan progress() { return progress; }
 
@@ -404,7 +431,7 @@ public final class HubReactor {
         LOG.warn("Reactor operation failed on {}", settings.node(), error);
     }
 
-    private <T> void async(Callable<T> task, Consumer<T> success, Runnable fail) {
+    <T> void async(Callable<T> task, Consumer<T> success, Runnable fail) {
         try {
             worker.execute(() -> {
                 try {

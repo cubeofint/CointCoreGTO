@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Material;
+import Crazer.cubeofinterest.cointcoregto.HubReactorGridNetwork.Kind;
 import Crazer.cubeofinterest.cointcoregto.HubReactorScores.*;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubReactor;
 import io.netty.handler.codec.DecoderException;
@@ -370,6 +371,8 @@ public final class HubReactorNetwork {
         long expires;
         long nextPoll;
         long nextStats;
+        long nextVote;
+        boolean voting;
 
         Window(UUID project) { this.project = project; }
 
@@ -454,6 +457,37 @@ public final class HubReactorNetwork {
                 send(player, service, w, false, message, w.token, false);
         }
 
+        boolean energy(ServerPlayer player, HubReactor service) {
+            if (player.connection == null || !HubReactorGridNetwork.supported(player.connection.connection)
+                    || !CHAIN.isRemotePresent(player.connection.connection) || !open(player,service)) return false;
+            grid(player,service,windows.get(player),Kind.OPEN);
+            return true;
+        }
+
+        private void grid(ServerPlayer player, HubReactor service, Window w, Kind kind) {
+            HubReactorGridNetwork.send(player,new HubReactorGridNetwork.Update(w.token,kind,
+                    service.grid.panel(player.getUUID())));
+        }
+
+        void vote(ServerPlayer player, HubReactor service, HubReactorGridNetwork.Vote vote) {
+            var w = windows.get(player);
+            var plan = service.progress();
+            long now = service.clock();
+            if (w == null || !w.token.equals(vote.window()) || w.expires <= now || plan == null
+                    || !plan.site.id().equals(w.project) || w.voting) return;
+            if (now < w.nextVote) {
+                grid(player,service,w,Kind.REJECTED);
+                return;
+            }
+            w.voting = true;
+            w.nextVote = now + 5;
+            service.grid.vote(player,vote.round(),vote.choice(),ok -> {
+                w.voting = false;
+                if (windows.get(player) == w && !player.isRemoved() && player.connection.connection.isConnected())
+                    grid(player,service,w,ok ? Kind.SAVED : Kind.REJECTED);
+            });
+        }
+
         void stats(ServerPlayer player, HubReactor service, Query query) {
             Window w = windows.get(player);
             long now = service.clock();
@@ -493,6 +527,8 @@ public final class HubReactorNetwork {
                 CHAIN.send(PacketDistributor.PLAYER.with(() -> player), new Directory(frame, plan != null, w.archive, replaces));
             else if (frame.project() == HubReactorChain.REACTOR)
                 CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), frame);
+            if (plan != null && plan.reactorBuilt() && HubReactorGridNetwork.supported(player.connection.connection))
+                grid(player,service,w,Kind.SYNC);
         }
     }
 }

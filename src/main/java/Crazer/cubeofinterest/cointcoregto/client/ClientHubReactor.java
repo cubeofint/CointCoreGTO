@@ -1,6 +1,11 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork;
+import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubReactorGrid;
+import Crazer.cubeofinterest.cointcoregto.HubReactorGrid.Bonus;
+import Crazer.cubeofinterest.cointcoregto.HubReactorGrid.Phase;
+import Crazer.cubeofinterest.cointcoregto.HubReactorGridNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork.Directory;
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork.Frame;
@@ -20,6 +25,12 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
@@ -28,6 +39,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
+@Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, value = Dist.CLIENT)
 public final class ClientHubReactor extends Screen {
     private static final int TEXT = 0xfff0f6ff, MUTED = 0xffa3b8d5, BLUE = 0xff55def8, GOLD = 0xffffbc60;
     private static final int GREEN = 0xff61edc6, BORDER = 0xff29405c;
@@ -52,6 +64,32 @@ public final class ClientHubReactor extends Screen {
     private ClientHubReactorLaunch launch;
     private Control watch, replay, gate;
     private int rail;
+    private boolean energy;
+    private HubReactorGrid.Panel grid;
+    private long gridReceived;
+    private int votingUntil, voteNoticeUntil;
+    private String voteNotice = "";
+    private final Control[] choices = new Control[HubReactorGrid.OPTIONS.size()];
+    private static Connection miningServer;
+    private static long miningUntil;
+
+    public static void mining(Connection connection, int millis) {
+        if (connection != ClientHub.connection() || !connection.isConnected()) return;
+        miningServer = connection;
+        miningUntil = Util.getMillis() + millis;
+    }
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        miningServer = null;
+        miningUntil = 0;
+    }
+
+    @SubscribeEvent
+    public static void miningSpeed(PlayerEvent.BreakSpeed event) {
+        if (miningServer != null && miningServer == ClientHub.connection() && event.getEntity() == Minecraft.getInstance().player
+                && Util.getMillis() < miningUntil && event.getNewSpeed() > 0) event.setNewSpeed(event.getNewSpeed() * 1.25f);
+    }
 
     private ClientHubReactor(Connection connection, Frame frame) {
         super(Component.literal("Мировые проекты"));
@@ -108,6 +146,8 @@ public final class ClientHubReactor extends Screen {
             var old = screen.directory.current();
             if (!old.window().equals(frame.window())) {
                 // A new collection got a fresh window. Never carry the previous material or action into it.
+                screen.grid = null;
+                screen.votingUntil = screen.voteNoticeUntil = 0;
                 screen.directory = data;
                 screen.view = frame;
                 boolean keepShow = packet != null && screen.launch != null && screen.launch.watching()
@@ -163,11 +203,30 @@ public final class ClientHubReactor extends Screen {
         }
     }
 
+    public static void receive(Connection connection, HubReactorGridNetwork.Update data) {
+        if (!(Minecraft.getInstance().screen instanceof ClientHubReactor s) || connection != s.connection
+                || connection != ClientHub.connection() || !connection.isConnected() || s.directory == null
+                || !s.directory.current().window().equals(data.window())) return;
+        s.grid = data.panel();
+        s.gridReceived = Util.getMillis();
+        switch (data.kind()) {
+            case OPEN -> s.openEnergy();
+            case SAVED, REJECTED -> {
+                s.votingUntil = 0;
+                s.voteNoticeUntil = s.ticks + 50;
+                s.voteNotice = data.kind() == HubReactorGridNetwork.Kind.SAVED ? "Голос учтён" : "Голос не принят. Проверьте время голосования.";
+            }
+            default -> {}
+        }
+        if (s.energy) s.updateEnergy();
+    }
+
     @Override public boolean isPauseScreen() { return false; }
 
     @Override public void tick() {
         if (connection != ClientHub.connection() || !connection.isConnected()) { onClose(); return; }
         ticks++;
+        if (energy) updateEnergy();
         if (launch != null) {
             if (watch != null && ticks % 5 == 0) watch.setMessage(Component.literal(launch.action()));
             if (launch.watching()) {
@@ -184,6 +243,10 @@ public final class ClientHubReactor extends Screen {
 
     @Override protected void init() {
         give = previous = next = watch = null;
+        if (energy) {
+            initEnergy();
+            return;
+        }
         if (launch != null && launch.watching()) {
             int y = height-30;
             button(width-36,10,24,20,"×",this::toMap,-1);
@@ -320,6 +383,11 @@ public final class ClientHubReactor extends Screen {
             return;
         }
         g.fillGradient(0,0,width,height,0x99010713,0xc7020918);
+        if (energy) {
+            renderEnergy(g,mouseX,mouseY);
+            super.render(g,mouseX,mouseY,delta);
+            return;
+        }
         if (overview) {
             renderMap(g);
             super.render(g,mouseX,mouseY,delta);
@@ -382,9 +450,11 @@ public final class ClientHubReactor extends Screen {
         boolean detail = !overview && directory != null;
         String node = view.side() < 0 ? "Хаб GTO" : view.side() == 0 ? "Normal" : "Expert";
         String server = (view.demo() ? "Демо   /   " : "") + node;
+        boolean hasGrid = overview && HubReactorGridNetwork.supported(connection);
+        if (hasGrid && w < 450) server = "";
         int cell = font.width(Component.literal(server).withStyle(ClientHubTabFonts.body()));
         int left = x + (detail ? 40 : 13);
-        int right = x+w-40-cell;
+        int right = x+w-40-cell-(hasGrid ? 112 : 0);
         var name = Component.literal(detail ? view.project().title : title.getString()).withStyle(ClientHubTabFonts.heading());
         float factor = Math.min(1.32f,(right-left-6f)/Math.max(1,font.width(name)));
         g.pose().pushPose();
@@ -393,7 +463,7 @@ public final class ClientHubReactor extends Screen {
         g.drawString(font,name,0,0,TEXT,false);
         g.pose().popPose();
         label(g,server,right,top+13,view.side()==1?GOLD:BLUE,cell+1,true);
-        if (overview && w>=450) {
+        if (overview && w>=450 && (!hasGrid || right-left>255)) {
             int finished = view.project().ordinal() + (view.overall()==10000?1:0);
             label(g, "Завершено  "+finished+" / "+HubReactorChain.ALL.size(),left+148,top+13,MUTED,116,false);
         }
@@ -416,6 +486,7 @@ public final class ClientHubReactor extends Screen {
     }
 
     private void toMap() {
+        energy = false;
         if (launch != null) launch.leave();
         overview = true;
         bill = false;
@@ -426,7 +497,7 @@ public final class ClientHubReactor extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (key == 256 && directory != null && (!overview || bill || launch != null && launch.watching())) {
+        if (key == 256 && directory != null && (!overview || energy || bill || launch != null && launch.watching())) {
             toMap();
             return true;
         }
@@ -453,6 +524,156 @@ public final class ClientHubReactor extends Screen {
         else show(tab,HubReactorScores.BOTH,0);
     }
 
+    private void openEnergy() {
+        energy = true;
+        bill = false;
+        rebuildWidgets();
+    }
+
+    private int energyLeft() {
+        return grid == null ? 0 : (int)Math.max(0,grid.remaining() - (Util.getMillis()-gridReceived));
+    }
+
+    private boolean voting() {
+        return !stale() && grid != null && grid.phase() == Phase.VOTE && energyLeft() > 0;
+    }
+
+    private void updateEnergy() {
+        for (var bonus : HubReactorGrid.OPTIONS)
+            choices[bonus.ordinal()].active = voting() && ticks >= votingUntil && grid.mine() != bonus;
+    }
+
+    private void cast(Bonus b) {
+        if (!voting() || ticks < votingUntil || grid.mine() == b) return;
+        votingUntil = ticks+80;
+        voteNoticeUntil = 0;
+        HubReactorGridNetwork.vote(new HubReactorGridNetwork.Vote(directory.current().window(),grid.round(),b));
+        updateEnergy();
+    }
+
+    private void initEnergy() {
+        w = Math.min(558,width-12);
+        h = Math.min(306,height-10);
+        x = (width-w)/2;
+        y = (height-h)/2;
+        rail = w * 35 / 100;
+        button(x+10,y+8,22,20,"‹",this::toMap,-1);
+        button(x+w-32,y+8,22,20,"×",this::onClose,-1);
+        int left = x+rail+17;
+        for (var bonus : HubReactorGrid.OPTIONS) {
+            int i = bonus.ordinal();
+            int top = y+74+(h-113)*i/3, end = y+74+(h-113)*(i+1)/3;
+            choices[i] = button(left,top,w-rail-27,end-top-4,bonus.title,()->cast(bonus),i);
+        }
+        updateEnergy();
+    }
+
+    private void renderEnergy(GuiGraphics g, int mx, int my) {
+        boolean small = w < 435;
+        box(g,x,y,w,h,0xff304c6c);
+        box(g,x+1,y+1,w-2,h-2,0xff081222);
+        label(g,"Энергосистема",x+40,y+14,TEXT,w-174,false);
+        label(g,(view.demo() ? "Демо  /  " : "")+"Normal + Expert",x+w-164,y+14,BLUE,122,true);
+        int left=x+10, top=y+38, cols=x+rail+17, inner=w-rail-27, bottom=y+h-43;
+        int leftMs=energyLeft();
+        boolean live = grid != null && !stale() && leftMs>0;
+        var active = live && grid.phase()==Phase.ACTIVE ? grid.counts().winner(grid.round()) : null;
+        int tint = active == null ? BLUE : active.tint;
+        boolean built = directory.started() && (view.project() != HubReactorChain.REACTOR || view.overall()==10000);
+        int charge = grid==null ? 0 : grid.charge(HubReactorGrid.timing(view.demo()),leftMs);
+        box(g,left,top,rail,bottom-top,0xff10213a);
+        label(g,small ? "Заряд" : "Заряд реактора",left+8,top+9,TEXT,rail-50,false);
+        label(g,live ? pct(charge + 50) : "—",left+rail-45,top+9,tint,37,true);
+        bar(g,left+8,top+24,rail-16,3,live ? charge : 0,tint);
+        int power = built ? 10000 : view.progress(0);
+        g.enableScissor(left+2,top+32,left+rail-2,bottom-26);
+        ClientHubReactorAtlas.scene(g,HubReactorChain.REACTOR,left+2,top+32,rail-4,bottom-top-58,
+                power,built ? 10000 : view.progress(1),(Util.getMillis()-started)/1000f,-1);
+        g.disableScissor();
+        label(g,grid == null ? "Реактор" : "Цикл  "+(grid.round()+1),left+8,bottom-16,MUTED,rail-16,false);
+        String title = !built ? "Нужен реактор" : !live ? "Синхронизация" : switch (grid.phase()) {
+            case VOTE -> "Голосование";
+            case ACTIVE -> "Бонус активен";
+            case CHARGE -> "Зарядка";
+            case SKIPPED -> "Нет голосов";
+        };
+        label(g,title,cols+3,top+3,tint,inner-72,false);
+        label(g,live ? HubReactorGrid.timer(leftMs) : "—",cols+inner-71,top+3,TEXT,68,true);
+        String note;
+        if (!built) note = "Завершите сбор на обоих серверах";
+        else if (stale()) note = "Нет связи с сервером";
+        else if (launch != null && launch.live()) note = "Дождитесь запуска реактора";
+        else if (!live) note = "Обновляем состояние реактора";
+        else note = switch (grid.phase()) {
+            case VOTE -> (small ? "Один бонус на " : "Выберите общий бонус для всех на ")
+                    + (view.demo() ? "90 секунд" : "12 часов");
+            case ACTIVE -> active == null ? "" : active.title+"  "+active.amount+"  ·  для всех игроков";
+            case CHARGE, SKIPPED -> "До нового голосования";
+        };
+        label(g,note,cols+3,top+19,MUTED,inner-6,false);
+        String footer = "Реактор питает Normal и Expert";
+        if (live) {
+            if (grid.phase() == Phase.VOTE) footer = ticks < votingUntil ? "Сохраняем голос…"
+                    : ticks < voteNoticeUntil ? voteNotice : grid.mine() != null ? "Можно сменить выбор до конца голосования"
+                    : small ? "Нажмите на бонус" : "Нажмите на бонус  ·  Победит вариант с наибольшим числом голосов";
+            else if (grid.phase()==Phase.SKIPPED) footer = "Заряд сохранён до следующего цикла";
+            else footer = grid.phase()==Phase.ACTIVE ? "Бонус действует на Normal и Expert" : "Бонус завершён. Реактор накапливает заряд.";
+        }
+        // The mouse starts over the middle choice. Keep its description below the cards.
+        Bonus hint = active;
+        if (voting()) {
+            for (var b : HubReactorGrid.OPTIONS) {
+                Control c = choices[b.ordinal()];
+                if (mx>=c.getX() && mx<c.getX()+c.getWidth() && my>=c.getY() && my<c.getY()+c.getHeight()) {
+                    hint = b;
+                    break;
+                }
+                if (c.isFocused()) hint = b;
+            }
+        }
+        int line = bottom + (hint==null ? 16 : 9);
+        label(g,footer,left+1,line,MUTED,w-103,false);
+        if (grid!=null) label(g,"Голосов  "+num(grid.counts().total()),x+w-100,line,TEXT,89,true);
+        if (hint!=null) {
+            String description = switch (hint) {
+                case SPEED -> small ? "Разгон для новых операций GT" : "Разгон ускоряет новые электрические операции GT. Время округляется вверх до тика.";
+                case ECONOMY -> small ? "Экономия EU для новых операций GT" : "Экономия снижает расход EU у новых операций GT. Выработка генераторов сохраняется.";
+                case MINING -> small ? "Количество добычи не меняется" : "Добыча ускоряет разрушение блоков. Количество предметов и права на добычу сохраняются.";
+            };
+            label(g,description,left+1,bottom+23,hint.tint,w-22,false);
+        }
+    }
+
+    private void energyChoice(GuiGraphics g, Bonus b, int left, int top, int wide, int high, boolean hover) {
+        boolean mine = grid!=null && grid.mine()==b;
+        boolean winner = grid!=null && grid.phase()==Phase.ACTIVE && energyLeft()>0 && !stale()
+                && grid.counts().winner(grid.round())==b;
+        int accent = b.tint;
+        boolean highlight = winner || mine && voting();
+        int bg = highlight ? 0xff163450 : hover ? 0xff19314e : 0xff10213a;
+        box(g,left,top,wide,high,highlight ? accent : bg);
+        if (highlight) box(g,left+1,top+1,wide-2,high-2,bg);
+        int all = grid==null ? 0 : grid.counts().total();
+        int n = grid==null ? 0 : grid.counts().forBonus(b);
+        int ratio = all==0 ? 0 : (int)(10000L*n/all);
+        boolean compact = wide<235 || high<46;
+        int a = left+9, y0 = top+(high-(compact ? 30 : 36))/2;
+        if (!compact) {
+            g.renderItem(switch (b) {
+                case SPEED -> Items.CLOCK.getDefaultInstance();
+                case ECONOMY -> Items.REDSTONE.getDefaultInstance();
+                case MINING -> Items.DIAMOND_PICKAXE.getDefaultInstance();
+            },a+1,y0+4);
+            a+=25;
+        }
+        int end = left+wide-9;
+        label(g,b.title+"  "+b.amount,a,y0,TEXT,end-a-62,false);
+        label(g,winner ? "Активен" : mine ? "Мой голос" : pct(ratio+50),end-64,y0,accent,64,true);
+        label(g,b.description,a,y0+(compact?11:14),MUTED,end-a-34,false);
+        label(g,num(n),end-32,y0+(compact?11:14),TEXT,32,true);
+        bar(g,a,y0+(compact?24:30),end-a,3,ratio,accent);
+    }
+
     private void initMap() {
         w = Math.min(570,width-12);
         h = Math.min(324,height-10);
@@ -461,6 +682,8 @@ public final class ClientHubReactor extends Screen {
         rail = w >= 450 ? Math.min(217,w*39/100) : 43;
         int n = HubReactorChain.ALL.size();
         button(x+w-30,y+7,21,20,"×",this::onClose,-1);
+        if (HubReactorGridNetwork.supported(connection))
+            button(x+w-143,y+7,107,20,"Энергосистема",this::openEnergy,-1);
         for (HubReactorChain stage : HubReactorChain.ALL) {
             int i = stage.ordinal();
             int top = y+36+(h-42)*i/n, bottom = y+36+(h-42)*(i+1)/n-4;
@@ -792,6 +1015,10 @@ public final class ClientHubReactor extends Screen {
         @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta) {
             int left = getX(), top = getY(), middle = top+height/2;
             boolean over = active && isHoveredOrFocused();
+            if (energy && row >= 0) {
+                energyChoice(g,HubReactorGrid.OPTIONS.get(row),left,top,width,height,over);
+                return;
+            }
             if (row <= -10) {
                 stageButton(g,HubReactorChain.ALL.get(-10-row),left,top,width,height,over);
                 return;
