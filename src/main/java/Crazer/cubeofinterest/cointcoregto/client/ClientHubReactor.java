@@ -18,7 +18,7 @@ import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork.Query;
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork.Report;
 import Crazer.cubeofinterest.cointcoregto.HubReactorScores;
 import Crazer.cubeofinterest.cointcoregto.HubReactorScores.*;
-import Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Material;
+import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -28,7 +28,6 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.api.distmarker.Dist;
@@ -36,9 +35,7 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.registries.ForgeRegistries;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -48,9 +45,10 @@ import java.time.format.DateTimeFormatter;
 public final class ClientHubReactor extends Screen {
     private static final int TEXT = 0xfff0f6ff, MUTED = 0xffa3b8d5, BLUE = 0xff55def8, GOLD = 0xffffbc60;
     private static final int GREEN = 0xff61edc6, BORDER = 0xff29405c;
-    private static final Material[] MATERIALS = Material.values();
+    private int first, cargoFirst, billFirst;
+    private List<Integer> cargoStock=List.of();
     private final Connection connection;
-    private final List<ItemStack> icons = new ArrayList<>();
+    private final java.util.Map<String,ItemStack> icons=new java.util.HashMap<>();
     private final long started = Util.getMillis();
     private Frame view;
     private int x, y, w, h, rowH, table, rowWidth, selected, amount, ticks, received, until;
@@ -110,26 +108,16 @@ public final class ClientHubReactor extends Screen {
         statsEnabled = HubReactorNetwork.supportsScores(connection);
         this.view = frame;
         focus = frame.project();
-        for (Material m : MATERIALS) {
-            ItemStack icon = ItemStack.EMPTY;
-            for (String id : m.ids) {
-                var item = ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(id));
-                if (item != null && !item.getDefaultInstance().isEmpty()) {
-                    icon = new ItemStack(item);
-                    break;
-                }
-            }
-            icons.add(icon);
-        }
         selectStock();
     }
 
     private void selectStock() {
         selected = 0;
         Frame frame = view;
-        for (int i = 0; i < MATERIALS.length; i++) {
+        for (int i = 0; i < materials().size(); i++) {
             if (frame.limit(i) > 0) { selected = i; break; }
         }
+        first=selected/5*5;
         amount = frame.limit(selected);
     }
 
@@ -161,6 +149,7 @@ public final class ClientHubReactor extends Screen {
                 // A new collection got a fresh window. Never carry the previous material or action into it.
                 screen.grid = null;
                 screen.mission = null;
+                screen.billFirst=screen.first=0;
                 screen.votingUntil = screen.voteNoticeUntil = 0;
                 screen.directory = data;
                 screen.view = frame;
@@ -247,9 +236,10 @@ public final class ClientHubReactor extends Screen {
                 || !s.directory.current().window().equals(data.window())) return;
         var old=s.mission;
         s.mission=data.panel();
+        s.cargoStock=data.stock();
         s.missionReceived=Util.getMillis();
         boolean change=old==null ? s.mission!=null : s.mission==null || !old.mission().equals(s.mission.mission())
-                || old.phase()!=s.mission.phase();
+                || old.phase()!=s.mission.phase() || !java.util.Objects.equals(old.rules(),s.mission.rules());
         if (data.open() || change && s.expedition) s.openExpedition();
         else if (s.expedition) s.updateFlight();
     }
@@ -321,14 +311,12 @@ public final class ClientHubReactor extends Screen {
             updateButtons();
             return;
         }
-        for (int i = 0; i < MATERIALS.length; i++) {
-            int index = i;
-            Control row = button(table, y+53+i*rowH, rowWidth, rowH-2, MATERIALS[i].label, () -> {
-                selected = index;
-                amount = view.limit(index);
-                updateButtons();
-            }, i);
-            row.setTooltip(Tooltip.create(Component.literal(String.join("\n", MATERIALS[i].ids))));
+        if (materials().size()>5) pageButton(table+3,y+35,first,5,materials().size(),()->scrollMaterials(1));
+        for (int i=0;i<5 && first+i<materials().size();i++) {
+            int index=first+i;
+            var mat=materials().get(index);
+            Control row = button(table,y+53+i*rowH,rowWidth,rowH-2,name(mat),()->select(index),index);
+            row.setTooltip(Tooltip.create(Component.literal(description(mat))));
         }
         int by = y+h-34, bx = x+w-10;
         int cta = w < 388 ? 82 : 112;
@@ -408,7 +396,7 @@ public final class ClientHubReactor extends Screen {
         if (view.side() == -1) return "Для сдачи материалов перейди на Normal или Expert.";
         if (!view.blocked().isEmpty()) return view.blocked();
         if (view.progress(view.side()) == 10000) return "Все цели твоего сервера выполнены.";
-        if (view.rows().get(selected).amount(view.side()) == goal(MATERIALS[selected]))
+        if (view.rows().get(selected).amount(view.side()) == materials().get(selected).goal(view.side()))
             return "Для твоего сервера этот материал уже собран.";
         if (amount == 0) return "В инвентаре нет подходящих предметов.";
         return "Выбранные предметы будут списаны из инвентаря.";
@@ -470,7 +458,7 @@ public final class ClientHubReactor extends Screen {
             }
         }
         boolean compact = table == x+10;
-        label(g,compact ? "Собрано  " + pct(view.overall()) : "Материал",table+6,y+40,MUTED,rowWidth-2*col-12,false);
+        if (materials().size()<=5) label(g,compact ? "Собрано  " + pct(view.overall()) : "Материал",table+6,y+40,MUTED,rowWidth-2*col-12,false);
         for (int i=0;i<2;i++) label(g,(i==0?"Normal":"Expert") + (compact ? " "+pct(view.progress(i)) : ""),
                 edge-(2-i)*col, y+40, i==0?BLUE:GOLD, col-7,true);
         label(g,feedback(),x+12,end+6,stale()?GOLD:ticks<until?GREEN:MUTED,w-24,false);
@@ -480,17 +468,57 @@ public final class ClientHubReactor extends Screen {
                 label(g,view.overall()==10000 ? "Проект завершён" : "Только просмотр",x+12,y+h-26,GREEN,len,false);
         } else {
             int stock = view.rows().get(selected).stock();
-            label(g,compact ? "В наличии" : MATERIALS[selected].label,x+12,y+h-33,TEXT,len,false);
+            label(g,compact ? "В наличии" : name(materials().get(selected)),x+12,y+h-33,TEXT,len,false);
             label(g,compact ? stock+" шт." : "В наличии  "+stock,x+12,y+h-20,BLUE,len,false);
             g.drawCenteredString(font, Integer.toString(amount),minus.getX()+39,y+h-26,TEXT);
         }
         super.render(g,mouseX,mouseY,delta);
     }
 
-    private int goal(Material mat) { return view.rules().goal(view.project(),mat,view.side()); }
-    private int points(Material mat, int side, int amount) {
-        return (int)(10000L*amount/view.rules().goal(view.project(),mat,side));
+    private List<HubReactorMaterial> materials() { return view.rules().bill(view.project()); }
+    private ItemStack icon(HubReactorMaterial row) {
+        return icons.computeIfAbsent(row.id(),ClientHubReactorCatalog::icon);
     }
+    private String name(HubReactorMaterial row) {
+        return ClientHubReactorCatalog.name(row,icon(row));
+    }
+    private String description(HubReactorMaterial row) {
+        return name(row)+"\n"+row.id()+(row.tag().isEmpty()?"":"\n#"+row.tag())
+                +"\nNormal  "+num(row.normal())+"    Expert  "+num(row.expert());
+    }
+    private int points(HubReactorMaterial mat, int side, int amount) {
+        int weight=HubReactorMaterial.weight(materials().indexOf(mat),materials().size());
+        return (int)((long)weight*amount/mat.goal(side));
+    }
+
+    private void select(int index) {
+        selected=index;
+        amount=view.limit(index);
+        updateButtons();
+    }
+    private void pageButton(int left,int top,int start,int stride,int size,Runnable nextPage) {
+        button(left,top,55,16,(start/stride+1)+" / "+((size+stride-1)/stride)+"  ›",nextPage,-1)
+                .setTooltip(Tooltip.create(Component.literal("Следующая страница  ·  или прокрутите колёсиком")));
+    }
+    private static int shift(int first,int step,int size,int direction) {
+        return Math.floorMod(first/step+direction,(size+step-1)/step)*step;
+    }
+    private boolean scrollMaterials(int direction) {
+        if (expedition && loading() && mission.size()>3) {
+            cargoFirst=shift(cargoFirst,3,mission.size(),direction);
+            cargoIndex=cargoFirst;
+            cargoQty=64;
+        } else if (overview && bill && view.rules().bill(focus).size()>5)
+            billFirst=shift(billFirst,5,view.rules().bill(focus).size(),direction);
+        else if (!overview && !energy && !expedition && (query==null || query.tab()==Tab.MINE) && materials().size()>5) {
+            first=shift(first,5,materials().size(),direction);
+            selected=first;
+            amount=view.limit(first);
+        } else return false;
+        rebuildWidgets();
+        return true;
+    }
+
     private HubReactorRules powerRules() { return grid!=null && grid.rules()!=null ? grid.rules() : view.rules(); }
     private HubReactorRules routeRules() { return mission!=null && mission.rules()!=null ? mission.rules() : view.rules(); }
 
@@ -741,7 +769,8 @@ public final class ClientHubReactor extends Screen {
         cargoIndex=flightWait=until=0;
         cargoQty=64;
         if (loading() && view.side()>=0)
-            for (int i=0;i<3;i++) if (capacity(i)>0) { cargoIndex=i; break; }
+            for (int i=0;i<mission.size();i++) if (capacity(i)>0) { cargoIndex=i; break; }
+        cargoFirst=cargoIndex/3*3;
         rebuildWidgets();
     }
 
@@ -750,7 +779,11 @@ public final class ClientHubReactor extends Screen {
         return mission==null ? 0 : (int)Math.max(0,mission.left()-(Util.getMillis()-missionReceived));
     }
     private int stock(int i) {
-        return view.rows().get(mission.route().cargo.get(i).item().ordinal()).stock();
+        if (i<0 || i>=mission.size()) return 0;
+        if (!cargoStock.isEmpty()) return cargoStock.get(i);
+        var supply=routeRules().bill(mission.route()).get(i);
+        for (int j=0;j<materials().size();j++) if (materials().get(j).sameItem(supply)) return view.rows().get(j).stock();
+        return 0;
     }
     private int capacity(int i) { return mission.limit(view.demo(),view.side(),i,stock(i)); }
 
@@ -763,11 +796,20 @@ public final class ClientHubReactor extends Screen {
         button(x+10,y+8,22,20,"‹",this::toMap,-1);
         button(x+w-32,y+8,22,20,"×",this::onClose,-1);
         int left=x+rail+17;
+        java.util.Arrays.fill(flightRows,null);
+        if (loading() && mission.size()>3) pageButton(left,y+42,cargoFirst,3,mission.size(),()->scrollMaterials(1));
         for (int i=0;i<3;i++) {
-            int k=i, top=y+62+(h-107)*i/3, end=y+62+(h-107)*(i+1)/3;
-            String name=mission==null || mission.route()==null ? HubReactorExpedition.ROUTES.get(i).title
-                    : mission.route().cargo.get(i).item().label;
-            flightRows[i]=button(left,top,w-rail-27,end-top-4,name,()->chooseFlight(k),i);
+            int k=loading()?cargoFirst+i:i, top=y+62+(h-107)*i/3, end=y+62+(h-107)*(i+1)/3;
+            if (loading() && k>=mission.size()) break;
+            var route=HubReactorExpedition.ROUTES.get(i);
+            String name=loading()?name(routeRules().bill(mission.route()).get(k)):route.title;
+            flightRows[i]=button(left,top,w-rail-27,end-top-4,name,()->chooseFlight(k),k);
+            if (loading()) flightRows[i].setTooltip(Tooltip.create(Component.literal(description(routeRules().bill(mission.route()).get(k)))));
+            else if (mission==null || mission.route()==null) {
+                var supplies=routeRules().bill(route);
+                flightRows[i].setTooltip(Tooltip.create(Component.literal(supplies.stream()
+                        .map(m->name(m)+"  "+num(m.normal())+" / "+num(m.expert())).collect(java.util.stream.Collectors.joining("\n")))));
+            }
         }
         if (loading() && view.side()>=0) {
             int by=y+h-34, edge=x+w-10;
@@ -781,7 +823,7 @@ public final class ClientHubReactor extends Screen {
 
     private void updateFlight() {
         boolean ready=mission!=null && !stale() && ticks>=flightWait;
-        for (int i=0;i<3;i++) flightRows[i].active=loading() || ready && mission.route()==null && flightLeft()>0
+        for (int i=0;i<3;i++) if (flightRows[i]!=null) flightRows[i].active=loading() || ready && mission.route()==null && flightLeft()>0
                 && mission.mine()!=HubReactorExpedition.ROUTES.get(i) && routeRules().percent(HubReactorExpedition.ROUTES.get(i))>0;
         if (give==null || !loading()) return;
         int limit=capacity(cargoIndex);
@@ -850,7 +892,7 @@ public final class ClientHubReactor extends Screen {
         String foot=shortView ? loading() ? routeRules().effect(route) : "Бонус "+duration : "Действие бонуса   "+duration;
         label(g,foot,x+17,bottom-16,MUTED,rail-14,false);
         String heading=mission==null?"Маршруты":mission.phase().title;
-        label(g,heading,left,y+47,stale()?MUTED:TEXT,wide-60,false);
+        if (!loading() || mission.size()<=3) label(g,heading,left,y+47,stale()?MUTED:TEXT,wide-60,false);
         String stat=mission==null?"":loading()? "Ещё "+mission.missing(view.demo()) : HubReactorGrid.timer(remain);
         label(g,stat,left+wide-60,y+47,reward?GREEN:color,60,true);
         if (give!=null) g.drawCenteredString(font,Integer.toString(cargoQty),minus.getX()+37,y+h-27,TEXT);
@@ -872,10 +914,10 @@ public final class ClientHubReactor extends Screen {
             boolean showCargo=wide>=288 && high>=52;
             label(g,routeRules().effect(route),l+8,middle+1,TEXT,wide-(showCargo?147:16),false);
             if (showCargo) {
-                for (int k=0;k<3;k++) {
-                    var supply=route.cargo.get(k);
+                for (int k=0;k<Math.min(3,routeRules().bill(route).size());k++) {
+                    var supply=routeRules().bill(route).get(k);
                     int at=l+wide-138+k*44;
-                    g.renderItem(icons.get(supply.item().ordinal()),at,middle-3);
+                    g.renderItem(icon(supply),at,middle-3);
                     int normal=routeRules().cargo(route,k,0), expert=routeRules().cargo(route,k,1);
                     int side=view.side()<0 ? 0 : view.side();
                     quantity(g,""+(side==0?normal:expert),at+17,middle+1,normal==expert?MUTED:side==0?BLUE:GOLD,25);
@@ -884,10 +926,9 @@ public final class ClientHubReactor extends Screen {
             bar(g,l+8,top+high-5,wide-16,2,mission==null || mission.totalVotes()==0?0:
                     (int)(10000L*count/mission.totalVotes()),color);
         } else if (loading()) {
-            var supply=route.cargo.get(i);
-            var mat=supply.item();
-            g.renderItem(icons.get(mat.ordinal()),l+6,middle-8);
-            label(g,mat.label,l+28,middle-13,TEXT,wide-32,false);
+            var mat=routeRules().bill(route).get(i);
+            g.renderItem(icon(mat),l+6,middle-8);
+            label(g,name(mat),l+28,middle-13,TEXT,wide-32,false);
             for (int side=0;side<2;side++) {
                 int goal=routeRules().cargo(route,i,side);
                 int units=mission.amount(side,i), col=(wide-32)/2, at=l+28+side*col;
@@ -939,7 +980,9 @@ public final class ClientHubReactor extends Screen {
         int left = x+rail+18, area = w-rail-28, by = y+h-34;
         if (hasLaunch()) watch = button(left+area-119,y+46,112,23,launch.action(),this::watch,-2);
         if (directory.detail(focus) == null) {
-            button(left,by,area,24,bill ? "К модели" : "План поставок",()->{bill = !bill; rebuildWidgets();},-1);
+            boolean more=bill && view.rules().bill(focus).size()>5;
+            if (more) pageButton(left+area-55,by+4,billFirst,5,view.rules().bill(focus).size(),()->scrollMaterials(1));
+            button(left,by,area-(more?60:0),24,bill ? "К модели" : "План поставок",()->{billFirst=0;bill = !bill; rebuildWidgets();},-1);
         } else {
             int step = (area+4)*29/100;
             button(left,by,step-4,24,"Мой вклад",()->openStage(Tab.MINE),-1);
@@ -1018,12 +1061,14 @@ public final class ClientHubReactor extends Screen {
         g.pose().popPose();
         int upper = top+(small?37:42);
         if (bill) {
-            for (Material mat : MATERIALS) {
-                int i = mat.ordinal(), row = upper+(meter-upper)*i/5, hh = (meter-upper)/5;
+            var rows=view.rules().bill(focus);
+            for (int i=0;i<5 && billFirst+i<rows.size();i++) {
+                var mat=rows.get(billFirst+i);
+                int row = upper+(meter-upper)*i/5, hh = (meter-upper)/5;
                 box(g,l+7,row,area-14,hh-1,0xff0a172b);
                 int col=Math.min(71,area/4);
-                label(g,mat.label,l+13,row+hh/2-4,TEXT,area-2*col-26,false);
-                for (int side=0;side<2;side++) quantity(g,num(view.rules().goal(focus,mat,side)),
+                label(g,name(mat),l+13,row+hh/2-4,TEXT,area-2*col-26,false);
+                for (int side=0;side<2;side++) quantity(g,num(mat.goal(side)),
                         right-12-(2-side)*col,row+hh/2-4,side==0?BLUE:GOLD,col-3);
             }
             label(g,"Normal  /  Expert",l+10,meter+8,MUTED,area-20,false);
@@ -1081,6 +1126,7 @@ public final class ClientHubReactor extends Screen {
         int edge = x+w-10, by = y+h-32;
         Tab tab = query.tab();
         if (tab == Tab.MINE) {
+            if (materials().size()>5) pageButton(edge-167,by+3,first,5,materials().size(),()->scrollMaterials(1));
             button(edge-105,by,105,22,"Мои поставки",() -> show(Tab.HISTORY,HubReactorScores.BOTH,0),-2);
             return;
         }
@@ -1108,11 +1154,12 @@ public final class ClientHubReactor extends Screen {
             flip(dy > 0 ? -1 : 1);
             return true;
         }
+        if (dy!=0 && mx>=x && mx<x+w && my>=y && my<y+h && scrollMaterials(dy>0?-1:1)) return true;
         return super.mouseScrolled(mx,my,dy);
     }
 
     private static String num(int n) {
-        return n < 1000 ? Integer.toString(n) : n/1000 + " " + Integer.toString(n%1000+1000).substring(1);
+        return n < 1000 ? Integer.toString(n) : num(n/1000) + " " + Integer.toString(n%1000+1000).substring(1);
     }
 
     private static String share(int points) {
@@ -1149,7 +1196,7 @@ public final class ClientHubReactor extends Screen {
             summary(g,0,"Место",place,BLUE);
             summary(g,1,"Очки",num(score),GOLD);
             summary(g,2,small ? "Доля" : "Доля проекта",share(score),GREEN);
-            label(g,(small ? "Поставок  " : "Принято поставок  ")+num(stats.deliveries()),left+4,footer,TEXT,w-137,false);
+            label(g,(small ? "Поставок  " : "Принято поставок  ")+num(stats.deliveries()),left+4,footer,TEXT,w-192,false);
         } else if (history) {
             label(g,"Мои поставки  ·  "+num(stats.count()),left+4,y+46,TEXT,w-28,false);
         } else {
@@ -1188,24 +1235,26 @@ public final class ClientHubReactor extends Screen {
             int top = start+i*stride, mid = top+(stride-2)/2, baseline = mid-4;
             boolean over = mx>=left && mx<edge && my>=top && my<top+stride-2;
             if (mine) {
-                var mat = MATERIALS[i];
-                Counts v = stats.materials().get(i);
+                if (first+i>=materials().size() || first+i>=stats.materials().size()) break;
+                var mat=materials().get(first+i);
+                Counts v=stats.materials().get(first+i);
                 box(g,left,top,w-20,stride-2,over?0xff1a3353:0xff111f36);
                 int pad = stride>=19 ? 27 : 6;
-                if (pad>6 && !icons.get(i).isEmpty()) g.renderItem(icons.get(i),left+6,mid-8);
-                label(g,mat.label,left+pad,baseline,TEXT,w-32-3*col-pad,false);
+                if (pad>6 && !icon(mat).isEmpty()) g.renderItem(icon(mat),left+6,mid-8);
+                label(g,name(mat),left+pad,baseline,TEXT,w-32-3*col-pad,false);
                 label(g,num(v.normal()),end-3*col,baseline,BLUE,col,true);
                 label(g,num(v.expert()),end-2*col,baseline,GOLD,col,true);
                 label(g,num(points(mat,0,v.normal())+points(mat,1,v.expert())),end-col,baseline,GREEN,col,true);
-                if (over) tooltip = mat.label + "  ·  10 000 очк. за полную квоту сервера";
+                if (over) tooltip = name(mat)+"  ·  "+num(HubReactorMaterial.weight(first+i,materials().size()))+" очк. за полную квоту сервера";
             } else if (history && i < stats.history().size()) {
                 var payment = stats.history().get(i);
-                Material mat = MATERIALS[payment.material()];
+                if (payment.material()>=materials().size()) continue;
+                var mat=materials().get(payment.material());
                 int points = points(mat,payment.side(),payment.amount());
                 box(g,left,top,w-20,stride-2,over?0xff1a3353:0xff111f36);
                 label(g,DATE.format(Instant.ofEpochMilli(payment.time())),left+7,baseline,MUTED,66,false);
                 label(g,payment.side()==0?"Normal":"Expert",left+76,baseline,payment.side()==0?BLUE:GOLD,44,false);
-                String goods = payment.amount()+" × "+mat.label;
+                String goods = payment.amount()+" × "+name(mat);
                 label(g,goods,left+121,baseline,TEXT,w-153-col,false);
                 label(g,"+"+num(points),end-col,baseline,GREEN,col,true);
                 if (over) tooltip = goods + "  ·  " + (payment.team().isEmpty() ? "Личный зачёт" : payment.team());
@@ -1292,11 +1341,11 @@ public final class ClientHubReactor extends Screen {
             boolean chosen = row == selected;
             box(g,left,top,width,height,chosen ? 0xff568fff : over ? 0xff486891 : BORDER);
             box(g,left+1,top+1,width-2,height-2,chosen ? 0xff193766 : over ? 0xff1b304d : 0xff111f36);
-            if (!icons.get(row).isEmpty()) g.renderItem(icons.get(row),left+6,middle-8);
+            if (!icon(materials().get(row)).isEmpty()) g.renderItem(icon(materials().get(row)),left+6,middle-8);
             int col = numberWidth();
-            label(g,MATERIALS[row].label,left+27,middle-4,chosen?TEXT:0xffd0ddee,width-2*col-31,false);
+            label(g,name(materials().get(row)),left+27,middle-4,chosen?TEXT:0xffd0ddee,width-2*col-31,false);
             for(int i=0;i<2;i++) {
-                int need=view.rules().goal(view.project(),MATERIALS[row],i);
+                int need=materials().get(row).goal(i);
                 int v = view.rows().get(row).amount(i), at = left+width-(2-i)*col;
                 quantity(g,v+" / "+need,at,middle-6,v==need?GREEN:i==0?BLUE:GOLD,col-7);
                 bar(g,at+4,middle+5,col-11,2,(int)(v*10000L/need),i==0?BLUE:GOLD);

@@ -9,8 +9,9 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Route;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorGrid.Bonus;
 
 /** Stable v1 ordering: stage/material pairs, route cargo pairs, strengths and seconds. */
-public record HubReactorRules(List<Integer> values) {
-    public static final int CAP = 1_000_000;
+public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial>> bills) {
+    public static final int CAP = 50_000_000;
+    static final int MAX_BYTES = 31_000;
     public static final int CARGO = 60, POWER = 78, TIMES = 84;
     public record Field(String label, int min, int max, int demo, int full) {
         public int initial(boolean small) { return small ? demo : full; }
@@ -55,6 +56,24 @@ public record HubReactorRules(List<Integer> values) {
         return new HubReactorRules(FIELDS.stream().map(f->f.initial(demo)).toList());
     }
     public static HubReactorRules defaults(boolean demo) { return demo ? DEMO : FULL; }
+    public HubReactorRules(List<Integer> values) { this(values,null); }
+    private static List<List<HubReactorMaterial>> legacy(List<Integer> values) {
+        var result=new ArrayList<List<HubReactorMaterial>>();
+        int at=0;
+        for (var stage:HubReactorChain.ALL) {
+            var rows=new ArrayList<HubReactorMaterial>();
+            for (var mat:Material.values())
+                rows.add(new HubReactorMaterial(mat.ids.get(0),"",values.get(at++),values.get(at++)));
+            result.add(List.copyOf(rows));
+        }
+        for (var route:HubReactorExpedition.ROUTES) {
+            var rows=new ArrayList<HubReactorMaterial>();
+            for (var supply:route.cargo)
+                rows.add(new HubReactorMaterial(supply.item().ids.get(0),"",values.get(at++),values.get(at++)));
+            result.add(List.copyOf(rows));
+        }
+        return List.copyOf(result);
+    }
     public HubReactorRules {
         values=List.copyOf(values);
         if (values.size()!=FIELDS.size()) throw new IllegalArgumentException("Неверная версия настроек");
@@ -66,11 +85,30 @@ public record HubReactorRules(List<Integer> values) {
         for (int start : new int[]{POWER,POWER+3})
             if (values.get(start)+values.get(start+1)+values.get(start+2)==0)
                 throw new IllegalArgumentException(start==POWER ? "Оставьте хотя бы один бонус реактора" : "Оставьте хотя бы один маршрут");
+        if (bills==null) bills=legacy(values);
+        else {
+            if (bills.size()!=9) throw new IllegalArgumentException("Неверное число разделов");
+            bills=bills.stream().map(HubReactorMaterial::check).toList();
+            // Derive the old numeric view from the manifest, so two drafts of the same rules are equal.
+            var flat=new ArrayList<Integer>();
+            for (int section=0;section<9;section++) {
+                var rows=bills.get(section);
+                for (int i=0;i<(section<6?5:3);i++) {
+                    flat.add(i<rows.size()?rows.get(i).normal():1);
+                    flat.add(i<rows.size()?rows.get(i).expert():1);
+                }
+            }
+            flat.addAll(values.subList(POWER,values.size()));
+            values=List.copyOf(flat);
+        }
     }
+    public List<HubReactorMaterial> bill(HubReactorChain stage) { return bills.get(stage.ordinal()); }
+    public List<HubReactorMaterial> bill(Route route) { return bills.get(6+route.ordinal()); }
     public int goal(HubReactorChain stage, Material mat, int side) {
-        return values.get(stage.ordinal()*10+mat.ordinal()*2+side);
+        var rows=bill(stage);
+        return rows.get(HubReactorMaterial.index(rows,mat.ids.get(0))).goal(side);
     }
-    public int cargo(Route route, int item, int side) { return values.get(CARGO+route.ordinal()*6+2*item+side); }
+    public int cargo(Route route, int item, int side) { return bill(route).get(item).goal(side); }
     public int percent(Bonus b) { return values.get(POWER+b.ordinal()); }
     public int percent(Route r) { return values.get(POWER+3+r.ordinal()); }
     public String amount(Bonus b) {
@@ -91,35 +129,77 @@ public record HubReactorRules(List<Integer> values) {
         if (equals(latest)) return this;
         var copy=new ArrayList<>(values);
         for (int i=CARGO;i<POWER;i++) copy.set(i,latest.values.get(i));
-        return new HubReactorRules(copy);
+        var next=new ArrayList<>(bills);
+        for (int i=6;i<9;i++) next.set(i,latest.bills.get(i));
+        return new HubReactorRules(copy,next);
     }
 
     String serialize() {
-        var out=new StringJoiner(",","v1:","");
-        values.forEach(n->out.add(n.toString()));
-        return out.toString();
+        boolean v1=bills.equals(legacy(values));
+        var out=new StringJoiner(",",v1?"v1:":"v2:","");
+        for (int i=v1?0:POWER;i<values.size();i++) out.add(values.get(i).toString());
+        if (v1) return out.toString();
+        var text=new StringBuilder(out.toString());
+        for (var rows:bills) {
+            var section=new StringJoiner(";");
+            for (var r:rows) section.add(r.id()+","+r.tag()+","+r.normal()+","+r.expert());
+            text.append('|').append(section);
+        }
+        if (text.length()>MAX_BYTES) throw new IllegalArgumentException("Слишком большой список материалов");
+        return text.toString();
     }
     static HubReactorRules parse(String data) {
-        if (!data.startsWith("v1:") || data.length()>1024) throw new IllegalArgumentException("Project rules version");
+        boolean v1=data.startsWith("v1:");
+        if ((!v1 && !data.startsWith("v2:")) || data.length()>MAX_BYTES) throw new IllegalArgumentException("Project rules version");
+        String[] parts=data.substring(3).split("\\|",11);
+        if (parts.length!=(v1?1:10)) throw new IllegalArgumentException("Project sections");
         var list=new ArrayList<Integer>();
-        for (var s:data.substring(3).split(",",-1)) list.add(Integer.parseInt(s));
-        return new HubReactorRules(list);
+        if (!v1) list.addAll(java.util.Collections.nCopies(POWER,1));
+        for (var s:parts[0].split(",",91)) list.add(Integer.parseInt(s));
+        if (v1) return new HubReactorRules(list);
+        var bills=new ArrayList<List<HubReactorMaterial>>();
+        for (int i=1;i<parts.length;i++) {
+            var rows=new ArrayList<HubReactorMaterial>();
+            for (var line:parts[i].split(";",HubReactorMaterial.LIMIT+1)) {
+                var f=line.split(",",5);
+                if (f.length!=4) throw new IllegalArgumentException("Project material");
+                rows.add(new HubReactorMaterial(f[0],f[1],Integer.parseInt(f[2]),Integer.parseInt(f[3])));
+            }
+            bills.add(rows);
+        }
+        return new HubReactorRules(list,bills);
     }
 
     String validate(HubReactorPlan active) {
         for (var p=active;p!=null;p=p.previous) {
-            boolean done=p.complete(), missing=false;
-            for (var mat:Material.values()) for (int side=0;side<2;side++) {
-                int next=goal(p.project,mat,side), accepted=p.total(side,mat);
-                if (done && next!=p.goal(side,mat)) return p.project.title+" · этап уже завершён";
-                if (next<accepted) return minimum(p.project.title,mat,side,accepted);
-                missing |= next>accepted;
+            var rows=bill(p.project);
+            if (p.complete()) {
+                if (!rows.equals(p.rows)) return p.project.title+" · этап уже завершён";
+            } else {
+                String error=validateBill(p.project.title,p.rows,rows,p::total);
+                if (!error.isEmpty()) return error;
             }
-            if (!done && !missing) return "Оставьте хотя бы один предмет для последней сдачи";
         }
         return "";
     }
-    static String minimum(String title, Material mat, int side, int accepted) {
-        return title+" · "+mat.label+(side==0?" · Normal":" · Expert")+" · уже сдано "+accepted;
+
+    static String validateBill(String title, List<HubReactorMaterial> before, List<HubReactorMaterial> after,
+                               java.util.function.IntBinaryOperator total) {
+        long left=0;
+        for (var r:after) left+=(long)r.normal()+r.expert();
+        for (int i=0;i<before.size();i++) {
+            var old=before.get(i);
+            int next=HubReactorMaterial.index(after,old.id());
+            for (int side=0;side<2;side++) {
+                int n=total.applyAsInt(side,i);
+                if (n==0) continue;
+                if (next<0 || !old.sameItem(after.get(next)))
+                    return title+" · уже сданный ресурс нельзя заменить или удалить · "+old.label();
+                if (n>after.get(next).goal(side))
+                    return title+(side==0?" · Normal":" · Expert")+" · уже сдано "+n+" · "+old.label();
+                left-=n;
+            }
+        }
+        return left>0?"":"Оставьте хотя бы один предмет для последней сдачи";
     }
 }

@@ -73,7 +73,7 @@ public final class HubReactorGridNetwork {
             b.writeVarInt(panel.counts().mining());
             b.writeBoolean(panel.mine() != null);
             if (panel.mine() != null) b.writeEnum(panel.mine());
-            if (panel.rules()!=null) b.writeUtf(panel.rules().serialize(),1024);
+            if (panel.rules()!=null) b.writeUtf(panel.rules().serialize(),HubReactorRules.MAX_BYTES);
         }
         static Update decode(FriendlyByteBuf b) {
             var window = b.readUUID();
@@ -81,7 +81,7 @@ public final class HubReactorGridNetwork {
             if (!b.readBoolean()) return new Update(window, kind, null);
             return new Update(window,kind,new Panel(b.readVarLong(),b.readEnum(Phase.class),b.readVarInt(),
                     new Counts(b.readVarInt(),b.readVarInt(),b.readVarInt()),b.readBoolean() ? b.readEnum(Bonus.class) : null,
-                    b.isReadable()?HubReactorRules.parse(b.readUtf(1024)):null));
+                    b.isReadable()?HubReactorRules.parse(b.readUtf(HubReactorRules.MAX_BYTES)):null));
         }
     }
 

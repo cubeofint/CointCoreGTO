@@ -44,10 +44,10 @@ public final class HubReactorExpeditionService {
 
     Panel panel(UUID who) { return current() ? snapshot.panel(who) : null; }
 
-    int limit(ServerPlayer player, UUID mission, HubReactorPlan.Material mat, int side, int stock) {
+    int limit(ServerPlayer player, UUID mission, HubReactorMaterial mat, int side, int stock) {
         var panel=panel(player.getUUID());
         if (panel==null || !mission.equals(panel.mission()) || panel.phase()!=Phase.LOAD) return 0;
-        return panel.limit(owner.progress().site.demo(),side,panel.route().index(mat),stock);
+        return panel.limit(owner.progress().site.demo(),side,panel.rules().bill(panel.route()).indexOf(mat),stock);
     }
 
     void refresh() { nextRead=0; }

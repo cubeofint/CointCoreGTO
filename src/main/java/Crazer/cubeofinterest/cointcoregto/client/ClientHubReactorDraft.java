@@ -1,0 +1,109 @@
+package Crazer.cubeofinterest.cointcoregto.client;
+
+import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
+import Crazer.cubeofinterest.cointcoregto.HubReactorRules;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static Crazer.cubeofinterest.cointcoregto.HubReactorRules.*;
+
+final class ClientHubReactorDraft {
+    static final class Row {
+        final String id,tag,name;
+        final ItemStack icon;
+        final String[] amounts;
+        Row(HubReactorMaterial mat) {
+            this(mat.id(),mat.tag(),new String[]{""+mat.normal(),""+mat.expert()});
+        }
+        Row(String id,String tag,String[] targets) {
+            this.id=id;
+            this.tag=tag;
+            icon=ClientHubReactorCatalog.icon(id);
+            name=ClientHubReactorCatalog.name(new HubReactorMaterial(id,tag,1,1),icon);
+            amounts=targets;
+        }
+        HubReactorMaterial value() {
+            return new HubReactorMaterial(id,tag,HubReactorMaterial.quantity(amounts[0]),HubReactorMaterial.quantity(amounts[1]));
+        }
+        int amount(int side) {
+            try { return HubReactorMaterial.quantity(amounts[side]); }
+            catch (IllegalArgumentException ex) { return -1; }
+        }
+        String info() { return name+"\n"+id+(tag.isEmpty()?"":"\n#"+tag); }
+    }
+
+    record Change(String title,String detail,boolean remove) {}
+    final String[] draft=new String[FIELDS.size()];
+    final List<Change> changed=new ArrayList<>();
+    final List<List<Row>> lists=new ArrayList<>();
+    HubReactorRules candidate;
+    String invalid="";
+    private final HubReactorRules saved;
+
+    ClientHubReactorDraft(HubReactorRules saved) {
+        this.saved=saved;
+        for (int i=POWER;i<draft.length;i++) draft[i]=saved.values().get(i).toString();
+        for (var bill:saved.bills()) lists.add(copy(bill));
+    }
+    private static List<Row> copy(List<HubReactorMaterial> bill) {
+        var list=new ArrayList<Row>();
+        for (var mat:bill) list.add(new Row(mat));
+        return list;
+    }
+    void reset(int page,boolean demo) {
+        if (page<9) lists.set(page,copy(defaults(demo).bills().get(page)));
+        else for (int i=POWER+(page-9)*6;i<POWER+(page-8)*6;i++)
+            draft[i]=Integer.toString(FIELDS.get(i).initial(demo));
+    }
+    HubReactorMaterial original(int section,String id) {
+        for (var row:saved.bills().get(section)) if (row.id().equals(id)) return row;
+        return null;
+    }
+    private static String targets(HubReactorMaterial r) { return r.normal()+" / "+r.expert(); }
+
+    void validate() {
+        changed.clear();
+        candidate=null;
+        invalid="";
+        var numbers=new ArrayList<>(saved.values());
+        for (int i=POWER;i<draft.length;i++) {
+            int value=draft[i].isEmpty()?-1:Integer.parseInt(draft[i]);
+            numbers.set(i,value);
+            if (value!=saved.values().get(i)) {
+                String unit=i<TIMES?"%":" с";
+                changed.add(new Change(((i-POWER)%6<3?"Реактор":"Экспедиции")+"  ·  "+FIELDS.get(i).label(),
+                        saved.values().get(i)+unit+"  →  "+draft[i]+unit,false));
+            }
+        }
+        var bills=new ArrayList<List<HubReactorMaterial>>();
+        for (int section=0;section<lists.size();section++) {
+            String title=ClientHubReactorAdmin.section(section)+"  ·  ";
+            var rows=lists.get(section);
+            var proposed=new ArrayList<HubReactorMaterial>();
+            for (var old:saved.bills().get(section)) if (rows.stream().noneMatch(r->r.id.equals(old.id())))
+                changed.add(new Change(title+old.id(),"Удалить",true));
+            for (var row:rows) {
+                try {
+                    var r=row.value();
+                    var old=original(section,r.id());
+                    proposed.add(r);
+                    if (old==null || !old.equals(r)) {
+                        if (old==null || old.normal()!=r.normal() || old.expert()!=r.expert())
+                            changed.add(new Change(title+r.id(),(old==null?"Добавить   ":targets(old)+"  →  ")+targets(r),false));
+                        if (!r.tag().equals(old==null?"":old.tag()))
+                            changed.add(new Change(title+row.name,r.tag().isEmpty()?"Убрать тег":"#"+r.tag(),false));
+                    }
+                } catch (IllegalArgumentException ex) {
+                    if (invalid.isEmpty()) invalid=title+"количество от 1 до 50M";
+                    changed.add(new Change(title+row.name,"Количество",false));
+                }
+            }
+            bills.add(proposed);
+        }
+        if (!invalid.isEmpty()) return;
+        try { candidate=new HubReactorRules(numbers,bills); }
+        catch (IllegalArgumentException ex) { invalid=ex.getMessage(); }
+    }
+}

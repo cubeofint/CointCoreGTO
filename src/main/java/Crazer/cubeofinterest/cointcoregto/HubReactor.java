@@ -205,7 +205,8 @@ public final class HubReactor {
                 b.nextRead = tick + 120;
             });
         }
-        return b.scores;
+        // An older row index can refer to a different item after editing the manifest.
+        return b.scored!=null && b.scored.rows.equals(snapshot.rows) ? b.scores : null;
     }
 
     private void announceLaunch(HubReactorPlan plan) {
@@ -363,20 +364,23 @@ public final class HubReactor {
         return give(player, requested, null);
     }
 
-    String give(ServerPlayer player, int requested, Material selected) {
+    String give(ServerPlayer player, int requested, HubReactorMaterial selected) {
         return give(player,requested,selected,null);
     }
 
-    String give(ServerPlayer player, int requested, Material selected, UUID mission) {
+    String give(ServerPlayer player, int requested, HubReactorMaterial selected, UUID mission) {
         String denied = blocked(player);
         if (!denied.isEmpty()) return denied;
         String item;
         int count;
-        Material mat = selected;
+        HubReactorMaterial mat = selected;
         if (selected == null) {
             item = HubReactorEscrow.item(player.getMainHandItem());
-            try { mat = Material.find(item); }
-            catch (IllegalArgumentException unknown) { return "Возьми обычный материал из списка /project в основную руку."; }
+            for (var row:progress.rows) {
+                if (row.id().equals(item)) { mat=row; break; }
+                if (mat==null && HubReactorEscrow.matches(row,item,player.getMainHandItem())) mat=row;
+            }
+            if (mat==null) return "Возьми обычный материал из списка /project в основную руку.";
             count = player.getMainHandItem().getCount();
         } else {
             if (!progress.site.gui() || requested < 1 || requested > 64) return "Проверь проект и количество.";
@@ -386,21 +390,23 @@ public final class HubReactor {
             count = stock.count();
         }
         int side = progress.side(settings.node());
-        int remaining = mission == null ? progress.remaining(side,mat)
+        int index=progress.rows.indexOf(mat);
+        if (mission==null && index<0) return "Состав изменился. Обнови проект.";
+        int remaining = mission == null ? progress.remaining(side,index)
                 : expeditions.limit(player,mission,mat,side,count);
         if (remaining == 0) return "На этом сервере материал уже собран.";
         int amount = Math.min(64, Math.min(remaining, count));
         if (requested > 0) amount = Math.min(amount, requested);
         try {
             var delivery = new Delivery(UUID.randomUUID(), mission==null ? progress.site.id() : mission, player.getUUID(), settings.node(),
-                    item, amount, HubReactorTeams.capture(player));
+                    item, amount, HubReactorTeams.capture(player),mat.id(),mat.tag());
             HubReactorEscrow.take(player, delivery, selected != null);
         } catch (RuntimeException | LinkageError failure) {
             LOG.error("Could not prepare reactor receipt for {}", player.getUUID(), failure);
             return "Не удалось подготовить поставку. Проверь /project.";
         }
         submit(player);
-        return "На проверке · " + mat.label + " × " + amount;
+        return "На проверке · " + mat.label() + " × " + amount;
     }
 
     private void submit(ServerPlayer player) {
@@ -430,7 +436,7 @@ public final class HubReactor {
             }
             cooldown.put(id, tick + 40);
             int refund = ticket.delivery().amount() - result.accepted();
-            String notice = "Принято " + result.accepted() + " · " + ticket.delivery().material().label
+            String notice = "Принято " + result.accepted() + " · " + ticket.delivery().item()
                     + (refund > 0 ? " · возвращено " + refund : "");
             if (result.expedition()) {
                 current.sendSystemMessage(Component.literal("Экспедиция · " + notice).withStyle(ChatFormatting.AQUA));

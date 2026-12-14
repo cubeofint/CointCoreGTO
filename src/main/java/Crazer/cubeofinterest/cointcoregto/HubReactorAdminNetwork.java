@@ -25,7 +25,7 @@ import java.util.function.Supplier;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubReactorAdminNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_admin"),()->"1",
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_admin_v2"),()->"1",
             HubReactorAdminNetwork::compatible,HubReactorAdminNetwork::compatible);
 
     private static boolean compatible(String v) { return "1".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
@@ -51,12 +51,12 @@ public final class HubReactorAdminNetwork {
         void encode(FriendlyByteBuf b) {
             b.writeBoolean(demo);
             b.writeVarLong(revision);
-            b.writeUtf(draft==null?"":draft.serialize(),1024);
+            b.writeUtf(draft==null?"":draft.serialize(),HubReactorRules.MAX_BYTES);
         }
         static Request decode(FriendlyByteBuf b) {
             boolean demo=b.readBoolean();
             long revision=b.readVarLong();
-            String data=b.readUtf(1024);
+            String data=b.readUtf(HubReactorRules.MAX_BYTES);
             if (b.isReadable()) throw new DecoderException("Unexpected project data");
             return new Request(demo,revision,data.isEmpty()?null:HubReactorRules.parse(data));
         }
@@ -96,8 +96,8 @@ public final class HubReactorAdminNetwork {
             b.writeBoolean(demo);
             b.writeVarLong(revision);
             b.writeByte(completed);
-            b.writeUtf(rules==null?"":rules.serialize(),1024);
-            b.writeUtf(error,192);
+            b.writeUtf(rules==null?"":rules.serialize(),HubReactorRules.MAX_BYTES);
+            b.writeUtf(error,320);
             b.writeBoolean(options!=null);
             if (options!=null) options.encode(b);
         }
@@ -106,10 +106,10 @@ public final class HubReactorAdminNetwork {
             boolean demo=b.readBoolean();
             long revision=b.readVarLong();
             int done=b.readUnsignedByte();
-            String text=b.readUtf(1024);
+            String text=b.readUtf(HubReactorRules.MAX_BYTES);
             if (revision<0 || done>HubReactorChain.ALL.size() ||
                     (kind==Kind.OPEN || kind==Kind.SAVED)==text.isEmpty()) throw new DecoderException("Bad editor reply");
-            return new Reply(kind,demo,revision,done,text.isEmpty()?null:HubReactorRules.parse(text),b.readUtf(192),
+            return new Reply(kind,demo,revision,done,text.isEmpty()?null:HubReactorRules.parse(text),b.readUtf(320),
                     b.readBoolean()?Options.decode(b):null);
         }
     }

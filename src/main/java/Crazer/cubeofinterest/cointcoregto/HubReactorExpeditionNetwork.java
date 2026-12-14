@@ -46,7 +46,7 @@ public final class HubReactorExpeditionNetwork {
     /** Zero amount selects a route. A positive amount loads a slot of the winning manifest. */
     public record Request(UUID window, UUID mission, int sequence, int index, int amount) {
         public Request {
-            if (sequence<0 || index<0 || index>=3 || amount<0 || amount>64)
+            if (sequence<0 || index<0 || index>=(amount==0 ? 3 : HubReactorMaterial.LIMIT) || amount<0 || amount>64)
                 throw new DecoderException("Invalid expedition action");
         }
         void encode(FriendlyByteBuf b) {
@@ -61,7 +61,13 @@ public final class HubReactorExpeditionNetwork {
         }
     }
 
-    public record Update(UUID window, boolean open, Panel panel) {
+    public record Update(UUID window, boolean open, Panel panel, List<Integer> stock) {
+        public Update(UUID window,boolean open,Panel panel) { this(window,open,panel,List.of()); }
+        public Update {
+            stock=List.copyOf(stock);
+            if (!stock.isEmpty() && (panel==null || stock.size()!=panel.size() || stock.stream().anyMatch(n->n<0)))
+                throw new DecoderException("Invalid cargo stock");
+        }
         void encode(FriendlyByteBuf b) {
             b.writeUUID(window);
             b.writeBoolean(open);
@@ -75,8 +81,14 @@ public final class HubReactorExpeditionNetwork {
             b.writeBoolean(panel.mine()!=null);
             if (panel.mine()!=null) b.writeEnum(panel.mine());
             panel.votes().forEach(b::writeVarInt);
+            if (panel.size()!=3 || !stock.isEmpty()) {
+                b.writeVarInt(-1);
+                b.writeByte(panel.size());
+                b.writeBoolean(!stock.isEmpty());
+                stock.forEach(b::writeVarInt);
+            }
             panel.amounts().forEach(b::writeVarInt);
-            if (panel.rules()!=null) b.writeUtf(panel.rules().serialize(),1024);
+            if (panel.rules()!=null) b.writeUtf(panel.rules().serialize(),HubReactorRules.MAX_BYTES);
         }
         static Update decode(FriendlyByteBuf b) {
             var window=b.readUUID();
@@ -88,10 +100,18 @@ public final class HubReactorExpeditionNetwork {
             int left=b.readVarInt();
             Route route=phase==Phase.VOTE ? null : b.readEnum(Route.class);
             Route mine=b.readBoolean() ? b.readEnum(Route.class) : null;
-            return new Update(window,open,new Panel(mission,round,phase,left,route,mine,
-                    List.of(b.readVarInt(),b.readVarInt(),b.readVarInt()),
-                    List.of(b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt()),
-                    b.isReadable()?HubReactorRules.parse(b.readUtf(1024)):null));
+            var votes=List.of(b.readVarInt(),b.readVarInt(),b.readVarInt());
+            var amounts=new java.util.ArrayList<Integer>();
+            var stock=new java.util.ArrayList<Integer>();
+            int first=b.readVarInt(), size=3;
+            if (first==-1) {
+                size=b.readUnsignedByte();
+                if (size<1 || size>HubReactorMaterial.LIMIT) throw new DecoderException("Invalid cargo size");
+                if (b.readBoolean()) for (int i=0;i<size;i++) stock.add(b.readVarInt());
+            } else amounts.add(first);
+            while (amounts.size()<2*size) amounts.add(b.readVarInt());
+            return new Update(window,open,new Panel(mission,round,phase,left,route,mine,votes,amounts,
+                    b.isReadable()?HubReactorRules.parse(b.readUtf(HubReactorRules.MAX_BYTES)):null),stock);
         }
     }
 

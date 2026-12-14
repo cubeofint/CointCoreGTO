@@ -60,15 +60,25 @@ public final class HubReactorPlan {
         }
     }
 
-    record Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author) {
+    record Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author,
+                    String requirement, String tag) {
+        Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author) {
+            this(id,project,player,node,item,amount,author,Material.find(item).ids.get(0),"");
+        }
         Delivery(UUID id, UUID project, UUID player, String node, String item, int amount) {
             this(id, project, player, node, item, amount, Author.UNKNOWN);
         }
         Delivery {
-            Material.find(item);
+            if (!HubReactorMaterial.valid(item) || !HubReactorMaterial.valid(requirement)
+                    || item.equals("minecraft:air") || !tag.isEmpty() && !HubReactorMaterial.valid(tag))
+                throw new IllegalArgumentException("Invalid receipt item");
             if (amount < 1 || amount > 64 || node.isBlank()) throw new IllegalArgumentException("Invalid delivery");
         }
-        Material material() { return Material.find(item); }
+        // The game thread checked the actual stack against the tag. Recheck that exact rule under the SQL lock.
+        int index(List<HubReactorMaterial> rows) {
+            int i=HubReactorMaterial.index(rows,requirement);
+            return i>=0 && rows.get(i).id().equals(requirement) && rows.get(i).tag().equals(tag) ? i : -1;
+        }
     }
 
     record Result(int accepted, HubReactorPlan progress, boolean expedition) {
@@ -83,7 +93,8 @@ public final class HubReactorPlan {
     // Absent for pre-launch builds. Never infer a new live event from historical totals.
     HubReactorLaunch launch;
     private final String[] nodes;
-    private final int[][] amounts = new int[2][Material.values().length];
+    final List<HubReactorMaterial> rows;
+    private final int[][] amounts;
 
     HubReactorPlan(Site site, String normal, String expert) {
         this(site, normal, expert, HubReactorRules.defaults(site.demo()), null);
@@ -96,6 +107,8 @@ public final class HubReactorPlan {
         this.previous = previous;
         this.run = previous == null ? site.id() : previous.run;
         this.project = previous == null ? HubReactorChain.REACTOR : previous.project.next();
+        this.rows = rules.bill(project);
+        this.amounts = new int[2][rows.size()];
         this.nodes = new String[]{normal, expert};
     }
 
@@ -136,29 +149,35 @@ public final class HubReactorPlan {
         throw new IllegalArgumentException("Not a participating game node");
     }
 
-    int total(int side, Material mat) { return amounts[side][mat.ordinal()]; }
+    int total(int side, int i) { return amounts[side][i]; }
+    int index(String id) { return HubReactorMaterial.index(rows,id); }
+    int total(int side, Material mat) { return total(side,index(mat.ids.get(0))); }
     int goal(Material mat) { return goal(0,mat); }
     int goal(int side, Material mat) { return rules.goal(project,mat,side); }
-    int remaining(int side, Material mat) { return goal(side,mat) - total(side, mat); }
+    int remaining(int side, int i) { return rows.get(i).goal(side)-total(side,i); }
+    int remaining(int side, Material mat) { return remaining(side,index(mat.ids.get(0))); }
 
-    void credit(String node, Material mat, int count) {
-        int side = side(node);
-        if (count < 0 || count > remaining(side, mat)) throw new IllegalArgumentException("Invalid project totals");
-        amounts[side][mat.ordinal()] += count;
+    void credit(String node, Material mat, int count) { credit(node,index(mat.ids.get(0)),count); }
+    void credit(String node, int i, int count) {
+        int side=side(node);
+        if (i<0 || count<0 || count>remaining(side,i)) throw new IllegalArgumentException("Invalid project totals");
+        amounts[side][i]+=count;
     }
 
     int accept(Delivery delivery) {
         if (!site.id().equals(delivery.project())) throw new IllegalArgumentException("Different project");
-        int take = site.paused() ? 0 : Math.min(delivery.amount(), remaining(side(delivery.node()), delivery.material()));
-        credit(delivery.node(), delivery.material(), take);
+        int i=delivery.index(rows);
+        if (site.paused() || i<0) return 0;
+        int take=Math.min(delivery.amount(),remaining(side(delivery.node()),i));
+        credit(delivery.node(),i,take);
         return take;
     }
 
     // Equal weight per material. Never round a partly paid half to completion.
     int progress(int side) {
-        int sum = 0;
-        for (Material mat : Material.values()) sum += 2000 * total(side, mat) / goal(side,mat);
-        return sum;
+        int sum=0;
+        for (int i=0;i<rows.size();i++) sum+=(int)(10000L*total(side,i)/rows.get(i).goal(side));
+        return sum/rows.size();
     }
 
     int overall() { return (progress(0) + progress(1)) / 2; }

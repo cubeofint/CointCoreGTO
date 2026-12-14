@@ -60,8 +60,9 @@ final class HubReactorExpeditionStore {
         }
     }
 
-    private static List<Integer> cargo(Connection db, HubReactorPlan p, UUID id, Route route) throws SQLException {
-        var totals = new ArrayList<>(List.of(0,0,0,0,0,0));
+    private static List<Integer> cargo(Connection db, HubReactorPlan p, UUID id, Route route, HubReactorRules config) throws SQLException {
+        int size=route==null?3:config.bill(route).size();
+        var totals = new ArrayList<>(java.util.Collections.nCopies(size*2,0));
         if (route==null) return totals;
         try (var q=db.prepareStatement("""
                 SELECT node_id,item_id,SUM(accepted) FROM coint_gto_reactor_delivery
@@ -70,9 +71,9 @@ final class HubReactorExpeditionStore {
             q.setString(1,id.toString());
             try (var r=q.executeQuery()) {
                 while (r.next()) {
-                    int i=route.index(HubReactorPlan.Material.find(r.getString(2)));
+                    int i=HubReactorMaterial.index(config.bill(route),r.getString(2));
                     if (i<0) throw new SQLException("Invalid expedition material");
-                    int slot=p.side(r.getString(1))*3+i;
+                    int slot=p.side(r.getString(1))*size+i;
                     totals.set(slot,totals.get(slot)+r.getInt(3));
                 }
             }
@@ -159,7 +160,7 @@ final class HubReactorExpeditionStore {
                 route=null;
                 stage=new Flight(Phase.VOTE,rules.poll());
             }
-            var panel=new Panel(m.id,m.round,stage.phase(),stage.left(),route,null,counts,cargo(db,plan,m.id,route),config);
+            var panel=new Panel(m.id,m.round,stage.phase(),stage.left(),route,null,counts,cargo(db,plan,m.id,route,config),config);
             return new Result(new Snapshot(plan.run,panel,sampled,votes),valid);
         });
     }
@@ -167,14 +168,10 @@ final class HubReactorExpeditionStore {
     static String validate(Connection db, HubReactorPlan plan, HubReactorRules proposed) throws SQLException {
         var m=latest(db,plan.run);
         if (m==null || m.route==null || m.departure!=0) return "";
-        var amounts=cargo(db,plan,m.id,m.route);
-        boolean missing=false;
-        for (int i=0;i<3;i++) for (int side=0;side<2;side++) {
-            int accepted=amounts.get(3*side+i), next=proposed.cargo(m.route,i,side);
-            if (next<accepted) return HubReactorRules.minimum(m.route.title,m.route.cargo.get(i).item(),side,accepted);
-            missing |= next>accepted;
-        }
-        return missing ? "" : "Оставьте хотя бы один предмет для последней сдачи груза";
+        var rows=plan.rules.bill(m.route);
+        var amounts=cargo(db,plan,m.id,m.route,plan.rules);
+        return HubReactorRules.validateBill(m.route.title,rows,proposed.bill(m.route),
+                (side,i)->amounts.get(rows.size()*side+i));
     }
 
     static boolean known(Connection db, String hub, UUID mission) throws SQLException {
@@ -193,8 +190,8 @@ final class HubReactorExpeditionStore {
         if (!plan.gateBuilt() || plan.site.paused()) return 0;
         var m=latest(db,plan.run);
         if (m==null || !m.id.equals(op.project()) || m.route==null || m.departure!=0) return 0;
-        var panel=new Panel(m.id,m.round,Phase.LOAD,0,m.route,null,List.of(0,0,0),cargo(db,plan,m.id,m.route),plan.rules);
-        int accepted=panel.limit(plan.site.demo(),plan.side(op.node()),m.route.index(op.material()),op.amount());
+        var panel=new Panel(m.id,m.round,Phase.LOAD,0,m.route,null,List.of(0,0,0),cargo(db,plan,m.id,m.route,plan.rules),plan.rules);
+        int accepted=panel.limit(plan.site.demo(),plan.side(op.node()),op.index(plan.rules.bill(m.route)),op.amount());
         if (accepted>0 && accepted==panel.missing(plan.site.demo())) {
             var pinned=HubReactorRulesStore.cycle(db,m.id,plan.site.demo());
             HubReactorRulesStore.pin(db,m.id,new HubReactorRulesStore.Cycle(m.round,0,pinned.rules().withCargo(plan.rules)));

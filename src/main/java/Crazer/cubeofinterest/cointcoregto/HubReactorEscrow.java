@@ -51,14 +51,44 @@ final class HubReactorEscrow {
     // A receipt contains a single item ID. Never mix interchangeable IDs in one debit.
     record Stock(String id, int count) {}
 
-    static Stock stock(ServerPlayer player, HubReactorPlan.Material material) {
-        Stock best = new Stock("", 0);
-        for (String id : material.ids) {
-            int count = 0;
-            for (var stack : player.getInventory().items) {
-                if (!stack.isEmpty() && id.equals(item(stack))) count += stack.getCount();
+    static boolean matches(HubReactorMaterial mat, String id, ItemStack stack) {
+        if (id.isEmpty() || !HubReactorMaterial.valid(id)) return false;
+        if (mat.id().equals(id) || mat.id().equals(HubReactorMaterial.STEEL) && id.equals(HubReactorMaterial.OTHER_STEEL))
+            return true;
+        return !mat.tag().isEmpty() && stack.is(net.minecraft.tags.TagKey.create(
+                net.minecraft.core.registries.Registries.ITEM,net.minecraft.resources.ResourceLocation.tryParse(mat.tag())));
+    }
+
+    static String validate(HubReactorRules before, HubReactorRules after, boolean lobby) {
+        for (int section=0;section<after.bills().size();section++) {
+            var old=before.bills().get(section);
+            for (var row:after.bills().get(section)) {
+                if (old.stream().anyMatch(row::sameItem)) continue;
+                var key=net.minecraft.resources.ResourceLocation.tryParse(row.id());
+                var value=ForgeRegistries.ITEMS.getValue(key);
+                boolean steel=row.id().equals(HubReactorMaterial.STEEL);
+                if (steel && (value==null || value==net.minecraft.world.item.Items.AIR))
+                    value=ForgeRegistries.ITEMS.getValue(net.minecraft.resources.ResourceLocation.tryParse(HubReactorMaterial.OTHER_STEEL));
+                if (value==null || item(new ItemStack(value)).isEmpty())
+                    return lobby ? "Добавьте предмет из мода на Normal или Expert" : "Предмет недоступен для сдачи · "+row.id();
+                var stack=new ItemStack(value);
+                if (!row.tag().isEmpty() && stack.getTags().noneMatch(t->t.location().toString().equals(row.tag())))
+                    return "Тег не найден у предмета на сервере · #"+row.tag();
             }
-            if (count > best.count()) best = new Stock(id, count);
+        }
+        return "";
+    }
+
+    static Stock stock(ServerPlayer player, HubReactorMaterial material) {
+        Stock best=new Stock("",0);
+        var counts=new java.util.LinkedHashMap<String,Integer>();
+        for (var stack:player.getInventory().items) {
+            if (stack.isEmpty()) continue;
+            String id=item(stack);
+            if (!matches(material,id,stack)) continue;
+            int n=counts.merge(id,stack.getCount(),Integer::sum);
+            if (stack.getMaxStackSize()<64) n=Math.min(n,stack.getMaxStackSize());
+            if (n>best.count() || n==best.count() && id.equals(material.id())) best=new Stock(id,n);
         }
         return best;
     }
@@ -83,6 +113,8 @@ final class HubReactorEscrow {
         receipt.putUUID("Operation", delivery.id());
         receipt.putUUID("Project", delivery.project());
         receipt.putString("Node", delivery.node());
+        receipt.putString("Requirement",delivery.requirement());
+        receipt.putString("MatchTag",delivery.tag());
         var author = delivery.author();
         receipt.putString("PlayerName", author.name());
         if (author.team() != null) {
@@ -108,7 +140,9 @@ final class HubReactorEscrow {
                 : player.getGameProfile().getName(), receipt.hasUUID("Team") ? receipt.getUUID("Team") : null,
                 receipt.getString("TeamName"));
         var op = new Delivery(receipt.getUUID("Operation"), receipt.getUUID("Project"), player.getUUID(),
-                receipt.getString("Node"), item(stack), stack.getCount(), author);
+                receipt.getString("Node"), item(stack), stack.getCount(), author,
+                receipt.contains("Requirement") ? receipt.getString("Requirement") : HubReactorPlan.Material.find(item(stack)).ids.get(0),
+                receipt.getString("MatchTag"));
         File file = player.server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(player.getStringUUID() + ".dat").toFile();
         storage(player).save(player);
         return new Ticket(op, receipt, file);

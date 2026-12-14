@@ -4,7 +4,7 @@ import Crazer.cubeofinterest.cointcoregto.HubReactorAdminNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
 import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition;
 import Crazer.cubeofinterest.cointcoregto.HubReactorGrid;
-import Crazer.cubeofinterest.cointcoregto.HubReactorRules;
+import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -55,18 +55,24 @@ public final class ClientHubReactorAdmin extends Screen {
     private static final int TEXT=0xffeef5ff, MUTED=0xff9db2cf, CYAN=0xff61e2ff, GOLD=0xffffbd62,
             GREEN=0xff6be8bb, ERR=0xffff9394, BORDER=0xff294566;
     private static final int ROWS=6;
-    private enum Mode { EDIT, PREVIEW, EXIT, SWITCH, RELOAD, CONTROL }
+    private enum Mode { EDIT, PREVIEW, EXIT, SWITCH, RELOAD, CONTROL, PICK, REMOVE }
     private Mode mode=Mode.EDIT;
     private Reply source;
-    private final String[] draft=new String[FIELDS.size()];
-    private final List<Integer> changed=new ArrayList<>();
+    private ClientHubReactorDraft draft;
+    private ClientHubReactorCatalog catalog;
+    private ClientHubReactorCatalog.Entry choice;
+    private String search="",tag="";
+    private List<String> tags=List.of();
+    private boolean bag;
+    private int first,editing,resultStart,gx,gy,columns,lines;
+    private Action tagButton;
     private final List<EditBox> fields=new ArrayList<>();
     private int selectedAction;
     private int page, offset, x, y, w, h, start, end, rail, left, top, row, col;
     private long waitUntil;
-    private String notice="", invalid="";
+    private String notice="";
     private Action primary;
-    private HubReactorRules candidate;
+
 
     private ClientHubReactorAdmin(Reply source) {
         super(Component.literal("Настройки проектов"));
@@ -76,7 +82,8 @@ public final class ClientHubReactorAdmin extends Screen {
     private void accept(Reply next) {
         source=next;
         if (page==11 && source.options()==null) page=0;
-        for (int i=0;i<draft.length;i++) draft[i]=next.rules().values().get(i).toString();
+        draft=new ClientHubReactorDraft(next.rules());
+        first=0;
         mode=Mode.EDIT;
         notice=next.kind()==Kind.SAVED ? "Сохранено  ·  версия "+next.revision() : "";
         waitUntil=0;
@@ -85,18 +92,246 @@ public final class ClientHubReactorAdmin extends Screen {
     }
 
     private void validateDraft() {
-        changed.clear();
-        candidate=null;
-        invalid="";
-        var numbers=new ArrayList<Integer>();
-        for (int i=0;i<draft.length;i++) {
-            int value=draft[i].isEmpty() ? -1 : Integer.parseInt(draft[i]);
-            numbers.add(value);
-            if (value!=source.rules().values().get(i)) changed.add(i);
+        draft.validate();
+        if (primary!=null && mode==Mode.EDIT) primary.active=draft.candidate!=null && !draft.changed.isEmpty();
+    }
+
+    private List<ClientHubReactorDraft.Row> rows() { return draft.lists.get(page); }
+
+    private void buildInputs() {
+        boolean pair=page<9;
+        start=POWER+(page-9)*6;
+        int n=pair?Math.min(rows().size()-first,5):3;
+        row=pair?Math.min(42,(h-126)/5):(h-108)/3;
+        col=pair?Math.min(85,(end-left)*27/100):(end-left-6)/2;
+        for (int i=0;i<n;i++) {
+            int index=first+i;
+            var material=pair?rows().get(index):null;
+            int mid=top+31+i*row+row/2;
+            if (pair) {
+                var edit=button(left,mid-row/2,end-left-col*2-4,row-2,material.name,()->pick(index),4);
+                edit.active=!frozen();
+                edit.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+                        material.info()+(frozen()?"":"\nЗаменить, выбрать тег или удалить"))));
+            }
+            for (int side=0;side<2;side++) {
+                int key=pair?side:start+side*3+i;
+                int l=pair?end-(2-side)*col:left+side*(col+6);
+                var input=new EditBox(font,l+5,mid+(pair?-4:3),col-10,11,
+                        Component.literal(pair?material.name:FIELDS.get(key).label()));
+                input.setBordered(false);
+                input.setMaxLength(pair?16:7);
+                input.setFilter(v->pair?v.matches("[0-9]*([.,][0-9]*)?[kKкКmMмМ]?"):v.matches("[0-9]{0,7}"));
+                String[] values=pair?material.amounts:draft.draft;
+                input.setValue(values[key]);
+                input.setResponder(value->{values[key]=value;notice="";validateDraft();});
+                input.setEditable(!frozen());
+                input.active=!frozen();
+                fields.add(addRenderableWidget(input));
+            }
         }
-        try { candidate=new HubReactorRules(numbers); }
-        catch (IllegalArgumentException ex) { invalid=ex.getMessage(); }
-        if (primary!=null && mode==Mode.EDIT) primary.active=candidate!=null && !changed.isEmpty();
+        if (pair) {
+            int base=y+h-57;
+            button(left,base,Math.min(end-left-82,133),19,"+ Добавить ресурс",()->pick(-1),0)
+                    .active=!frozen() && rows().size()<HubReactorMaterial.LIMIT;
+            if (rows().size()>5) {
+                button(end-77,base,20,19,"‹",()->turn(-1),0).active=first>0;
+                button(end-20,base,20,19,"›",()->turn(1),0).active=first+5<rows().size();
+            }
+        }
+    }
+
+    private void turn(int by) {
+        if (first+by*5>=0 && first+by*5<rows().size()) { first+=by*5; rebuildWidgets(); }
+    }
+
+    private void renderInputs(GuiGraphics g,int mx,int my,boolean pair) {
+        String help=frozen()?"Этап завершён. Цели зафиксированы.":
+                page==9?"Проценты. Ноль отключает вариант со следующего цикла.":
+                page==10?"Секунды. Действуют со следующего голосования.":
+                "Нажмите на предмет для замены или удаления   ·   1K = 1 000    1M = 1 000 000";
+        for (int j=0;j<fields.size();j++) {
+            var field=fields.get(j);
+            int i=j/2,side=j%2,l=field.getX()-5;
+            int base=top+31+i*row,mid=base+row/2;
+            int value,before,min=1,max=CAP;
+            if (pair) {
+                var r=rows().get(first+i);
+                var old=draft.original(page,r.id);
+                before=old==null?0:old.goal(side);
+                value=r.amount(side);
+            } else {
+                int k=start+side*3+i;
+                var f=FIELDS.get(k);
+                before=source.rules().values().get(k);
+                value=draft.draft[k].isEmpty()?-1:Integer.parseInt(draft.draft[k]);
+                min=f.min();
+                max=f.max();
+                box(g,l,base,col,row-2,0xff102039);
+                label(g,f.label()+(page==9?"  %":""),l+5,mid-11,col-9,TEXT,false);
+            }
+            int tint=value<min || value>max?ERR:value!=before?GREEN:side==0?CYAN:GOLD;
+            field.setTextColor(tint);
+            int yy=field.getY()-3;
+            box(g,l,yy,col-2,14,field.isFocused()?tint:BORDER);
+            box(g,l+1,yy+1,col-4,12,0xff081628);
+            if (field.isMouseOver(mx,my) || field.isFocused()) {
+                help=pair?(side==0?"Normal":"Expert")+"   ·   "+(value<1?"Введите от 1 до 50M":"Итого  "+value)
+                        +(before==0?"":"    ·    Было  "+before):"От "+min+" до "+max+"   ·   Было "+before;
+                if (page==10 && value>=min && value<=max) help+="   ·   "+HubReactorGrid.timer(value*1000);
+            }
+        }
+        if (pair) {
+            String count=rows().size()>5?(first/5+1)+" / "+((rows().size()+4)/5):rows().size()+" / "+HubReactorMaterial.LIMIT;
+            label(g,count,end-50,y+h-52,28,MUTED,false);
+        }
+        label(g,help,left+3,top+19,end-left-3,frozen()?GREEN:MUTED,false);
+        String status=!notice.isEmpty()?notice:!draft.invalid.isEmpty()?draft.invalid:draft.changed.isEmpty()?"Версия "+source.revision():
+                "Изменений  "+draft.changed.size();
+        if (w>=430 && notice.isEmpty() && draft.invalid.isEmpty()) status+="   ·   "+(source.demo()?"Демо":"Сезон");
+        label(g,status,left,y+h-24,end-left-104,!draft.invalid.isEmpty() || !notice.isEmpty() && !notice.startsWith("Сохранено")
+                ?ERR:!draft.changed.isEmpty()||!notice.isEmpty()?GREEN:MUTED,false);
+    }
+
+    private void pick(int index) {
+        if (frozen()) return;
+        editing=index;
+        if (catalog==null) catalog=new ClientHubReactorCatalog();
+        search="";
+        bag=false;
+        resultStart=0;
+        catalog.filter(search,false);
+        choose(index<0?null:ClientHubReactorCatalog.entry(rows().get(index).id));
+        if (index>=0) tag=rows().get(index).tag;
+        show(Mode.PICK);
+    }
+    private void choose(ClientHubReactorCatalog.Entry value) {
+        choice=value;
+        tags=value==null?List.of():value.tags();
+        tag="";
+        notice="";
+    }
+    private void applyItem() {
+        if (choice==null || frozen()) return;
+        for (int i=0;i<rows().size();i++) if (i!=editing) {
+            var other=rows().get(i);
+            if (other.id.equals(choice.id()) || !tag.isEmpty() && tag.equals(other.tag)) {
+                notice="Предмет или тег уже есть в этом списке";
+                return;
+            }
+        }
+        var entry=new ClientHubReactorDraft.Row(choice.id(),tag,editing<0?new String[]{"1","1"}:rows().get(editing).amounts);
+        if (editing<0) {
+            rows().add(entry);
+            first=(rows().size()-1)/5*5;
+        } else rows().set(editing,entry);
+        show(Mode.EDIT);
+    }
+    private void removeItem() {
+        if (rows().size()>1 && !frozen()) rows().remove(editing);
+        first=Math.min(first,(rows().size()-1)/5*5);
+        show(Mode.EDIT);
+    }
+
+    private int capacity() { return columns*lines; }
+    private void more(int by) {
+        int next=resultStart+capacity()*by;
+        if (next>=0 && next<catalog.results().size()) resultStart=next;
+    }
+    private void initPicker() {
+        columns=(w-20)/24;
+        lines=Math.max(1,(h-148)/24);
+        resultStart=resultStart/capacity()*capacity();
+        gx=x+(w-columns*24)/2;
+        gy=top+31;
+        button(x+10,top+2,61,20,"Сборка",()->filter(false),bag?0:2);
+        button(x+74,top+2,70,20,"Инвентарь",()->filter(true),bag?2:0);
+        var input=new EditBox(font,x+150,top+3,w-161,18,Component.literal("Поиск по названию или ID"));
+        input.setMaxLength(128);
+        input.setHint(Component.literal("Название или ID"));
+        input.setValue(search);
+        input.setResponder(s->{search=s;resultStart=0;catalog.filter(s,bag);});
+        fields.add(addRenderableWidget(input));
+        setInitialFocus(input);
+        int base=y+h-31;
+        button(x+10,base,55,21,"Назад",()->show(Mode.EDIT),0);
+        if (editing>=0) button(x+69,base,62,21,"Удалить",()->show(Mode.REMOVE),5).active=rows().size()>1;
+        button(end-112,base-47,22,18,"‹",()->more(-1),0);
+        button(end-22,base-47,22,18,"›",()->more(1),0);
+        tagButton=button(x+10,base-23,w-20,18,"",()->{
+            int i=tags.indexOf(tag)+1;
+            tag=i==tags.size()?"":tags.get(i);
+            notice="";
+        },0);
+        primary=button(end-96,base,96,21,editing<0?"Добавить":"Применить",this::applyItem,1);
+        primary.active=choice!=null;
+    }
+    private void filter(boolean inventory) {
+        bag=inventory;
+        resultStart=0;
+        search="";
+        catalog.filter(search,bag);
+        rebuildWidgets();
+    }
+    private int hoveredItem(double mx,double my) {
+        if (mx<gx || my<gy || mx>=gx+columns*24 || my>=gy+lines*24) return -1;
+        int i=resultStart+((int)my-gy)/24*columns+((int)mx-gx)/24;
+        return i<catalog.results().size()?i:-1;
+    }
+    @Override public boolean mouseClicked(double mx,double my,int key) {
+        if (mode==Mode.PICK && key==0) {
+            int i=hoveredItem(mx,my);
+            if (i>=0) {
+                var old=editing<0?null:rows().get(editing);
+                choose(catalog.results().get(i));
+                if (old!=null && old.id.equals(choice.id())) tag=old.tag;
+                primary.active=true;
+                return true;
+            }
+        }
+        return super.mouseClicked(mx,my,key);
+    }
+    @Override public boolean mouseScrolled(double mx,double my,double delta) {
+        if (delta!=0 && waitUntil==0) {
+            if (mode==Mode.PICK) { more(delta>0?-1:1); return true; }
+            if (mode==Mode.EDIT && page<9 && mx>=left && mx<=end && rows().size()>5) {
+                turn(delta>0?-1:1);
+                return true;
+            }
+        }
+        return super.mouseScrolled(mx,my,delta);
+    }
+    private void renderPicker(GuiGraphics g,int mx,int my) {
+        var entries=catalog.results();
+        int hover=hoveredItem(mx,my);
+        for (int i=0;i<capacity() && resultStart+i<entries.size();i++) {
+            var e=entries.get(resultStart+i);
+            int l=gx+i%columns*24,base=gy+i/columns*24;
+            boolean selected=choice!=null && choice.id().equals(e.id());
+            box(g,l,base,23,23,selected?CYAN:hover==resultStart+i?0xff6090ba:0xff162b45);
+            box(g,l+1,base+1,21,21,selected?0xff254687:0xff102039);
+            g.renderItem(e.stack(),l+3,base+3);
+        }
+        if (entries.isEmpty()) label(g,catalog.scanning()?"Идёт поиск…":"Предметов не найдено",gx+3,gy+9,w-32,MUTED,false);
+        int base=y+h-78;
+        if (choice!=null) {
+            g.renderItem(choice.stack(),x+11,base+1);
+            label(g,choice.name(),x+33,base,end-x-150,TEXT,true);
+            label(g,choice.id(),x+33,base+10,end-x-150,MUTED,false);
+        } else label(g,"Выберите предмет",x+12,base+5,end-x-130,MUTED,false);
+        int total=Math.max(1,(entries.size()+capacity()-1)/capacity());
+        label(g,(resultStart/capacity()+1)+" / "+total+(catalog.scanning()?" …":""),end-82,base+5,57,TEXT,false);
+        tagButton.active=choice!=null && (!tags.isEmpty() || !tag.isEmpty());
+        String hint=choice==null?"Будут приниматься обычные предметы без NBT":tag.isEmpty()?
+                (choice.id().equals(HubReactorMaterial.STEEL)?"Пластины GT и Ad Astra":"Только этот предмет")+
+                (tags.isEmpty()?"   ·   нет тегов":"    /    Выбрать тег аналогов  ›"):"Аналоги по тегу   #"+tag+"    ›";
+        tagButton.setMessage(Component.literal(hint));
+        if (!notice.isEmpty()) label(g,notice,x+(editing>=0?136:69),y+h-24,w-(editing>=0?247:185),ERR,false);
+        if (hover>=0) {
+            var e=entries.get(hover);
+            g.renderTooltip(font,List.of(Component.literal(e.name()).getVisualOrderText(),
+                    Component.literal(e.id()).withStyle(net.minecraft.ChatFormatting.GRAY).getVisualOrderText()),mx,my);
+        }
     }
 
     private void show(Mode next) {
@@ -107,7 +342,7 @@ public final class ClientHubReactorAdmin extends Screen {
     }
     private void confirm(Mode action) {
         if (waitUntil!=0) return;
-        if (changed.isEmpty()) execute(action);
+        if (draft.changed.isEmpty()) execute(action);
         else show(action);
     }
     private void execute(Mode action) {
@@ -122,7 +357,7 @@ public final class ClientHubReactorAdmin extends Screen {
         }
         boolean save=action==Mode.PREVIEW;
         HubReactorAdminNetwork.request(new Request(action==Mode.SWITCH?!source.demo():source.demo(),
-                source.revision(),save?candidate:null));
+                source.revision(),save?draft.candidate:null));
         rebuildWidgets();
     }
 
@@ -134,6 +369,7 @@ public final class ClientHubReactorAdmin extends Screen {
             notice="Нет ответа. Обновите данные.";
         }
         fields.forEach(EditBox::tick);
+        if (mode==Mode.PICK) catalog.tick();
     }
 
     @Override public void onClose() {
@@ -143,12 +379,11 @@ public final class ClientHubReactorAdmin extends Screen {
     }
     @Override public boolean isPauseScreen() { return false; }
     private boolean frozen() { return page<source.completed(); }
-    private static String section(int id) {
+    static String section(int id) {
         if (id<6) return HubReactorChain.ALL.get(id).title;
         if (id<9) return HubReactorExpedition.ROUTES.get(id-6).title;
         return id==9 ? "Бонусы" : id==10?"Таймеры":"Управление";
     }
-    private static int pageOf(int i) { return i<CARGO ? i/10 : 6+(i-CARGO)/6; }
 
     @Override protected void init() {
         fields.clear();
@@ -162,13 +397,14 @@ public final class ClientHubReactorAdmin extends Screen {
         left=x+rail+13;
         top=y+33;
         if (waitUntil!=0) return;
+        if (mode==Mode.PICK) { initPicker(); return; }
         if (mode!=Mode.EDIT) {
             button(x+10,y+h-30,77,21,"Назад",()->show(Mode.EDIT),0);
-            if (mode==Mode.PREVIEW && changed.size()>ROWS) {
+            if (mode==Mode.PREVIEW && draft.changed.size()>ROWS) {
                 button(x+w/2-48,y+h-30,23,21,"‹",()->{offset-=ROWS;rebuildWidgets();},0).active=offset>0;
-                button(x+w/2+25,y+h-30,23,21,"›",()->{offset+=ROWS;rebuildWidgets();},0).active=offset+ROWS<changed.size();
+                button(x+w/2+25,y+h-30,23,21,"›",()->{offset+=ROWS;rebuildWidgets();},0).active=offset+ROWS<draft.changed.size();
             }
-            button(end-99,y+h-30,99,21,mode==Mode.PREVIEW?"Сохранить":"Продолжить",()->execute(mode),1);
+            button(end-99,y+h-30,99,21,mode==Mode.REMOVE?"Удалить":mode==Mode.PREVIEW?"Сохранить":"Продолжить",()->{if (mode==Mode.REMOVE) removeItem(); else execute(mode);},mode==Mode.REMOVE?5:1);
             return;
         }
         button(end-159,y+6,63,20,source.demo()?"Демо ⇄":"Сезон ⇄",()->confirm(Mode.SWITCH),0);
@@ -177,7 +413,7 @@ public final class ClientHubReactorAdmin extends Screen {
         int pages=source.options()==null?11:12;
         for (int i=0;i<pages;i++) {
             int index=i, base=top+i*(h-75)/pages, next=top+(i+1)*(h-75)/pages;
-            button(x+8,base,rail-5,next-base-1,section(i),()->{page=index;show(Mode.EDIT);},i==page?2:3);
+            button(x+8,base,rail-5,next-base-1,section(i),()->{first=0;page=index;show(Mode.EDIT);},i==page?2:3);
         }
         if (page==11) {
             var labels=source.options().labels();
@@ -186,33 +422,15 @@ public final class ClientHubReactorAdmin extends Screen {
                 button(left,top+62+32*i,end-left,24,labels.get(i),()->{
                     selectedAction=index;
                     show(Mode.CONTROL);
-                },i+1==labels.size()?1:0).active=changed.isEmpty();
+                },i+1==labels.size()?1:0).active=draft.changed.isEmpty();
             }
             button(end-100,y+h-30,100,21,"К настройкам",()->{page=0;show(Mode.EDIT);},0);
             return;
         }
-        start=page<6?page*10:CARGO+(page-6)*6;
-        int n=page<6?5:3;
-        row=(h-108)/n;
-        col=page<9?Math.min(83,(end-left)*27/100):(end-left-6)/2;
-        for (int i=0;i<n;i++) for (int side=0;side<2;side++) {
-            int key=start+(page<9 ? i*2+side : side*3+i);
-            int l=page<9 ? end-(2-side)*col : left+side*(col+6);
-            int mid=top+31+i*row+row/2;
-            int wid=col-(page<9?7:10);
-            int yy=mid+(page<9?-4:3);
-            var input=new EditBox(font,l+5,yy,wid-5,11,Component.literal(FIELDS.get(key).label()));
-            input.setBordered(false);
-            input.setMaxLength(7);
-            input.setFilter(v->v.matches("[0-9]{0,7}"));
-            input.setValue(draft[key]);
-            input.setResponder(value->{draft[key]=value;notice="";validateDraft();});
-            input.setEditable(!frozen());
-            input.active=!frozen();
-            fields.add(addRenderableWidget(input));
-        }
+        buildInputs();
         button(x+8,y+h-30,rail-5,21,"По умолчанию",()->{
-            for (int i=start;i<start+(page<6?10:6);i++) draft[i]=Integer.toString(FIELDS.get(i).initial(source.demo()));
+            draft.reset(page,source.demo());
+            first=0;
             validateDraft();
             show(Mode.EDIT);
         },0).active=!frozen();
@@ -240,13 +458,14 @@ public final class ClientHubReactorAdmin extends Screen {
         box(g,x+1,y+1,w-2,h-2,0xff081323);
         g.fill(x+8,y+30,end,y+31,BORDER);
         String profile=source.demo()?"Демо":"Сезон";
-        label(g,mode==Mode.EDIT?"Настройки проектов":"Настройки проектов   /   "+profile,x+11,y+12,
+        label(g,mode==Mode.PICK?section(page)+"   /   "+(editing<0?"Добавить ресурс":"Изменить ресурс"):mode==Mode.EDIT?"Настройки проектов":"Настройки проектов   /   "+profile,x+11,y+12,
                 mode==Mode.EDIT?w-184:w-24,TEXT,true);
         if (waitUntil!=0) {
             label(g,"Ждём ответ сервера…",x+w/2-60,y+h/2-4,120,CYAN,false);
             return;
         }
         if (mode==Mode.EDIT) renderFields(g,mx,my);
+        else if (mode==Mode.PICK) renderPicker(g,mx,my);
         else renderReview(g);
         super.render(g,mx,my,dt);
     }
@@ -257,7 +476,7 @@ public final class ClientHubReactorAdmin extends Screen {
             label(g,"Управление сбором   /   "+(source.demo()?"Демо":"Сезон"),left+4,top+7,end-left-8,CYAN,true);
             label(g,opts.status(),left+4,top+26,end-left-8,TEXT,true);
             String help=opts.labels().isEmpty()?"Для этого режима сейчас нет доступных действий.":
-                    !changed.isEmpty()?"Сначала сохраните или отмените правки.":"Действие затронет оба сервера.";
+                    !draft.changed.isEmpty()?"Сначала сохраните или отмените правки.":"Действие затронет оба сервера.";
             label(g,help,left+4,top+42,end-left-8,MUTED,false);
             if (!notice.isEmpty()) label(g,notice,left,top+127,end-left,ERR,false);
             return;
@@ -271,45 +490,18 @@ public final class ClientHubReactorAdmin extends Screen {
             label(g,"Реактор",left+5,top+6,col-7,CYAN,true);
             label(g,"Экспедиции",left+col+11,top+6,col-7,GOLD,true);
         }
-        String info=frozen()?"Этап завершён. Цели зафиксированы.":
-                page==9?"Проценты. Ноль отключает вариант со следующего цикла.":
-                page==10?"Секунды. Действуют со следующего голосования.":
-                page<6?"Текущий сбор обновится. Сданные предметы сохранятся.":"До вылета меняется текущий груз, затем следующий.";
-        label(g,info,left+3,top+19,end-left-3,frozen()?GREEN:MUTED,false);
-        for (int j=0;j<fields.size();j++) {
-            var field=fields.get(j);
-            int i=j/2, side=j%2, key=start+(pair?j:side*3+i);
-            var f=FIELDS.get(key);
-            int base=top+31+i*row, mid=base+row/2;
-            int l=field.getX()-5;
-            if (pair && side==0) {
-                box(g,left,base,end-left,row-2,0xff102039);
-                label(g,f.label(),left+6,mid-5,end-left-col*2-10,TEXT,false);
-            }
-            if (!pair) {
-                box(g,l,base,col,row-2,0xff102039);
-                label(g,f.label()+(page==9?"  %":""),l+5,mid-11,col-9,TEXT,false);
-            }
-            int value=draft[key].isEmpty()?-1:Integer.parseInt(draft[key]);
-            int tint=value<f.min() || value>f.max()?ERR:changed.contains(key)?GREEN:side==0?CYAN:GOLD;
-            field.setTextColor(tint);
-            int yy=field.getY()-3;
-            box(g,l,yy,col-2,14,field.isFocused()?tint:BORDER);
-            box(g,l+1,yy+1,col-4,12,0xff081628);
-            if (field.isMouseOver(mx,my) || field.isFocused()) {
-                info="От "+f.min()+" до "+f.max()+"   ·   Было "+source.rules().values().get(key);
-                if (page==10 && value>=f.min() && value<=f.max()) info+="   ·   "+HubReactorGrid.timer(value*1000);
-            }
-        }
-        String status=!notice.isEmpty()?notice:!invalid.isEmpty()?invalid:changed.isEmpty()?"Версия "+source.revision():
-                "Изменений  "+changed.size();
-        if (w>=430 && notice.isEmpty() && invalid.isEmpty()) status+="   ·   "+(source.demo()?"Демо":"Сезон");
-        label(g,status,left,y+h-24,end-left-104,!invalid.isEmpty() || !notice.isEmpty() && !notice.startsWith("Сохранено")
-                ?ERR:!changed.isEmpty()||!notice.isEmpty()?GREEN:MUTED,false);
-        if (info.startsWith("От ")) label(g,info,left,top+(h-108)/(page<6?5:3)*(page<6?5:3)+30,end-left,MUTED,false);
+        renderInputs(g,mx,my,pair);
     }
 
     private void renderReview(GuiGraphics g) {
+        if (mode==Mode.REMOVE) {
+            var mat=rows().get(editing);
+            label(g,section(page)+"   /   Удалить ресурс из списка?",x+18,y+h/2-29,w-36,TEXT,true);
+            g.renderItem(mat.icon,x+18,y+h/2-10);
+            label(g,mat.name+"  ·  "+mat.id,x+42,y+h/2-6,w-60,CYAN,false);
+            label(g,"Изменение вступит в силу после сохранения. Сданный ресурс удалить нельзя.",x+18,y+h/2+17,w-36,GOLD,false);
+            return;
+        }
         if (mode==Mode.CONTROL) {
             String action=source.options().labels().get(selectedAction);
             label(g,action+"?",x+18,y+h/2-21,w-36,TEXT,true);
@@ -321,23 +513,21 @@ public final class ClientHubReactorAdmin extends Screen {
         }
         if (mode!=Mode.PREVIEW) {
             label(g,"Отменить несохранённые изменения?",x+18,y+h/2-12,w-36,TEXT,true);
-            label(g,"Будет сброшено изменений  "+changed.size(),x+18,y+h/2+6,w-36,GOLD,false);
+            label(g,"Будет сброшено изменений  "+draft.changed.size(),x+18,y+h/2+6,w-36,GOLD,false);
             return;
         }
-        label(g,"Подтверждение   ·   "+changed.size()+" изм.",x+15,top+7,w-30,CYAN,true);
+        label(g,"Подтверждение   ·   "+draft.changed.size()+" изм.   /   Normal  ·  Expert",x+15,top+7,w-30,CYAN,true);
         int stride=(h-108)/ROWS;
-        for (int i=0;i<ROWS && offset+i<changed.size();i++) {
-            int k=changed.get(offset+i), p=pageOf(k), base=top+23+i*stride;
-            String group=k<POWER?section(p)+(k%2==0?"  /  Normal":"  /  Expert"):
-                    (k-POWER)%6<3?"Реактор":"Экспедиции";
-            String unit=k<TIMES ? k<POWER?"":"%" : " с";
+        for (int i=0;i<ROWS && offset+i<draft.changed.size();i++) {
+            var change=draft.changed.get(offset+i);
+            int base=top+23+i*stride,split=w*54/100;
             box(g,x+10,base,w-20,stride-2,0xff11223c);
-            label(g,group+"  ·  "+FIELDS.get(k).label(),x+16,base+stride/2-5,w-157,TEXT,false);
-            label(g,source.rules().values().get(k)+unit+"  →  "+draft[k]+unit,end-115,base+stride/2-5,110,GREEN,true);
+            label(g,change.title(),x+16,base+stride/2-5,split-19,TEXT,false);
+            label(g,change.detail(),x+split,base+stride/2-5,w-split-16,change.remove()?ERR:GREEN,true);
         }
         label(g,"Квоты обновятся сразу. Бонусы и время изменятся со следующего голосования.",
                 x+13,y+h-47,w-26,MUTED,false);
-        if (changed.size()>ROWS) label(g,(offset/ROWS+1)+" / "+((changed.size()+ROWS-1)/ROWS),x+w/2-14,y+h-24,31,TEXT,false);
+        if (draft.changed.size()>ROWS) label(g,(offset/ROWS+1)+" / "+((draft.changed.size()+ROWS-1)/ROWS),x+w/2-14,y+h-24,31,TEXT,false);
     }
 
     private final class Action extends AbstractButton {
@@ -354,6 +544,14 @@ public final class ClientHubReactorAdmin extends Screen {
             boolean hover=active && isHoveredOrFocused();
             box(g,getX(),getY(),width,height,!active ? 0xff142339 : kind==1 ? (hover?0xff447fff:0xff2460db)
                     : kind==2?0xff1a3b66:hover?0xff26466d:kind==3?0xff10213a:0xff182f50);
+            if (kind==4) {
+                var mat=rows().get(first+(getY()-top-31)/row);
+                g.renderItem(mat.icon,getX()+3,getY()+height/2-8);
+                label(g,mat.name,getX()+23,getY()+height/2-4,width-38,active?TEXT:MUTED,false);
+                if (active) label(g,mat.tag.isEmpty()?"›":"#",getX()+width-11,getY()+height/2-4,9,CYAN,false);
+                return;
+            }
+            if (kind==5 && active) box(g,getX(),getY(),width,height,hover?0xffab4054:0xff762e45);
             if (kind==2) g.fill(getX()+1,getY()+2,getX()+3,getY()+height-2,CYAN);
             var text=getMessage().getString();
             int len=font.width(Component.literal(text).withStyle(ClientHubTabFonts.body()));

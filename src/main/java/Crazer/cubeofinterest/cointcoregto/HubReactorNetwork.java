@@ -86,19 +86,21 @@ public final class HubReactorNetwork {
         }
         public Frame {
             rows = List.copyOf(rows);
-            if (side < -1 || side > 1 || sequence < 0 || rows.size() != Material.values().length)
+            if (side < -1 || side > 1 || sequence < 0 || rows.size() != rules.bill(project).size())
                 throw new DecoderException("Invalid project");
-            for (Material m : Material.values()) {
-                Row r = rows.get(m.ordinal());
-                if (r.normal < 0 || r.expert < 0 || r.stock < 0 || r.normal > rules.goal(project,m,0) || r.expert > rules.goal(project,m,1))
+            for (int i=0;i<rows.size();i++) {
+                var m=rules.bill(project).get(i);
+                Row r=rows.get(i);
+                if (r.normal < 0 || r.expert < 0 || r.stock < 0 || r.normal > m.goal(0) || r.expert > m.goal(1))
                     throw new DecoderException("Invalid project row");
             }
         }
 
         public int progress(int node) {
             int sum = 0;
-            for (Material m : Material.values()) sum += 2000 * rows.get(m.ordinal()).amount(node) / rules.goal(project,m,node);
-            return sum;
+            for (int i=0;i<rows.size();i++)
+                sum+=(int)(10000L*rows.get(i).amount(node)/rules.bill(project).get(i).goal(node));
+            return sum/rows.size();
         }
 
         public int overall() { return (progress(0) + progress(1)) / 2; }
@@ -106,7 +108,7 @@ public final class HubReactorNetwork {
         public int limit(int index) {
             if (side < 0 || paused || !online) return 0;
             Row r = rows.get(index);
-            return Math.min(64, Math.min(r.stock, rules.goal(project,Material.values()[index],side) - r.amount(side)));
+            return Math.min(64, Math.min(r.stock, rules.bill(project).get(index).goal(side) - r.amount(side)));
         }
 
         void encode(FriendlyByteBuf b) {
@@ -115,7 +117,7 @@ public final class HubReactorNetwork {
             b.writeBoolean(open);
             if (!rules.equals(HubReactorRules.defaults(demo))) {
                 b.writeByte(127);
-                b.writeUtf(rules.serialize(),1024);
+                b.writeUtf(rules.serialize(),HubReactorRules.MAX_BYTES);
             }
             b.writeByte(side);
             b.writeBoolean(demo);
@@ -140,12 +142,12 @@ public final class HubReactorNetwork {
             int side = b.readByte();
             HubReactorRules config=null;
             if (side==127) {
-                config=HubReactorRules.parse(b.readUtf(1024));
+                config=HubReactorRules.parse(b.readUtf(HubReactorRules.MAX_BYTES));
                 side=b.readByte();
             }
             boolean demo = b.readBoolean(), paused = b.readBoolean(), online = b.readBoolean();
             List<Row> rows = new ArrayList<>();
-            for (Material ignored : Material.values()) rows.add(new Row(b.readVarInt(), b.readVarInt(), b.readVarInt()));
+            for (var ignored:(config==null?HubReactorRules.defaults(demo):config).bill(project)) rows.add(new Row(b.readVarInt(), b.readVarInt(), b.readVarInt()));
             return new Frame(id, seq, open, side, demo, paused, online, rows, b.readUtf(192), b.readUtf(192),project,
                     config==null?HubReactorRules.defaults(demo):config);
         }
@@ -181,8 +183,8 @@ public final class HubReactorNetwork {
             if (!started || stage.ordinal() > current.project.ordinal()) return null;
             if (stage == current.project) return current;
             List<Row> rows = new ArrayList<>();
-            for (var mat : Material.values()) {
-                rows.add(new Row(current.rules.goal(stage,mat,0),current.rules.goal(stage,mat,1),0));
+            for (var mat:current.rules.bill(stage)) {
+                rows.add(new Row(mat.normal(),mat.expert(),0));
             }
             return new Frame(archive.get(stage.ordinal()),0,false,current.side,current.demo,false,
                     current.online,rows,"Архив","",stage,current.rules);
@@ -229,7 +231,7 @@ public final class HubReactorNetwork {
 
     record Action(UUID window, int sequence, int index, int amount) {
         Action {
-            if (sequence < 0 || index < -1 || index >= Material.values().length
+            if (sequence < 0 || index < -1 || index >= HubReactorMaterial.LIMIT
                     || (index == -1 ? amount != 0 : amount < 1 || amount > 64))
                 throw new DecoderException("Invalid project action");
         }
@@ -270,7 +272,7 @@ public final class HubReactorNetwork {
 
     public record Report(Query query, Page page) {
         public Report {
-            if (page.materials().size() != (query.tab == Tab.MINE ? Material.values().length : 0)
+            if (page.materials().size()>HubReactorMaterial.LIMIT || (query.tab==Tab.MINE)==page.materials().isEmpty()
                     || page.ranks().size() > HubReactorScores.SIZE || page.history().size() > HubReactorScores.SIZE
                     || page.count() < 0 || page.count() > HubReactorScores.MAX_ENTRIES || page.place() < 0 || page.deliveries() < 0)
                 throw new DecoderException("Invalid project statistics page");
@@ -280,6 +282,10 @@ public final class HubReactorNetwork {
             b.writeVarInt(page.count());
             b.writeVarInt(page.place());
             putCounts(b, page.scores());
+            if (query.tab==Tab.MINE && page.materials().size()!=Material.values().length) {
+                b.writeVarInt(-1);
+                b.writeByte(page.materials().size());
+            }
             b.writeVarInt(page.deliveries());
             for (Counts v : page.materials()) putCounts(b, v);
             b.writeByte(page.ranks().size());
@@ -321,14 +327,22 @@ public final class HubReactorNetwork {
             Counts scores = counts(b);
             int deliveries = b.readVarInt();
             List<Counts> materials = new ArrayList<>();
-            if (query.tab == Tab.MINE) for (Material ignored : Material.values()) materials.add(counts(b,HubReactorRules.CAP));
+            if (query.tab==Tab.MINE) {
+                int n=Material.values().length;
+                if (deliveries==-1) {
+                    n=b.readUnsignedByte();
+                    if (n<1 || n>HubReactorMaterial.LIMIT) throw new DecoderException("Invalid project statistics");
+                    deliveries=b.readVarInt();
+                }
+                for (int i=0;i<n;i++) materials.add(counts(b,HubReactorRules.CAP));
+            }
             List<Rank> ranks = new ArrayList<>();
             for (int i = size(b); i > 0; i--)
                 ranks.add(new Rank(b.readVarInt(), b.readUtf(64), counts(b), b.readBoolean()));
             List<Payment> history = new ArrayList<>();
             for (int i = size(b); i > 0; i--) {
                 int side = b.readByte(), mat = b.readByte(), count = b.readByte();
-                if (side < 0 || side > 1 || mat < 0 || mat >= Material.values().length || count < 1 || count > 64)
+                if (side < 0 || side > 1 || mat < 0 || mat >= HubReactorMaterial.LIMIT || count < 1 || count > 64)
                     throw new DecoderException("Invalid delivery history");
                 history.add(new Payment(side, mat, count, b.readLong(), b.readUtf(64)));
             }
@@ -383,6 +397,7 @@ public final class HubReactorNetwork {
     static final class Window {
         final UUID token = UUID.randomUUID();
         final UUID project;
+        HubReactorRules rules;
         final List<UUID> archive = new ArrayList<>();
         int sequence;
         long expires;
@@ -451,6 +466,7 @@ public final class HubReactorNetwork {
         private void replace(ServerPlayer player, HubReactor service, Window old, boolean watch) {
             var plan = service.progress();
             var w = new Window(plan == null ? null : plan.site.id());
+            w.rules=plan==null?null:plan.rules;
             if (plan != null)
                 for (int i = 0; i < plan.project.ordinal(); i++) w.archive.add(UUID.randomUUID());
             w.expires = service.clock() + 400;
@@ -462,7 +478,7 @@ public final class HubReactorNetwork {
             Window w = windows.get(player);
             if (w == null || !w.consume(action, service.clock())) return;
             var plan = service.progress();
-            if (!java.util.Objects.equals(w.project, plan == null ? null : plan.site.id())) {
+            if (!java.util.Objects.equals(w.project, plan == null ? null : plan.site.id()) || plan!=null && !plan.rules.equals(w.rules)) {
                 if (plan != null && plan.site.gui() && CHAIN.isRemotePresent(player.connection.connection)) {
                     replace(player, service, w, false);
                     return;
@@ -471,7 +487,7 @@ public final class HubReactorNetwork {
                 player.sendSystemMessage(net.minecraft.network.chat.Component.literal("Проект сменился. Открой /project заново."));
                 return;
             }
-            String text = action.index < 0 || plan == null ? "" : service.give(player, action.amount, Material.values()[action.index]);
+            String text = action.index < 0 || plan == null || action.index>=plan.rows.size() ? "" : service.give(player, action.amount, plan.rows.get(action.index));
             send(player, service, w, false, text, w.token, false);
         }
 
@@ -484,8 +500,7 @@ public final class HubReactorNetwork {
         boolean expedition(ServerPlayer player, HubReactor service) {
             if (player.connection == null || !HubReactorExpeditionNetwork.supported(player.connection.connection)
                     || !CHAIN.isRemotePresent(player.connection.connection) || !open(player,service)) return false;
-            HubReactorExpeditionNetwork.send(player,new HubReactorExpeditionNetwork.Update(
-                    windows.get(player).token,true,service.expeditions.panel(player.getUUID())));
+            cargo(player,service,windows.get(player),true);
             return true;
         }
 
@@ -508,8 +523,10 @@ public final class HubReactorNetwork {
                         notify(player,service,ok ? "Голос учтён · "+route.title : "Голос не принят. Проверь время голосования.");
                 });
             } else if (request.amount()>0 && panel.phase()==HubReactorExpedition.Phase.LOAD
+                    && request.index()<panel.size() && plan.rules.equals(w.rules)
+                    && w.rules.bill(panel.route()).equals(panel.rules().bill(panel.route()))
                     && w.consume(new Action(w.token,request.sequence(),request.index(),request.amount()),now)) {
-                var mat=panel.route().cargo.get(request.index()).item();
+                var mat=panel.rules().bill(panel.route()).get(request.index());
                 String message=service.give(player,request.amount(),mat,request.mission());
                 send(player,service,w,false,message,w.token,false);
             }
@@ -551,7 +568,7 @@ public final class HubReactorNetwork {
             long now = service.clock();
             if (w == null || w.expires <= now || w.nextStats > now || !supportsScores(player.connection.connection)) return;
             var plan = w.resolve(service.progress(), query.window);
-            if (plan == null) return;
+            if (plan == null || !plan.rules.equals(w.rules)) return;
             w.nextStats = now + 3;
             var board = service.standings(plan);
             if (board == null) return;
@@ -571,11 +588,17 @@ public final class HubReactorNetwork {
         private void send(ServerPlayer player, HubReactor service, Window w, boolean open, String text, UUID replaces, boolean watch) {
             var plan = service.progress();
             if (!supported(player,plan)) return;
+            if (plan!=null && !plan.rules.equals(w.rules)) {
+                replace(player,service,w,watch);
+                return;
+            }
             int side = service.settings.lobby() ? -1 : service.settings.defaultGame().equals(service.settings.node()) ? 0 : 1;
             List<Row> rows = new ArrayList<>();
-            for (Material m : Material.values()) {
+            var bill=plan==null?HubReactorRules.defaults(false).bill(HubReactorChain.REACTOR):plan.rows;
+            for (int i=0;i<bill.size();i++) {
+                var m=bill.get(i);
                 int count = side < 0 || plan == null ? 0 : HubReactorEscrow.stock(player, m).count();
-                rows.add(plan == null ? new Row(0,0,0) : new Row(plan.total(0, m), plan.total(1, m), count));
+                rows.add(plan == null ? new Row(0,0,0) : new Row(plan.total(0, i), plan.total(1, i), count));
             }
             var frame = new Frame(w.token, w.sequence, open, side, plan != null && plan.site.demo(), plan == null || plan.site.paused(),
                     service.fresh(), rows, service.blocked(player), text, plan == null ? HubReactorChain.REACTOR : plan.project,
@@ -590,8 +613,18 @@ public final class HubReactorNetwork {
             if (plan != null && plan.reactorBuilt() && HubReactorGridNetwork.supported(player.connection.connection))
                 grid(player,service,w,Kind.SYNC);
             if (plan != null && plan.gateBuilt() && HubReactorExpeditionNetwork.supported(player.connection.connection))
-                HubReactorExpeditionNetwork.send(player,new HubReactorExpeditionNetwork.Update(
-                        w.token,false,service.expeditions.panel(player.getUUID())));
+                cargo(player,service,w,false);
+        }
+
+        private void cargo(ServerPlayer player,HubReactor service,Window w,boolean open) {
+            var panel=service.expeditions.panel(player.getUUID());
+            List<Integer> stocks=List.of();
+            boolean current=HubReactorAdminNetwork.supported(player.connection.connection);
+            if (panel!=null && !current && !panel.rules().equals(HubReactorRules.defaults(service.progress().site.demo()))) return;
+            if (current && panel!=null && panel.phase()==HubReactorExpedition.Phase.LOAD)
+                stocks=panel.rules().bill(panel.route()).stream()
+                        .map(m->service.settings.lobby()?0:HubReactorEscrow.stock(player,m).count()).toList();
+            HubReactorExpeditionNetwork.send(player,new HubReactorExpeditionNetwork.Update(w.token,open,panel,stocks));
         }
     }
 }

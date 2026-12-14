@@ -16,7 +16,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.*;
 public final class HubReactorScores {
     public static final int BOTH = 2, SIZE = 5;
     // At most one accepted receipt per unit, across both sides of the largest bill.
-    static final int MAX_ENTRIES = 10 * HubReactorRules.CAP;
+    static final int MAX_ENTRIES = 2 * HubReactorMaterial.LIMIT * HubReactorRules.CAP;
     public enum Tab { MINE, PLAYERS, TEAMS, HISTORY }
     public record Counts(int normal, int expert) {
         public int total(int scope) { return scope == BOTH ? normal + expert : scope == 0 ? normal : expert; }
@@ -34,16 +34,17 @@ public final class HubReactorScores {
     }
 
     private record TeamKey(int side, UUID id) {}
-    private static class Tally {
+    private class Tally {
         final UUID id;
         String name = "";
-        final int[][] amounts = new int[Material.values().length][2];
-        void add(int side, Material mat, int amount, int goal) {
-            var row = amounts[mat.ordinal()];
+        final int[][] amounts = new int[rules.bill(project).size()][2];
+        void add(int side, int mat, int amount, int goal) {
+            var row = amounts[mat];
+            int weight=HubReactorMaterial.weight(mat,amounts.length);
             // Round once per material, independently of the size and number of deliveries.
-            points[side] -= (int)(row[side]*10000L/goal);
+            points[side] -= (int)((long)row[side]*weight/goal);
             row[side] += amount;
-            points[side] += (int)(row[side]*10000L/goal);
+            points[side] += (int)((long)row[side]*weight/goal);
         }
         final int[] points = new int[2];
         final int[] places = new int[3];
@@ -52,7 +53,7 @@ public final class HubReactorScores {
         Counts scores() { return new Counts(points[0], points[1]); }
         int total(int scope) { return scope == BOTH ? points[0] + points[1] : points[scope]; }
     }
-    private static final class Player extends Tally {
+    private final class Player extends Tally {
         final List<Payment> payments = new ArrayList<>();
         final Set<Tally> teams = new HashSet<>();
         Player(UUID id) { super(id); }
@@ -75,8 +76,11 @@ public final class HubReactorScores {
 
     // Receipts arrive in reverse chronological order so the latest known name wins.
     void add(UUID id, Author author, int side, Material mat, int accepted, long time) {
+        add(id,author,side,HubReactorMaterial.index(rules.bill(project),mat.ids.get(0)),accepted,time);
+    }
+    void add(UUID id, Author author, int side, int mat, int accepted, long time) {
         if (accepted <= 0) return;
-        int goal = rules.goal(project,mat,side);
+        int goal = rules.bill(project).get(mat).goal(side);
         Player player = players.computeIfAbsent(id, Player::new);
         if (player.name.isEmpty()) player.name = author.name();
         player.add(side, mat, accepted, goal);
@@ -88,7 +92,7 @@ public final class HubReactorScores {
             team.add(side, mat, accepted, goal);
             player.teams.add(team);
         }
-        player.payments.add(new Payment(side, mat.ordinal(), accepted, time, teamName));
+        player.payments.add(new Payment(side, mat, accepted, time, teamName));
     }
 
     HubReactorScores finish() {
@@ -123,8 +127,8 @@ public final class HubReactorScores {
         List<Payment> history = List.of();
         int count = 0;
         if (tab == Tab.MINE) {
-            for (Material mat : Material.values()) {
-                int[] amounts = self == null ? null : self.amounts[mat.ordinal()];
+            for (int i=0;i<rules.bill(project).size();i++) {
+                int[] amounts = self == null ? null : self.amounts[i];
                 materials.add(amounts == null ? new Counts(0, 0) : new Counts(amounts[0], amounts[1]));
             }
         } else if (tab == Tab.HISTORY && self != null) {

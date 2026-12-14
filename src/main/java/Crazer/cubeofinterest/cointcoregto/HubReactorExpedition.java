@@ -94,13 +94,14 @@ public final class HubReactorExpedition {
             votes = List.copyOf(votes);
             amounts = List.copyOf(amounts);
             if (round < 0 || left < 0 || left > (rules==null ? FULL.reward : 604800000) || (phase==Phase.VOTE) != (route==null)
-                    || votes.size()!=3 || amounts.size()!=6 || votes.stream().anyMatch(n -> n<0)
+                    || votes.size()!=3 || amounts.size()!=2*(rules==null || route==null?3:rules.bill(route).size()) || votes.stream().anyMatch(n -> n<0)
                     || votes.stream().mapToLong(Integer::longValue).sum() > Integer.MAX_VALUE
                     || amounts.stream().anyMatch(n -> n<0 || n>(rules==null ? 512 : HubReactorRules.CAP)))
                 throw new IllegalArgumentException("Invalid expedition data");
         }
         public int totalVotes() { return votes.get(0)+votes.get(1)+votes.get(2); }
-        public int amount(int side, int index) { return amounts.get(3*side+index); }
+        public int size() { return amounts.size()/2; }
+        public int amount(int side, int index) { return amounts.get(size()*side+index); }
         public int remaining(boolean demo, int side, int index) {
             return Math.max(0,goal(demo,side,index)-amount(side,index));
         }
@@ -109,16 +110,16 @@ public final class HubReactorExpedition {
         }
         public int missing(boolean demo) {
             int sum = 0;
-            for (int side=0;side<2;side++) for (int i=0;i<3;i++) sum += remaining(demo,side,i);
+            for (int side=0;side<2;side++) for (int i=0;i<size();i++) sum += remaining(demo,side,i);
             return sum;
         }
         public int progress(boolean demo, int side) {
             int total = 0;
-            for (int i=0;i<3;i++) total += (int)(10000L*amount(side,i)/goal(demo,side,i));
-            return Math.min(10000,total/3);
+            for (int i=0;i<size();i++) total += (int)(10000L*amount(side,i)/goal(demo,side,i));
+            return Math.min(10000,total/size());
         }
         public int limit(boolean demo, int side, int index, int stock) {
-            if (phase!=Phase.LOAD || side<0 || side>1 || index<0 || index>2 || stock<=0) return 0;
+            if (phase!=Phase.LOAD || side<0 || side>1 || index<0 || index>=size() || stock<=0) return 0;
             return Math.min(64,Math.min(stock,remaining(demo,side,index)));
         }
     }

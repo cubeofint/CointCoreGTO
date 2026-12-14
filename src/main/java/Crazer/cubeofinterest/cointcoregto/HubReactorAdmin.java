@@ -21,6 +21,9 @@ final class HubReactorAdmin {
     private static final class Session {
         Menu menu;
         boolean visible, busy;
+        HubReactorRules opened;
+        boolean demo;
+        long revision;
         long next;
     }
     private final Map<ServerPlayer,Session> sessions=new HashMap<>();
@@ -132,6 +135,17 @@ final class HubReactorAdmin {
         }
         session.next=service.clock()+3;
         if (!refresh(player,session)) return;
+        if (req.draft()!=null) {
+            if (session.opened==null || session.demo!=req.demo() || session.revision!=req.revision()) {
+                send(player,Reply.message(Kind.ERROR,"Сначала обновите данные редактора"));
+                return;
+            }
+            String error=HubReactorEscrow.validate(session.opened,req.draft(),service.settings.lobby());
+            if (!error.isEmpty()) {
+                send(player,Reply.message(Kind.ERROR,error));
+                return;
+            }
+        }
         session.busy=true;
         UUID actor=player.getUUID();
         service.async(()->service.store.rules.edit(req.demo(),req.revision(),req.draft(),actor),result->{
@@ -142,6 +156,9 @@ final class HubReactorAdmin {
                 return;
             }
             var v=result.current();
+            session.opened=v.rules();
+            session.demo=req.demo();
+            session.revision=v.revision();
             if (req.draft()!=null) service.refreshRules();
             session.menu=menu(service,player,req.demo());
             send(player,new Reply(req.draft()==null?Kind.OPEN:Kind.SAVED,req.demo(),v.revision(),result.completed(),v.rules(),"",

@@ -66,6 +66,6 @@ class HubReactorNetworkTest {
         assertThrows(DecoderException.class, () -> new Action(id, 0, 0, 0));
         assertThrows(DecoderException.class, () -> new Action(id, 0, -1, 64));
         assertThrows(DecoderException.class, () -> new Action(id, 0, 3, 65));
-        assertThrows(DecoderException.class, () -> new Action(id, 0, Material.values().length, 1));
+        assertThrows(DecoderException.class, () -> new Action(id, 0, HubReactorMaterial.LIMIT, 1));
     }
 }

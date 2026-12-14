@@ -82,7 +82,8 @@ class HubReactorExpeditionTest {
     }
 
     @Test void rejectsInvalidRequests() {
-        assertThrows(DecoderException.class,()->new Request(window,mission,0,3,1));
+        assertThrows(DecoderException.class,()->new Request(window,mission,0,3,0));
+        assertThrows(DecoderException.class,()->new Request(window,mission,0,HubReactorMaterial.LIMIT,1));
         assertThrows(DecoderException.class,()->new Request(window,mission,0,-1,0));
         assertThrows(DecoderException.class,()->new Request(window,mission,0,0,65));
         assertThrows(DecoderException.class,()->new Request(window,mission,-1,0,0));

@@ -13,7 +13,6 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
-import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Material;
 
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class HubReactorCommands {
@@ -164,8 +163,9 @@ public final class HubReactorCommands {
                 HubReactorChain.ALL.size() + " · " : "") + (site.demo() ? "Демо" : "Полный") + " · собрано " + plan.overall() / 100
                 + "%" + (site.paused() ? " §c· Пауза" : ""));
         reply(source, "§bNormal " + meter(plan.progress(0), "§b") + "  §6Expert " + meter(plan.progress(1), "§6"));
-        for (Material mat : Material.values()) {
-            reply(source, mat.label + "  §b" + plan.total(0, mat) + "/" + plan.goal(0,mat) + "  §6" + plan.total(1, mat) + "/" + plan.goal(1,mat));
+        for (int i=0;i<plan.rows.size();i++) {
+            var mat=plan.rows.get(i);
+            reply(source, mat.label()+"  §b"+plan.total(0,i)+"/"+mat.normal()+"  §6"+plan.total(1,i)+"/"+mat.expert());
         }
         if (plan.reactorBuilt()) {
             if (plan.launching())

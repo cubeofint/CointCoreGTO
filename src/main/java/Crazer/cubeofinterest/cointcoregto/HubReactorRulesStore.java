@@ -17,7 +17,7 @@ final class HubReactorRulesStore {
             s.executeUpdate("""
                 CREATE TABLE IF NOT EXISTS coint_gto_project_rules (
                     hub_id VARCHAR(64) NOT NULL, demo BOOLEAN NOT NULL, revision BIGINT NOT NULL,
-                    payload VARCHAR(1024) NOT NULL, author CHAR(36) NOT NULL,
+                    payload MEDIUMTEXT NOT NULL, author CHAR(36) NOT NULL,
                     edited_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3),
                     PRIMARY KEY(hub_id,demo,revision)
                 ) ENGINE=InnoDB
@@ -25,9 +25,17 @@ final class HubReactorRulesStore {
             s.executeUpdate("""
                 CREATE TABLE IF NOT EXISTS coint_gto_project_cycles (
                     cycle_id CHAR(36) PRIMARY KEY, round_no BIGINT NOT NULL, offset_ms BIGINT NOT NULL,
-                    payload VARCHAR(1024) NOT NULL
+                    payload MEDIUMTEXT NOT NULL
                 ) ENGINE=InnoDB
                 """);
+            // Migrate only old installations, outside any run/payment transaction.
+            for (String table:java.util.List.of("coint_gto_project_rules","coint_gto_project_cycles")) {
+                boolean small;
+                try (var r=s.executeQuery("SELECT payload FROM "+table+" WHERE 1=0")) {
+                    small=r.getMetaData().getPrecision(1)<HubReactorRules.MAX_BYTES;
+                }
+                if (small) s.executeUpdate("ALTER TABLE "+table+" MODIFY payload MEDIUMTEXT NOT NULL");
+            }
         }
     }
 

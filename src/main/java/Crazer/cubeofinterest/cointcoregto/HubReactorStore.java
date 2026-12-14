@@ -194,7 +194,7 @@ final class HubReactorStore {
                         String team = r.getString(7);
                         var author = new Author(r.getString(6), team == null ? null : UUID.fromString(team), r.getString(8));
                         scores.add(UUID.fromString(r.getString(2)), author, plan.side(r.getString(1)),
-                                Material.find(r.getString(3)), r.getInt(4), r.getTimestamp(5).getTime());
+                                plan.index(r.getString(3)), r.getInt(4), r.getTimestamp(5).getTime());
                     }
                 }
             }
@@ -239,14 +239,14 @@ final class HubReactorStore {
         }
         String ids = "?" + ",?".repeat(plan.project.ordinal());
         try (var q = db.prepareStatement("SELECT project_id, node_id, item_id, SUM(accepted) " +
-                "FROM coint_gto_reactor_delivery WHERE project_id IN (" + ids + ") GROUP BY project_id,node_id,item_id")) {
+                "FROM coint_gto_reactor_delivery WHERE accepted>0 AND project_id IN (" + ids + ") GROUP BY project_id,node_id,item_id")) {
             int i = 1;
             for (var stage = plan; stage != null; stage = stage.previous) q.setString(i++, stage.site.id().toString());
             try (ResultSet rs = q.executeQuery()) {
                 while (rs.next()) {
                     var stage = plan.find(UUID.fromString(rs.getString(1)));
                     if (stage == null) throw new SQLException("Unknown project receipt");
-                    stage.credit(rs.getString(2), Material.find(rs.getString(3)), rs.getInt(4));
+                    stage.credit(rs.getString(2), stage.index(rs.getString(3)), rs.getInt(4));
                 }
             }
         }
@@ -306,7 +306,7 @@ final class HubReactorStore {
                         if (!op.project().toString().equals(rs.getString("project_id"))
                                 || !op.node().equals(rs.getString("node_id"))
                                 || !op.player().toString().equals(rs.getString("player_uuid"))
-                                || !op.item().equals(rs.getString("item_id")) || op.amount() != rs.getInt("requested")
+                                || !(op.requirement().equals(rs.getString("item_id")) || op.item().equals(rs.getString("item_id"))) || op.amount() != rs.getInt("requested")
                                 || accepted < 0 || accepted > op.amount()) throw new SQLException("Conflicting reactor receipt");
                         return new Result(accepted, plan, expedition);
                     }
@@ -322,7 +322,8 @@ final class HubReactorStore {
                 p.setString(2, op.project().toString());
                 p.setString(3, op.node());
                 p.setString(4, op.player().toString());
-                p.setString(5, op.item());
+                // Ledger uses the stable requirement ID. The escrow retains the actual stack for refunds.
+                p.setString(5, op.requirement());
                 p.setInt(6, op.amount());
                 p.setInt(7, accepted);
                 p.executeUpdate();
