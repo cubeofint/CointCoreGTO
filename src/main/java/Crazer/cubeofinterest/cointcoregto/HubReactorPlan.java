@@ -26,6 +26,9 @@ public final class HubReactorPlan {
 
         public int goal(boolean small) { return small ? demo : full; }
 
+        // Every material on either node represents exactly 1/10 of the whole project.
+        public int points(boolean small, int accepted) { return accepted * 10_000 / goal(small); }
+
         static Material find(String item) {
             for (Material m : values()) if (m.ids.contains(item)) return m;
             throw new IllegalArgumentException("Unknown project item");
@@ -42,7 +45,25 @@ public final class HubReactorPlan {
         }
     }
 
-    record Delivery(UUID id, UUID project, UUID player, String node, String item, int amount) {
+    record Author(String name, UUID team, String teamName) {
+        private static final java.util.regex.Pattern UNSAFE = java.util.regex.Pattern.compile("§.|[\\p{Cc}\\p{Cf}]");
+        static final Author UNKNOWN = new Author("", null, "");
+        Author {
+            name = clean(name, 32);
+            teamName = team == null ? "" : clean(teamName, 64);
+        }
+
+        private static String clean(String value, int max) {
+            if (value == null) return "";
+            String s = UNSAFE.matcher(value).replaceAll("").strip();
+            return s.length() <= max ? s : s.substring(0, Character.isHighSurrogate(s.charAt(max-1)) ? max-1 : max);
+        }
+    }
+
+    record Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author) {
+        Delivery(UUID id, UUID project, UUID player, String node, String item, int amount) {
+            this(id, project, player, node, item, amount, Author.UNKNOWN);
+        }
         Delivery {
             Material.find(item);
             if (amount < 1 || amount > 64 || node.isBlank()) throw new IllegalArgumentException("Invalid delivery");

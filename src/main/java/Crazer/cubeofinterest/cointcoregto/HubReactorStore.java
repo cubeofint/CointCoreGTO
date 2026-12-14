@@ -51,6 +51,13 @@ final class HubReactorStore {
                         INDEX reactor_totals (project_id, node_id, item_id, accepted)
                     ) ENGINE=InnoDB
                     """);
+            s.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_reactor_authors (
+                        operation_id CHAR(36) PRIMARY KEY,
+                        player_name VARCHAR(32) CHARACTER SET utf8mb4 NOT NULL,
+                        team_id CHAR(36) NULL, team_name VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL
+                    ) ENGINE=InnoDB
+                    """);
         }
         ready = true;
     }
@@ -131,6 +138,31 @@ final class HubReactorStore {
     }
 
     HubReactorPlan read() throws SQLException { return transaction(db -> read(db, false)); }
+
+    HubReactorScores scores(HubReactorPlan plan) throws SQLException {
+        return transaction(db -> {
+            var scores = new HubReactorScores(plan.site.demo());
+            try (var p = db.prepareStatement("""
+                    SELECT d.node_id,d.player_uuid,d.item_id,d.accepted,d.recorded_at,
+                           a.player_name,a.team_id,a.team_name
+                    FROM coint_gto_reactor_delivery d
+                    LEFT JOIN coint_gto_reactor_authors a ON a.operation_id=d.operation_id
+                    WHERE d.project_id=? AND d.accepted>0
+                    ORDER BY d.recorded_at DESC,d.operation_id
+                    """)) {
+                p.setString(1, plan.site.id().toString());
+                try (var r = p.executeQuery()) {
+                    while (r.next()) {
+                        String team = r.getString(7);
+                        var author = new Author(r.getString(6), team == null ? null : UUID.fromString(team), r.getString(8));
+                        scores.add(UUID.fromString(r.getString(2)), author, plan.side(r.getString(1)),
+                                Material.find(r.getString(3)), r.getInt(4), r.getTimestamp(5).getTime());
+                    }
+                }
+            }
+            return scores.finish();
+        });
+    }
 
     private Site site(Connection db, boolean gui, boolean lock) throws SQLException {
         String query = gui ? "SELECT * FROM coint_gto_reactor_gui WHERE hub_id=? ORDER BY demo LIMIT 1"
@@ -214,6 +246,18 @@ final class HubReactorStore {
                 p.setInt(6, op.amount());
                 p.setInt(7, accepted);
                 p.executeUpdate();
+            }
+            if (accepted > 0) {
+                try (var p = db.prepareStatement("""
+                        INSERT INTO coint_gto_reactor_authors (operation_id, player_name, team_id, team_name)
+                        VALUES (?,?,?,?)
+                        """)) {
+                    p.setString(1, op.id().toString());
+                    p.setString(2, op.author().name());
+                    p.setString(3, op.author().team() == null ? null : op.author().team().toString());
+                    p.setString(4, op.author().teamName());
+                    p.executeUpdate();
+                }
             }
             return new Result(accepted, plan);
         });

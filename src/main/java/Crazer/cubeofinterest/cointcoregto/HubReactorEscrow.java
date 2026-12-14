@@ -83,6 +83,12 @@ final class HubReactorEscrow {
         receipt.putUUID("Operation", delivery.id());
         receipt.putUUID("Project", delivery.project());
         receipt.putString("Node", delivery.node());
+        var author = delivery.author();
+        receipt.putString("PlayerName", author.name());
+        if (author.team() != null) {
+            receipt.putUUID("Team", author.team());
+            receipt.putString("TeamName", author.teamName());
+        }
         receipt.put("Stack", sources.get(0).copyWithCount(delivery.amount()).save(new CompoundTag()));
         data.put(KEY, receipt);
         player.getPersistentData().put(Player.PERSISTED_NBT_TAG, data);
@@ -98,8 +104,11 @@ final class HubReactorEscrow {
     static Ticket save(ServerPlayer player) {
         var receipt = persisted(player).getCompound(KEY).copy();
         var stack = ItemStack.of(receipt.getCompound("Stack"));
+        var author = new HubReactorPlan.Author(receipt.contains("PlayerName") ? receipt.getString("PlayerName")
+                : player.getGameProfile().getName(), receipt.hasUUID("Team") ? receipt.getUUID("Team") : null,
+                receipt.getString("TeamName"));
         var op = new Delivery(receipt.getUUID("Operation"), receipt.getUUID("Project"), player.getUUID(),
-                receipt.getString("Node"), item(stack), stack.getCount());
+                receipt.getString("Node"), item(stack), stack.getCount(), author);
         File file = player.server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(player.getStringUUID() + ".dat").toFile();
         storage(player).save(player);
         return new Ticket(op, receipt, file);

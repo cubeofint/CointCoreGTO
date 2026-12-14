@@ -49,6 +49,10 @@ public final class HubReactor {
     private long tick, nextRead, lastRead = -1000, nextWarning;
     private boolean reading, changing;
     private HubReactorPlan progress;
+    private HubReactorPlan scored;
+    private HubReactorScores scores;
+    private boolean scoring;
+    private long nextScoreRead;
     final HubReactorNetwork.Views views = new HubReactorNetwork.Views();
 
     private HubReactor(MinecraftServer server, HubConfig.Settings settings, ClusterConfig cluster) {
@@ -129,6 +133,29 @@ public final class HubReactor {
     boolean fresh() { return tick - lastRead <= 320; }
     long clock() { return tick; }
     HubReactorPlan progress() { return progress; }
+
+    // Load only while a stats tab is being viewed. Coalesce all viewers on this node.
+    HubReactorScores standings() {
+        if (progress == null || !fresh()) return null;
+        if (progress.sameBuild(scored)) return scores;
+        if (!scoring && tick >= nextScoreRead) {
+            var snapshot = progress;
+            scoring = true;
+            nextScoreRead = tick + 60;
+            async(() -> store.scores(snapshot), board -> {
+                scoring = false;
+                scored = snapshot;
+                scores = board;
+            }, () -> {
+                scoring = false;
+                scored = null;
+                scores = null;
+                nextScoreRead = tick + 120;
+            });
+        }
+        // While deliveries continue, keep serving the previous complete page for this project only.
+        return scored != null && progress.site.id().equals(scored.site.id()) ? scores : null;
+    }
 
     private void accept(HubReactorPlan snapshot) {
         lastRead = tick;
@@ -257,11 +284,12 @@ public final class HubReactor {
         if (remaining == 0) return "На этом сервере материал уже собран.";
         int amount = Math.min(64, Math.min(remaining, count));
         if (requested > 0) amount = Math.min(amount, requested);
-        var delivery = new Delivery(UUID.randomUUID(), progress.site.id(), player.getUUID(), settings.node(), item, amount);
         try {
+            var delivery = new Delivery(UUID.randomUUID(), progress.site.id(), player.getUUID(), settings.node(),
+                    item, amount, HubReactorTeams.capture(player));
             HubReactorEscrow.take(player, delivery, selected != null);
-        } catch (RuntimeException failure) {
-            LOG.error("Could not prepare reactor receipt {}", delivery.id(), failure);
+        } catch (RuntimeException | LinkageError failure) {
+            LOG.error("Could not prepare reactor receipt for {}", player.getUUID(), failure);
             return "Не удалось подготовить поставку. Проверь /project.";
         }
         submit(player);
