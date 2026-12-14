@@ -32,7 +32,8 @@ final class HubReactorWorldSite extends SavedData {
     private static final String FILE="coint_hub_reactor_site";
     private static final int BATCH=48, SCAN=512;
     private static final int FLAGS=Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
-    private static final int LAYOUT=PARTS.hashCode();
+    private HubReactorShell shell=HubReactorShell.CLASSIC;
+    private boolean paletteChecked;
 
     private UUID run;
     private BlockPos center=BlockPos.ZERO;
@@ -68,8 +69,10 @@ final class HubReactorWorldSite extends SavedData {
         site.paused=tag.getBoolean("Paused");
         site.removing=tag.getBoolean("Removing");
         site.owned.or(BitSet.valueOf(tag.getLongArray("Owned")));
-        if (tag.getInt("Layout")!=LAYOUT || !tag.contains("Center",4) || !tag.contains("Owned",12)
-                || site.owned.length()>PARTS.size() || site.turns<0 || site.turns>3) {
+        var saved=HubReactorShell.saved(tag.getInt("Layout"));
+        if(saved!=null)site.shell=saved;
+        if (saved==null || !tag.contains("Center",4) || !tag.contains("Owned",12)
+                || site.owned.length()>site.shell.parts.size() || site.turns<0 || site.turns>3) {
             site.incompatible=true;
             site.original=tag.copy();
         }
@@ -80,7 +83,7 @@ final class HubReactorWorldSite extends SavedData {
         if (incompatible) return original.copy();
         if (run!=null) {
             tag.putUUID("Run",run);
-            tag.putInt("Layout",LAYOUT);
+            tag.putInt("Layout",shell.layout);
             tag.putLong("Center",center.asLong());
             tag.putInt("Turns",turns);
             tag.putBoolean("Paused",paused);
@@ -238,10 +241,12 @@ final class HubReactorWorldSite extends SavedData {
             reply(player,null,problem);
             return;
         }
+        var selected=HubReactorShell.choose(HubReactorWorldSite::available);
         if (req.action()==Action.CHECK) {
-            permit(player,plan.run,req.center(),req.turns(),tick,"Место свободно. Подтверди монтаж в течение 2 минут.");
+            permit(player,plan.run,req.center(),req.turns(),tick,selected.title+" · Место свободно. Подтверди монтаж за 2 минуты.");
             return;
         }
+        shell=selected;
         run=plan.run;
         center=req.center().immutable();
         turns=req.turns();
@@ -264,14 +269,17 @@ final class HubReactorWorldSite extends SavedData {
         nextWork=0;
         permits.clear();
         owned.clear();
+        palette.clear();
+        paletteChecked=false;
+        shell=HubReactorShell.CLASSIC;
         setDirty();
     }
 
     String status() {
         if (run==null) return "";
         if (incompatible) return "Чертёж изменился. Монтаж и разборка заблокированы.";
-        String label=removing?"Разборка":paused?"Пауза монтажа":owned.cardinality()==PARTS.size()?"Готово":"Монтаж";
-        return label+" · "+owned.cardinality()+"/"+PARTS.size()+" · "+center.toShortString()
+        String label=removing?"Разборка":paused?"Пауза монтажа":owned.cardinality()==shell.parts.size()?"Готово":"Монтаж";
+        return label+" · "+owned.cardinality()+"/"+shell.parts.size()+" · "+shell.title+" · "+center.toShortString()
                 +(issue.isEmpty()?"":" · "+issue);
     }
 
@@ -286,6 +294,15 @@ final class HubReactorWorldSite extends SavedData {
             cooldown.entrySet().removeIf(e->e.getValue()<=tick);
         }
         if (run==null || incompatible) return;
+        if(!paletteChecked){
+            if(tick<nextWork)return;
+            for(String material:shell.materials)if(!available(material)){
+                issue="Нет декора "+material+". Верни мод на хаб для продолжения.";
+                nextWork=tick+200;
+                return;
+            }
+            paletteChecked=true;
+        }
         var level=service.server.overworld();
         var current=service.progress();
         var project=reactor(current,run);
@@ -310,7 +327,7 @@ final class HubReactorWorldSite extends SavedData {
             }
         }
         boolean active=run!=null && project!=null && !removing;
-        boolean ready=active && normal==10000 && expert==10000 && owned.cardinality()==PARTS.size();
+        boolean ready=active && normal==10000 && expert==10000 && owned.cardinality()==shell.parts.size();
         int at=ready ? (current.launch==null ? HubReactorLaunch.DURATION : Math.max(-1,current.launch.position())) : -1;
         if (tick%40==0 || active!=last.active() || ready!=last.built() || halted!=last.paused() || occupied!=last.occupied()
                 || normal!=last.normal() || expert!=last.expert() || (at>=0)!=(last.launch()>=0)) {
@@ -318,6 +335,15 @@ final class HubReactorWorldSite extends SavedData {
             last=active ? new State(true,center,turns,normal,expert,ready,at,halted,occupied) : State.HIDDEN;
             for (var player:level.players()) send(player,last);
         }
+    }
+
+    private static boolean available(String material) {
+        var id=ResourceLocation.tryParse(material);
+        if(id==null || !BuiltInRegistries.BLOCK.containsKey(id))return false;
+        var state=BuiltInRegistries.BLOCK.get(id).defaultBlockState();
+        // Vanilla materials are fixed by the built-in blueprint, including the two old light sources.
+        return id.getNamespace().equals("minecraft") ? !state.isAir() && !state.hasBlockEntity()
+                : HubReactorTemplate.staticDecor(id,state);
     }
 
     private BlockState block(Part part) {
@@ -343,7 +369,7 @@ final class HubReactorWorldSite extends SavedData {
         int edits=0;
         boolean checkedArea=false;
         for (int checked=0; checked<SCAN && edits<BATCH; checked++) {
-            if (cursor>=PARTS.size()) {
+            if (cursor>=shell.parts.size()) {
                 cursor=0;
                 if (removing && owned.isEmpty()) {
                     clear();
@@ -354,8 +380,8 @@ final class HubReactorWorldSite extends SavedData {
                 nextWork=tick+(issue.isEmpty()?100:20);
                 return;
             }
-            int i=removing ? PARTS.size()-1-cursor++ : cursor++;
-            Part part=PARTS.get(i);
+            int i=removing ? shell.parts.size()-1-cursor++ : cursor++;
+            Part part=shell.parts.get(i);
             boolean ours=owned.get(i);
             if (!ours && (removing || !part.earned(normal,expert))) continue;
             BlockPos pos=position(center,turns,part);

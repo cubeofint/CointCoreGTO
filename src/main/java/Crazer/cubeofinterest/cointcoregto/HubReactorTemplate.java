@@ -21,9 +21,10 @@ import java.util.Set;
 public final class HubReactorTemplate {
     public static final int MAX_AXIS = 64, MAX_VOLUME = 131072, MAX_BLOCKS = 40000;
     private static final int VERSION = 1;
+    private static final Set<String> SOURCES = Set.of("minecraft","xtonesreworked","factory_blocks");
     private static final Set<String> KEYS = Set.of("Version", "Width", "Height", "Depth", "Cells", "States", "Palette");
 
-    // Exact classes only. In particular, modded subclasses and weathering copper cannot enter the palette.
+    // Exact classes only. The optional block families below are verified separately.
     private static final Set<Class<?>> DECOR = Set.of(RotatedPillarBlock.class, SlabBlock.class, StairBlock.class,
             WallBlock.class, FenceBlock.class, GlassBlock.class, StainedGlassBlock.class, TintedGlassBlock.class,
             IronBarsBlock.class, StainedGlassPaneBlock.class, GlazedTerracottaBlock.class, ChainBlock.class,
@@ -153,13 +154,30 @@ public final class HubReactorTemplate {
         ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (!state.getFluidState().isEmpty())
             throw new IllegalArgumentException("Жидкость или затопленный блок" + where + ". Убери воду или лаву.");
-        if (state.isAir() || state.hasBlockEntity() || state.isRandomlyTicking()
-                || state.isSignalSource() || state.hasAnalogOutputSignal() || !decorative(id, state.getBlock().getClass()))
-            throw new IllegalArgumentException("Нельзя сохранить " + id + where + ". Используй статичный декор Minecraft.");
+        if (!staticDecor(id,state))
+            throw new IllegalArgumentException("Нельзя сохранить " + id + where + ". Нужен статичный декор Minecraft, XTones или Factory Blocks.");
+    }
+
+    static boolean staticDecor(ResourceLocation id,BlockState state) {
+        return state.getFluidState().isEmpty() && !state.isAir() && !state.hasBlockEntity() && !state.isRandomlyTicking()
+                && !state.isSignalSource() && !state.hasAnalogOutputSignal() && decorative(id,state.getBlock().getClass());
     }
 
     static boolean decorative(ResourceLocation id, Class<?> type) {
-        if (id == null || !id.getNamespace().equals("minecraft")) return false;
+        if (id == null) return false;
+        // Optional dependencies: no linkage on the lite hub. Exclude fans, lamps and unknown subclasses.
+        if (id.getNamespace().equals("xtonesreworked")) {
+            // TankBlocks in XTones 1.0.4 registers these panels as plain Minecraft blocks.
+            if (type == Block.class) return id.getPath().matches("tank_block_([0-9]|1[0-5])");
+            return (type.getName().equals("net.tobsend.xtonesreworked.block.custom.XBlock")
+                    || type.getName().equals("net.tobsend.xtonesreworked.block.custom.XGlass"))
+                    && id.getPath().matches("[a-z]+_block_([0-9]|1[0-5])");
+        }
+        if (id.getNamespace().equals("factory_blocks")) {
+            return type.getName().equals("com.periut.factoryblocks.block.BaseFactoryBlock")
+                    && !id.getPath().contains("fan");
+        }
+        if (!id.getNamespace().equals("minecraft")) return false;
         if (DECOR.contains(type)) return true;
         String name = id.getPath();
         return type == Block.class && (CUBES.contains(name) || name.endsWith("_concrete") || name.endsWith("_wool")
@@ -207,8 +225,8 @@ public final class HubReactorTemplate {
         for (int i = 0; i < palette.length; i++) {
             CompoundTag entry = entries.getCompound(i);
             ResourceLocation id = ResourceLocation.tryParse(entry.getString("Name"));
-            if (id == null || !id.getNamespace().equals("minecraft") || !BuiltInRegistries.BLOCK.containsKey(id))
-                throw new IllegalArgumentException("Неизвестный блок в палитре чертежа.");
+            if (id == null || !SOURCES.contains(id.getNamespace()) || !BuiltInRegistries.BLOCK.containsKey(id))
+                throw new IllegalArgumentException("Неизвестный блок в палитре чертежа: " + id);
             var state = NbtUtils.readBlockState(BuiltInRegistries.BLOCK.asLookup(), entry);
             validate(state, " в палитре");
             // Vanilla silently substitutes defaults for missing states and unknown properties.

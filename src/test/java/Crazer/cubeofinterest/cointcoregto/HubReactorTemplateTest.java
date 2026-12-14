@@ -83,6 +83,12 @@ class HubReactorTemplateTest {
         assertTrue(decorative(ResourceLocation.tryParse("minecraft:iron_bars"), IronBarsBlock.class));
         assertTrue(decorative(ResourceLocation.tryParse("minecraft:waxed_cut_copper"), Block.class));
         assertFalse(decorative(ResourceLocation.tryParse("other:stone_stairs"), StairBlock.class));
+        assertTrue(decorative(ResourceLocation.tryParse("xtonesreworked:tank_block_7"), Block.class));
+        assertFalse(decorative(ResourceLocation.tryParse("xtonesreworked:tank_block_16"), Block.class));
+        assertFalse(decorative(ResourceLocation.tryParse("xtonesreworked:tank_block_7"), ChestBlock.class));
+        assertFalse(decorative(ResourceLocation.tryParse("xtonesreworked:flat_lamp"), Block.class));
+        assertFalse(decorative(ResourceLocation.tryParse("xtonesreworked:zane_block_0"), ChestBlock.class));
+        assertFalse(decorative(ResourceLocation.tryParse("factory_blocks:fan_on"), Block.class));
         assertFalse(decorative(ResourceLocation.tryParse("minecraft:bedrock"), Block.class));
         assertFalse(decorative(ResourceLocation.tryParse("minecraft:chest"), ChestBlock.class));
         assertFalse(decorative(ResourceLocation.tryParse("minecraft:white_concrete_powder"), ConcretePowderBlock.class));

@@ -59,7 +59,7 @@ public final class HubReactorBlueprint {
         return List.copyOf(parts);
     }
 
-    private static int threshold(int y, int radius) {
+    static int threshold(int y, int radius) {
         // Basis points. The slab grows out from the centre, then each funded side rises in courses.
         if (y == 0) return 1 + radius * 30;
         if (y <= 2) return y == 1 ? 500 : 900;

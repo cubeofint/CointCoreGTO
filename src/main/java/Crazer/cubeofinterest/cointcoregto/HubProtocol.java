@@ -12,8 +12,9 @@ public final class HubProtocol {
     public static final String VERSION = "1";
     public static final ResourceLocation MARKER = channel("hub_lobby");
     private static final ResourceLocation NATIVE_COSMETICS = ResourceLocation.tryParse("coint_cosmetics:main");
-    // Builders may use WorldEdit on the lightweight lobby. Keep the hub marker and channel versions mandatory.
-    private static final Set<String> LOBBY_MODS = Set.of("minecraft", "mcp", "forge", CointCoreGTO.MODID, "worldedit");
+    // Builders can use WorldEdit and the two tested decor mods. Factory Blocks requires Architectury.
+    private static final Set<String> LOBBY_MODS = Set.of("minecraft", "mcp", "forge", CointCoreGTO.MODID, "worldedit",
+            "xtonesreworked", "factory_blocks", "architectury");
     private static final Set<String> REQUIRED_MODS = Set.of("minecraft", "forge", CointCoreGTO.MODID);
     private static final Map<ResourceLocation, String> LOBBY_CHANNELS = Map.of(
             MARKER, VERSION, channel("hub"), "1", channel("hub_transfer"), "1",

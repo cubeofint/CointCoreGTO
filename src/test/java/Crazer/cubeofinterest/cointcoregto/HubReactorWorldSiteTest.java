@@ -68,6 +68,25 @@ class HubReactorWorldSiteTest {
         assertEquals(tag,locked.save(new CompoundTag()));
     }
 
+    @Test void retainsPaletteAndPartOrderAcrossRestarts() {
+        for(var shell:HubReactorShell.values()){
+            assertSame(shell,HubReactorShell.saved(shell.layout));
+            var tag=new CompoundTag();
+            tag.putUUID("Run",id);
+            tag.putInt("Layout",shell.layout);
+            tag.putLong("Center",base.asLong());
+            tag.putInt("Turns",1);
+            tag.putBoolean("Paused",false);
+            tag.putBoolean("Removing",false);
+            var owned=new BitSet();
+            owned.set(shell.parts.size()-1);
+            tag.putLongArray("Owned",owned.toLongArray());
+            var saved=HubReactorWorldSite.load(tag);
+            assertEquals(tag,saved.save(new CompoundTag()));
+            assertTrue(saved.status().contains(shell.title));
+        }
+    }
+
     @Test void siteProtocolRetainsSignedCoordinatesAndRejectsBadProgressAndTrailingData() {
         var b=new FriendlyByteBuf(Unpooled.buffer());
         try {

@@ -74,10 +74,48 @@ class HubReactorBlueprintTest {
         }
     }
 
+    @Test void persistedLayoutsKeepTheirExactBlockOrder(){
+        // Existing worlds store a bit per part. Publish a new layout instead of changing its indices.
+        assertSame(HubReactorShell.CLASSIC,HubReactorShell.saved(674325325));
+        assertSame(HubReactorShell.CERAMIC,HubReactorShell.saved(2103283797));
+        assertSame(HubReactorShell.INDUSTRIAL,HubReactorShell.saved(-161090098));
+    }
+
+    @Test void polarisPalettesKeepEveryStageConnectedAndUseTheSameGeometry(){
+        var panels=HubReactorShell.INDUSTRIAL.parts;
+        var ceramic=HubReactorShell.CERAMIC.parts;
+        assertSame(HubReactorShell.CLASSIC,HubReactorShell.saved(PARTS.hashCode()));
+        assertSame(HubReactorShell.INDUSTRIAL,HubReactorShell.choose(id->true));
+        assertSame(HubReactorShell.CERAMIC,HubReactorShell.choose(id->!id.endsWith("tank_block_7")));
+        assertEquals(ceramic.size(),panels.size());
+        assertTrue(panels.stream().anyMatch(p->p.block().startsWith("xtonesreworked:")));
+        int prev=-1;
+        for(int i=0;i<panels.size();i++){
+            var p=panels.get(i);
+            assertEquals(ceramic.get(i),new Part(p.x(),p.y(),p.z(),ceramic.get(i).block(),p.side(),p.threshold()));
+            assertTrue(ceramic.get(i).block().startsWith("minecraft:"));
+            assertTrue(Math.abs(p.x())<=RADIUS && Math.abs(p.z())<=RADIUS && p.y()>=0 && p.y()<HEIGHT);
+            assertTrue(Math.abs(p.x())>8 || Math.abs(p.y()-19)>8);
+            int next=index(p.x(),p.y(),p.z());
+            assertTrue(next>prev);prev=next;
+        }
+        for(int level:panels.stream().mapToInt(Part::threshold).distinct().toArray()){
+            connected(panels,level,level);
+            connected(panels,level,0);
+            connected(panels,0,level);
+            connected(panels,10000,level);
+            connected(panels,level,10000);
+        }
+    }
+
     private static void connected(int normal, int expert) {
+        connected(PARTS,normal,expert);
+    }
+
+    private static void connected(java.util.List<Part> parts,int normal, int expert) {
         boolean[] blocks = new boolean[(HEIGHT + 2) * LAYER];
         int total = 0;
-        for (Part p : PARTS) {
+        for (Part p : parts) {
             if (!p.earned(normal, expert)) continue;
             blocks[index(p.x(), p.y(), p.z())] = true;
             total++;

@@ -70,6 +70,24 @@ class HubProtocolTest {
     }
 
     @Test
+    void decorWorksOnVerifiedHubConnectionsAndDoesNotRedirectOtherServers() {
+        var minimal=List.of("minecraft","forge","cointcoregto","xtonesreworked");
+        var decorated=List.of("minecraft","forge","mcp","cointcoregto","worldedit","xtonesreworked","factory_blocks","architectury");
+        for(var mods:List.of(minimal,decorated)){
+            var channels=channels();
+            assertTrue(HubProtocol.isLobbyConnection(true,mods,channels));
+            assertTrue(HubProtocol.routesWardrobeToLobby(false,mods,channels));
+            assertFalse(HubProtocol.isLobbyConnection(false,mods,channels));
+            assertFalse(HubProtocol.routesWardrobeToLobby(true,mods,channels));
+            var game=new java.util.ArrayList<>(mods);
+            game.add("gtocore");
+            assertFalse(HubProtocol.isLobbyConnection(true,game,channels));
+            channels.remove(HubProtocol.MARKER);
+            assertFalse(HubProtocol.isLobbyConnection(true,mods,channels));
+        }
+    }
+
+    @Test
     void preservesRequiredLoaderChannelsAndVersionsAdvertisedByTheLobby() {
         ResourceLocation loader = id("fml:handshake");
         ResourceLocation present = id("cointcoregto:present");
