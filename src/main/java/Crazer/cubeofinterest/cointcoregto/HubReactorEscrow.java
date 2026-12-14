@@ -13,6 +13,8 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Delivery;
 
@@ -46,10 +48,34 @@ final class HubReactorEscrow {
         return ObfuscationReflectionHelper.getPrivateValue(MinecraftServer.class, player.server, "f_129745_");
     }
 
-    static void take(ServerPlayer player, Delivery delivery) {
-        var hand = player.getMainHandItem();
-        if (pending(player) || !delivery.player().equals(player.getUUID()) || delivery.amount() > hand.getCount()
-                || !delivery.item().equals(item(hand))) throw new IllegalStateException("Inventory changed");
+    // A receipt contains a single item ID. Never mix interchangeable IDs in one debit.
+    record Stock(String id, int count) {}
+
+    static Stock stock(ServerPlayer player, HubReactorPlan.Material material) {
+        Stock best = new Stock("", 0);
+        for (String id : material.ids) {
+            int count = 0;
+            for (var stack : player.getInventory().items) {
+                if (!stack.isEmpty() && id.equals(item(stack))) count += stack.getCount();
+            }
+            if (count > best.count()) best = new Stock(id, count);
+        }
+        return best;
+    }
+
+    static void take(ServerPlayer player, Delivery delivery, boolean inventory) {
+        if (pending(player) || !delivery.player().equals(player.getUUID())) throw new IllegalStateException("Inventory changed");
+        var sources = new ArrayList<ItemStack>();
+        int available = 0;
+        List<ItemStack> slots = inventory ? player.getInventory().items : List.of(player.getMainHandItem());
+        for (var stack : slots) {
+            if (!delivery.item().equals(item(stack))) continue;
+            sources.add(stack);
+            available += stack.getCount();
+            if (available >= delivery.amount()) break;
+        }
+        if (available < delivery.amount() || delivery.amount() > sources.get(0).getMaxStackSize())
+            throw new IllegalStateException("Inventory changed");
         // Resolve the version-specific storage hook before touching inventory.
         if (storage(player) == null) throw new IllegalStateException("No player data storage");
         var data = persisted(player);
@@ -57,10 +83,15 @@ final class HubReactorEscrow {
         receipt.putUUID("Operation", delivery.id());
         receipt.putUUID("Project", delivery.project());
         receipt.putString("Node", delivery.node());
-        receipt.put("Stack", hand.copyWithCount(delivery.amount()).save(new CompoundTag()));
+        receipt.put("Stack", sources.get(0).copyWithCount(delivery.amount()).save(new CompoundTag()));
         data.put(KEY, receipt);
         player.getPersistentData().put(Player.PERSISTED_NBT_TAG, data);
-        hand.shrink(delivery.amount());
+        int left = delivery.amount();
+        for (var stack : sources) {
+            int used = Math.min(left, stack.getCount());
+            stack.shrink(used);
+            left -= used;
+        }
         changed(player);
     }
 

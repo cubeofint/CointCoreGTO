@@ -13,6 +13,8 @@ import net.minecraft.world.phys.AABB;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
 
@@ -129,7 +131,51 @@ final class HubReactorSite extends SavedData {
 
     void changed() { nextCheck = 0; queue = List.of(); next = 0; }
 
+    // Nothing is stored per block in v1. Require the entire original build before removing any part.
+    String dismantle(ServerLevel level, HubReactorPlan progress, BlockPos center) {
+        var site = progress.site;
+        if (site.gui() || !site.demo() || !progress.complete()) return "Разобрать можно только собранное блочное демо.";
+        if (!site.paused()) return "Сначала выполни /project pause и дождись подтверждения.";
+        if (!matches(site.id()) || !center.equals(new BlockPos(site.x(), site.y(), site.z())))
+            return "Мир или центр не совпадает с проектом.";
+        String issue = bounds(level, center);
+        if (issue != null) return issue;
+        var volume = new AABB(center.offset(-RADIUS, 0, -RADIUS), center.offset(RADIUS + 1, HEIGHT + 1, RADIUS + 1));
+        if (level.players().stream().anyMatch(p -> !p.isSpectator() && p.getBoundingBox().intersects(volume)))
+            return "Перед разборкой выведи игроков с площадки.";
+
+        var blocks = new HashMap<BlockPos, Block>();
+        for (var parts : List.of(LAYOUT.base, LAYOUT.west, LAYOUT.east, LAYOUT.core)) {
+            for (var part : parts) blocks.put(center.offset(part.x, part.y, part.z), part.material);
+        }
+        for (var pos : BlockPos.betweenClosed(center.offset(-RADIUS, 0, -RADIUS),
+                center.offset(RADIUS, HEIGHT - 1, RADIUS))) {
+            var actual = level.getBlockState(pos);
+            var expected = blocks.get(pos);
+            if (expected == null ? !actual.isAir() : actual != expected.defaultBlockState())
+                return "Площадка отличается от демо на " + pos.toShortString() + ". Блоки сохранены.";
+        }
+        var order = new ArrayList<>(blocks.keySet());
+        order.sort(Comparator.comparingInt((BlockPos pos) -> pos.getY()).reversed());
+        int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
+        for (var pos : order) {
+            if (level.getBlockState(pos) != blocks.get(pos).defaultBlockState()
+                    || !level.setBlock(pos, Blocks.AIR.defaultBlockState(), flags)) {
+                for (var previous : order) {
+                    if (previous.equals(pos)) break;
+                    if (level.isEmptyBlock(previous))
+                        level.setBlock(previous, blocks.get(previous).defaultBlockState(), flags);
+                }
+                return "Не удалось разобрать демо на " + pos.toShortString() + ". Проверь площадку.";
+            }
+        }
+        changed();
+        status = "Демо разобрано";
+        return null;
+    }
+
     void tick(ServerLevel level, HubReactorPlan progress, long now) {
+        if (progress.site.gui()) return;
         if (now < nextCheck) return;
         var site = progress.site;
         if (!matches(site.id())) {

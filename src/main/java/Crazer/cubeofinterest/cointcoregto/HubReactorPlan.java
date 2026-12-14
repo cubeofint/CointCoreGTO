@@ -4,17 +4,17 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
-/** One pilot project per hub. Each node supplies its own half, without transferring items. */
-final class HubReactorPlan {
-    enum Material {
+/** Each game node supplies its own half, without transferring items. */
+public final class HubReactorPlan {
+    public enum Material {
         IRON("Железо", 8, 5000, "minecraft:iron_ingot"),
         COPPER("Медь", 4, 2500, "minecraft:copper_ingot"),
         STEEL("Стальные пластины", 2, 1000, "gtceu:steel_plate", "ad_astra:steel_plate"),
         CIRCUIT("Электронные схемы", 1, 250, "gtceu:basic_electronic_circuit"),
         MOTOR("Двигатели LV", 1, 50, "gtceu:lv_electric_motor");
 
-        final String label;
-        final List<String> ids;
+        public final String label;
+        public final List<String> ids;
         private final int demo, full;
 
         Material(String label, int demo, int full, String... ids) {
@@ -24,7 +24,7 @@ final class HubReactorPlan {
             this.ids = List.of(ids);
         }
 
-        int goal(boolean small) { return small ? demo : full; }
+        public int goal(boolean small) { return small ? demo : full; }
 
         static Material find(String item) {
             for (Material m : values()) if (m.ids.contains(item)) return m;
@@ -32,7 +32,15 @@ final class HubReactorPlan {
         }
     }
 
-    record Site(UUID id, int x, int y, int z, boolean demo, boolean paused) {}
+    record Site(UUID id, int x, int y, int z, boolean demo, boolean paused, boolean gui) {
+        Site(UUID id, int x, int y, int z, boolean demo, boolean paused) {
+            this(id, x, y, z, demo, paused, false);
+        }
+
+        static Site gui(UUID id, boolean demo, boolean paused) {
+            return new Site(id, 0, 0, 0, demo, paused, true);
+        }
+    }
 
     record Delivery(UUID id, UUID project, UUID player, String node, String item, int amount) {
         Delivery {

@@ -49,6 +49,7 @@ public final class HubReactor {
     private long tick, nextRead, lastRead = -1000, nextWarning;
     private boolean reading, changing;
     private HubReactorPlan progress;
+    final HubReactorNetwork.Views views = new HubReactorNetwork.Views();
 
     private HubReactor(MinecraftServer server, HubConfig.Settings settings, ClusterConfig cluster) {
         this.server = server;
@@ -95,6 +96,7 @@ public final class HubReactor {
 
     private void update() {
         tick++;
+        if (tick % 40 == 0) views.clean(tick);
         if (!reading && tick >= nextRead) {
             reading = true;
             nextRead = tick + (progress == null ? 120 : 60);
@@ -109,7 +111,7 @@ public final class HubReactor {
         }
         if (!fresh()) return;
         if (builder != null) {
-            if (tick % 4 == 0 && !changing && progress != null && !progress.site.paused())
+            if (tick % 4 == 0 && !changing && progress != null && !progress.site.gui() && !progress.site.paused())
                 builder.tick(server.overworld(), progress, tick);
         } else if (tick % 40 == 0) {
             cooldown.entrySet().removeIf(entry -> entry.getValue() <= tick);
@@ -125,6 +127,7 @@ public final class HubReactor {
     }
 
     boolean fresh() { return tick - lastRead <= 320; }
+    long clock() { return tick; }
     HubReactorPlan progress() { return progress; }
 
     private void accept(HubReactorPlan snapshot) {
@@ -134,7 +137,8 @@ public final class HubReactor {
         if (builder != null && (snapshot == null || !snapshot.sameBuild(previous))) builder.changed();
         if (snapshot == null || previous == null || !snapshot.site.id().equals(previous.site.id())) return;
         if (snapshot.overall() / 2500 > previous.overall() / 2500) {
-            String text = snapshot.complete() ? "Все материалы собраны! Финальная сборка в хабе."
+            String text = snapshot.complete() ? (snapshot.site.gui() ? "Ядро запущено! Спасибо Normal и Expert."
+                    : "Все материалы собраны! Финальная сборка в хабе.")
                     : "Собрано " + snapshot.overall() / 100 + "% материалов. /project";
             server.getPlayerList().broadcastSystemMessage(Component.literal("Реактор · " + text)
                     .withStyle(ChatFormatting.AQUA), false);
@@ -163,13 +167,36 @@ public final class HubReactor {
         change(() -> store.create(site), "Стройка началась на " + pos.toShortString(), message);
     }
 
+    void startGui(boolean demo, Consumer<String> message) {
+        if (!settings.lobby() || !fresh() || changing) {
+            message.accept("Дождись ответа базы в хабе.");
+            return;
+        }
+        if (progress != null && (!progress.site.demo() || (progress.site.gui() && demo))) {
+            message.accept("Проект уже запущен. Прогресс сохранён.");
+            return;
+        }
+        if (progress != null && !progress.site.paused()) {
+            message.accept("Сначала поставь демо на паузу через /project pause.");
+            return;
+        }
+        change(() -> store.startGui(demo), "Открыт новый сбор через /project · " + (demo ? "демо" : "полный"), message);
+    }
+
+    String dismantle(BlockPos center) {
+        if (builder == null || !fresh() || changing || progress == null)
+            return "Проверь состояние проекта в хабе через /project.";
+        return builder.dismantle(server.overworld(), progress, center);
+    }
+
     void pause(boolean paused, Consumer<String> message) {
-        if (!settings.lobby() || !fresh() || changing || progress == null || (!paused && !builder.matches(progress.site.id()))) {
+        if (!settings.lobby() || !fresh() || changing || progress == null
+                || (!paused && !progress.site.gui() && !builder.matches(progress.site.id()))) {
             message.accept("Проверь состояние проекта и привязку мира через /project.");
             return;
         }
         UUID id = progress.site.id();
-        change(() -> store.pause(id, paused), paused ? "Стройка и сбор приостановлены." : "Стройка продолжена.", message);
+        change(() -> store.pause(id, paused), paused ? "Проект на паузе." : "Проект возобновлён.", message);
     }
 
     private void change(Callable<HubReactorPlan> query, String success, Consumer<String> message) {
@@ -192,7 +219,7 @@ public final class HubReactor {
                 && !ClusterTransferGuard.isLocked(player);
     }
 
-    String give(ServerPlayer player, int requested) {
+    String blocked(ServerPlayer player) {
         if (settings.lobby()) return "Материалы принимают на Normal и Expert.";
         if (!fresh()) return "Нет свежего ответа от базы. Инвентарь не изменён.";
         if (progress == null || progress.site.paused()) return "Сбор материалов закрыт.";
@@ -201,17 +228,38 @@ public final class HubReactor {
         if (busy.contains(player.getUUID()) || HubReactorEscrow.pending(player))
             return "Предыдущая поставка ещё обрабатывается. Для возврата оставь свободную ячейку.";
         if (cooldown.getOrDefault(player.getUUID(), 0L) > tick) return "Подожди пару секунд перед новой поставкой.";
-        String item = HubReactorEscrow.item(player.getMainHandItem());
-        Material mat;
-        try { mat = Material.find(item); }
-        catch (IllegalArgumentException unknown) { return "Возьми обычный материал из списка /project в основную руку."; }
+        return "";
+    }
+
+    String give(ServerPlayer player, int requested) {
+        return give(player, requested, null);
+    }
+
+    String give(ServerPlayer player, int requested, Material selected) {
+        String denied = blocked(player);
+        if (!denied.isEmpty()) return denied;
+        String item;
+        int count;
+        Material mat = selected;
+        if (selected == null) {
+            item = HubReactorEscrow.item(player.getMainHandItem());
+            try { mat = Material.find(item); }
+            catch (IllegalArgumentException unknown) { return "Возьми обычный материал из списка /project в основную руку."; }
+            count = player.getMainHandItem().getCount();
+        } else {
+            if (!progress.site.gui() || requested < 1 || requested > 64) return "Проверь проект и количество.";
+            var stock = HubReactorEscrow.stock(player, selected);
+            if (stock.count() < requested) return "В инвентаре уже меньше материала.";
+            item = stock.id();
+            count = stock.count();
+        }
         int remaining = progress.remaining(progress.side(settings.node()), mat);
         if (remaining == 0) return "На этом сервере материал уже собран.";
-        int amount = Math.min(64, Math.min(remaining, player.getMainHandItem().getCount()));
+        int amount = Math.min(64, Math.min(remaining, count));
         if (requested > 0) amount = Math.min(amount, requested);
         var delivery = new Delivery(UUID.randomUUID(), progress.site.id(), player.getUUID(), settings.node(), item, amount);
         try {
-            HubReactorEscrow.take(player, delivery);
+            HubReactorEscrow.take(player, delivery, selected != null);
         } catch (RuntimeException failure) {
             LOG.error("Could not prepare reactor receipt {}", delivery.id(), failure);
             return "Не удалось подготовить поставку. Проверь /project.";
@@ -246,14 +294,19 @@ public final class HubReactor {
             }
             cooldown.put(id, tick + 40);
             int refund = ticket.delivery().amount() - result.accepted();
-            current.sendSystemMessage(Component.literal("Реактор · Принято " + result.accepted()
-                    + (refund > 0 ? " · возвращено " + refund : "") + " · всего " + progress.overall() / 100 + "%")
+            String notice = "Принято " + result.accepted() + " · " + ticket.delivery().material().label
+                    + (refund > 0 ? " · возвращено " + refund : "");
+            current.sendSystemMessage(Component.literal("Реактор · " + notice + " · всего " + progress.overall() / 100 + "%")
                     .withStyle(ChatFormatting.GREEN));
+            views.notify(current, this, notice);
         }, () -> {
             busy.remove(id);
             var current = server.getPlayerList().getPlayer(id);
-            if (current != null) current.sendSystemMessage(Component.literal(
-                    "Реактор · Нет подтверждения. Сохранили номер поставки, повторим автоматически."));
+            if (current != null) {
+                current.sendSystemMessage(Component.literal(
+                        "Реактор · Нет подтверждения. Сохранили номер поставки, повторим автоматически."));
+                views.notify(current, this, "Нет подтверждения. Повторим автоматически.");
+            }
         });
     }
 

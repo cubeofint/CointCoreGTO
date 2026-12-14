@@ -23,7 +23,14 @@ public final class HubReactorCommands {
     public static void register(RegisterCommandsEvent event) {
         var root = Commands.literal("project")
                 .requires(s -> HubReactor.get(s.getServer()) != null)
-                .executes(ctx -> status(ctx.getSource()))
+                .executes(ctx -> {
+                    var source = ctx.getSource();
+                    var reactor = HubReactor.get(source.getServer());
+                    if (reactor != null && source.getEntity() instanceof ServerPlayer player
+                            && reactor.views.open(player, reactor)) return 1;
+                    return status(source);
+                })
+                .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
                 .then(Commands.literal("give").requires(s -> s.getEntity() instanceof ServerPlayer
                                 && !HubService.isLobby(s.getServer()))
                         .executes(ctx -> give(ctx, 0))
@@ -39,7 +46,14 @@ public final class HubReactorCommands {
                                             + " до " + position.offset(6, 14, 6).toShortString());
                         })));
         var start = Commands.literal("start").requires(HubReactorCommands::admin);
+        var gui = Commands.literal("gui");
         for (String size : new String[]{"demo", "full"}) {
+            gui.then(Commands.literal(size).executes(ctx -> {
+                var source = ctx.getSource();
+                if (!admin(source)) return 0;
+                HubReactor.get(source.getServer()).startGui(size.equals("demo"), text -> reply(source, text));
+                return 1;
+            }));
             start.then(Commands.literal(size).then(Commands.argument("center", BlockPosArgument.blockPos())
                     .executes(ctx -> {
                         var source = ctx.getSource();
@@ -49,7 +63,21 @@ public final class HubReactorCommands {
                         return 1;
                     })));
         }
-        root.then(start);
+        root.then(start.then(gui));
+        root.then(Commands.literal("dismantle").requires(HubReactorCommands::admin)
+                .then(Commands.argument("center", BlockPosArgument.blockPos()).executes(ctx -> {
+                    var source = ctx.getSource();
+                    if (!admin(source)) return 0;
+                    var reactor = HubReactor.get(source.getServer());
+                    var center = BlockPosArgument.getBlockPos(ctx, "center");
+                    String issue = reactor.dismantle(center);
+                    if (issue != null) {
+                        source.sendFailure(Component.literal(issue));
+                        return 0;
+                    }
+                    return reply(source, "Демо разобрано на " + center.toShortString()
+                            + ". Поставки сохранены. Проект остаётся на паузе.");
+                })));
         for (String action : new String[]{"pause", "resume"}) {
             root.then(Commands.literal(action).requires(HubReactorCommands::admin).executes(ctx -> {
                 var source = ctx.getSource();
@@ -88,11 +116,11 @@ public final class HubReactorCommands {
         if (!reactor.fresh()) return reply(source, "Реактор · Ожидание ответа общей базы.");
         var plan = reactor.progress();
         if (plan == null) {
-            if (admin(source)) reply(source, "/project check <x> <y> <z> · /project start demo|full <x> <y> <z>");
+            if (admin(source)) reply(source, "/project start gui demo|full");
             return reply(source, "Реактор · Стройка ещё не началась.");
         }
         var site = plan.site;
-        reply(source, "§bРеактор §7· §f" + (site.demo() ? "Демо" : "Полный") + " · собрано " + plan.overall() / 100
+        reply(source, "§bРеактор §7· §f" + (site.gui() ? "GUI · " : "") + (site.demo() ? "Демо" : "Полный") + " · собрано " + plan.overall() / 100
                 + "%" + (site.paused() ? " §c· Пауза" : ""));
         reply(source, "§bNormal " + meter(plan.progress(0), "§b") + "  §6Expert " + meter(plan.progress(1), "§6"));
         for (Material mat : Material.values()) {
@@ -100,6 +128,8 @@ public final class HubReactorCommands {
             reply(source, mat.label + "  §b" + plan.total(0, mat) + "/" + need + "  §6" + plan.total(1, mat) + "/" + need);
         }
         if (reactor.builder != null) {
+            if (site.gui()) return reply(source, plan.complete() ? "Ядро запущено" : "Поставки принимают Normal и Expert.");
+            if (site.demo() && site.paused() && admin(source)) reply(source, "/project start gui demo|full");
             return reply(source, "Центр · " + site.x() + " " + site.y() + " " + site.z()
                     + (site.paused() ? "" : " · " + reactor.builder.status()));
         }
