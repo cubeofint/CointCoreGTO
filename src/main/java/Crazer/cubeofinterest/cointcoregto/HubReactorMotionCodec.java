@@ -12,7 +12,8 @@ public final class HubReactorMotionCodec {
     public static byte[] encode(HubReactorMotion m) {
         var b=new FriendlyByteBuf(Unpooled.buffer(512,BYTES));
         try {
-            b.writeByte(m.cues().isEmpty()?1:2).writeByte(m.start()).writeByte(m.active());b.writeVarInt(m.parts().size());
+            boolean events=m.clips().stream().anyMatch(c->!c.events().isEmpty());
+            b.writeByte(events?3:m.cues().isEmpty()?1:2).writeByte(m.start()).writeByte(m.active());b.writeVarInt(m.parts().size());
             for(var p:m.parts()) {
                 b.writeUtf(p.name(),48);b.writeShort(p.parent());vec(b,p.pivot());vec(b,p.base());
                 b.writeVarInt(p.cells().size());
@@ -31,8 +32,16 @@ public final class HubReactorMotionCodec {
                 for(var k:clip.keys()) {
                     b.writeByte(k.part());b.writeEnum(k.track());b.writeVarInt(k.ms());vec(b,k.value());b.writeEnum(k.ease());
                 }
+                if(events){
+                    b.writeVarInt(clip.events().size());
+                    for(var e:clip.events()){
+                        b.writeVarInt(e.ms());b.writeByte(e.part());vec(b,e.offset());b.writeEnum(e.style());
+                        b.writeUtf(e.sound(),128);b.writeInt(e.rgb());b.writeVarInt(e.duration());
+                        b.writeFloat(e.radius());b.writeByte(e.amount());b.writeFloat(e.pitch());
+                    }
+                }
             }
-            if(!m.cues().isEmpty()) {
+            if(events || !m.cues().isEmpty()) {
                 b.writeByte(m.cues().size());
                 for(var c:m.cues())b.writeByte(c.percent()).writeByte(c.clip()).writeShort(c.blendMs());
             }
@@ -51,7 +60,7 @@ public final class HubReactorMotionCodec {
         var b=new FriendlyByteBuf(Unpooled.wrappedBuffer(bytes));
         try {
             int version=b.readUnsignedByte();
-            check(version==1 || version==2,"Неизвестный формат сцены.");
+            check(version>=1 && version<=3,"Неизвестный формат сцены.");
             int start=b.readUnsignedByte(),active=b.readUnsignedByte();
             var parts=new ArrayList<Part>();var cubes=new ArrayList<Cube>();
             var skins=new ArrayList<Skin>();var clips=new ArrayList<Clip>();
@@ -74,12 +83,17 @@ public final class HubReactorMotionCodec {
                 var keys=new ArrayList<Key>();
                 for(int j=count(b,left);j>0;j--)keys.add(new Key(b.readUnsignedByte(),b.readEnum(Track.class),b.readVarInt(),vec(b),b.readEnum(Ease.class)));
                 left-=keys.size();
-                clips.add(new Clip(name,length,loop,keys));
+                var events=new ArrayList<HubReactorEvents.Mark>();
+                if(version>=3)for(int j=count(b,HubReactorEvents.LIMIT);j>0;j--){
+                    events.add(new HubReactorEvents.Mark(b.readVarInt(),b.readUnsignedByte(),vec(b),b.readEnum(HubReactorEvents.Style.class),
+                            b.readUtf(128),b.readInt(),b.readVarInt(),b.readFloat(),b.readUnsignedByte(),b.readFloat()));
+                }
+                clips.add(new Clip(name,length,loop,keys,events));
             }
             var cues=new ArrayList<HubReactorSequence.Cue>();
-            if(version==2) {
+            if(version>=2) {
                 int n=b.readUnsignedByte();
-                check(n>0 && n<=HubReactorSequence.LIMIT,"Неверное число шагов.");
+                check((version>=3 || n>0) && n<=HubReactorSequence.LIMIT,"Неверное число шагов.");
                 for(int i=0;i<n;i++)cues.add(new HubReactorSequence.Cue(b.readUnsignedByte(),b.readUnsignedByte(),b.readUnsignedShort()));
             }
             check(!b.isReadable(),"Лишние данные сцены.");

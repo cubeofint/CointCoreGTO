@@ -19,7 +19,7 @@ import java.util.*;
 
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,value=Dist.CLIENT,bus=Mod.EventBusSubscriber.Bus.FORGE)
 public final class ClientHubReactorMotion {
-    private record Scene(long revision,Asset asset,HubReactorMotion motion,ClientHubReactorMotionModel renderer){}
+    private record Scene(long revision,Asset asset,HubReactorMotion motion,ClientHubReactorMotionModel renderer,ClientHubReactorEvents events){}
     private static final Map<UUID,Scene> models=new HashMap<>();
     private static List<Live> live=List.of();
     private static ClientLevel level;
@@ -40,7 +40,8 @@ public final class ClientHubReactorMotion {
             try {
                 var motion=HubReactorMotionCodec.decode(a.bytes());
                 model.prepare(motion);
-                var old=models.put(a.id(),new Scene(a.revision(),a,motion,model));
+                var old=models.put(a.id(),new Scene(a.revision(),a,motion,model,
+                        motion.clips().stream().anyMatch(c->!c.events().isEmpty())?new ClientHubReactorEvents():null));
                 if(old!=null)old.renderer.close();
             } catch(IllegalArgumentException ex){
                 model.close();
@@ -63,6 +64,17 @@ public final class ClientHubReactorMotion {
     }
     @SubscribeEvent public static void unload(LevelEvent.Unload event){if(event.getLevel()==level)clear();}
 
+    @SubscribeEvent public static void tick(net.minecraftforge.event.TickEvent.ClientTickEvent event){
+        if(event.phase!=net.minecraftforge.event.TickEvent.Phase.END || live.isEmpty())return;
+        var mc=Minecraft.getInstance();
+        if(level==null || level!=mc.level || connection!=ClientHub.connection() || mc.isPaused())return;
+        for(var site:live){
+            var s=models.get(site.id());
+            if(s==null || s.revision!=site.revision() || s.events==null)continue;
+            s.events.tick(level,site,s.asset,s.motion,!(mc.screen instanceof ClientHubReactorStudio) && level.hasChunkAt(site.center()));
+        }
+    }
+
     @SubscribeEvent public static void render(RenderLevelStageEvent event){
         if(event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES || live.isEmpty())return;
         if(level!=Minecraft.getInstance().level || connection!=ClientHub.connection() || !connection.isConnected()){clear();return;}
@@ -77,13 +89,16 @@ public final class ClientHubReactorMotion {
             int w=turns%2==0?sz.width():sz.depth(),d=turns%2==0?sz.depth():sz.width();
             var center=site.center();
             if(!HubReactorSequence.first(s.motion,site.phase()))continue;
-            var frame=HubReactorSequence.sample(s.motion,site.phase(),(level.getGameTime()-site.epoch())*50+(long)(event.getPartialTick()*50));
+            long elapsed=(level.getGameTime()-site.epoch())*50+(long)(event.getPartialTick()*50);
+            var frame=HubReactorSequence.sample(s.motion,site.phase(),elapsed);
             pose.pushPose();
             try {
                 pose.translate(center.getX()+(w%2)*.5-eye.x,center.getY()+.5-eye.y,center.getZ()+(d%2)*.5-eye.z);
                 pose.mulPose(Axis.YP.rotationDegrees(-90*turns));
                 pose.translate(-(sz.width()-1)*.5,0,-(sz.depth()-1)*.5);
-                s.renderer.draw(pose,buffers,s.motion,ClientHubReactorMotionModel.matrices(s.motion,frame),false);
+                var transforms=ClientHubReactorMotionModel.matrices(s.motion,frame);
+                s.renderer.draw(pose,buffers,s.motion,transforms,false);
+                if(s.events!=null)ClientHubReactorEvents.draw(pose.last().pose(),buffers,s.motion,transforms,site.phase(),elapsed);
             }finally{pose.popPose();buffers.endBatch();}
         }
     }

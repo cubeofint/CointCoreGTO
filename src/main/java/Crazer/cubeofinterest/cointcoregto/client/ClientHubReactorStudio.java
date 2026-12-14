@@ -4,6 +4,8 @@ import Crazer.cubeofinterest.cointcoregto.*;
 import Crazer.cubeofinterest.cointcoregto.HubReactorArchitectNetwork.Card;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMotionNetwork.Asset;
 import Crazer.cubeofinterest.cointcoregto.HubReactorSequence.Cue;
+import Crazer.cubeofinterest.cointcoregto.HubReactorEvents.Lane;
+import Crazer.cubeofinterest.cointcoregto.HubReactorEvents.Mark;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -36,7 +38,13 @@ public final class ClientHubReactorStudio extends Screen {
         this.parent=parent;this.card=card;connection=ClientHub.connection();
     }
 
-    private enum View { EDIT, FILES, PICK, CONFIG, PARTS, EXIT, CLEAR, REMOVE, SEQUENCE }
+    private enum View { EDIT, FILES, PICK, CONFIG, PARTS, EXIT, CLEAR, REMOVE, SEQUENCE, EVENTS }
+    private EventEditor events;
+    private boolean muted;
+    private final HubReactorEvents.AudioClock audio=new HubReactorEvents.AudioClock();
+    private void listen(HubReactorMotion model,int phase,long clock){
+        audio.advance(model,phase,clock,(e,t)->{if(!muted)ClientHubReactorEvents.audition(e);});
+    }
     private Sequencer sequence;
     private View view=View.EDIT;
     private Asset asset;
@@ -44,6 +52,7 @@ public final class ClientHubReactorStudio extends Screen {
     private ClientHubReactorGizmo gizmo;
     private HubReactorMotion scene=EMPTY,saved=EMPTY;
     private long waitUntil,playStart;
+    private long playClock=-1,playEnd;
     private int selected=-1,ms,drag,page,picked=-1;
     private Track track=Track.POSITION;
     private Ease ease=Ease.LINEAR;
@@ -98,6 +107,10 @@ public final class ClientHubReactorStudio extends Screen {
     }
     @Override public void onClose(){
         if(waitUntil!=0)return;
+        if(view==View.EVENTS){
+            if(events.pending){message="Задай событие или нажми «Сброс».";return;}
+            events=null;
+        }
         if(view==View.SEQUENCE)sequence=null;
         if(view!=View.EDIT){show(View.EDIT);return;}
         if(scene!=saved){show(View.EXIT);return;}
@@ -111,13 +124,18 @@ public final class ClientHubReactorStudio extends Screen {
         stop();
         if(history.isEmpty())return;
         var s=history.removeLast();scene=s.model;selected=s.part;ms=s.ms;track=s.track;
-        pivot=false;picked=-1;renderer.prepare(scene);show(View.EDIT);
+        pivot=false;picked=-1;renderer.prepare(scene);
+        if(view==View.EVENTS && selected>=0){events=new EventEditor();show(View.EVENTS);}
+        else {events=null;show(View.EDIT);}
     }
-    private void stop(){playing=false;}
+    private void stop(){playing=false;playClock=-1;}
     private void toggle(){
-        if(playing){stop();sync();return;}
-        if(ms>=scene.clip().length())ms=0;
-        playStart=Util.getMillis()-ms;playing=true;setFocused(null);sync();
+        if(playing){playing=false;sync();return;}
+        if(view==View.EVENTS)events.requireClean();
+        playEnd=HubReactorEvents.end(scene,-1);
+        if(ms>=scene.clip().length() && (playClock<0 || playClock>=playEnd)){ms=0;playClock=-1;}
+        if(playClock<0){playClock=ms;audio.start(ms);}
+        playStart=Util.getMillis()-playClock;playing=true;setFocused(null);sync();
     }
     private void select(int part){
         selected=part;stop();pivot=false;picked=-1;show(View.EDIT);
@@ -228,11 +246,11 @@ public final class ClientHubReactorStudio extends Screen {
             var list=new ArrayList<>(scene.clips());
             list.add(new Clip(name,length,clip.loop(),List.of()));
             next=new HubReactorMotion(next.parts(),next.cubes(),next.skins(),list,list.size()-1,start,next.cues());
-        }else next=next.update(new Clip(name,length,clip.loop(),clip.keys())).choose(scene.active(),start);
+        }else next=next.update(new Clip(name,length,clip.loop(),clip.keys(),clip.events())).choose(scene.active(),start);
         remember();scene=next;ms=add?0:Math.min(length,ms);show(View.EDIT);
     }
     private void toggleLoop(){
-        var c=scene.clip();remember();scene=scene.update(new Clip(c.name(),c.length(),!c.loop(),c.keys()));
+        var c=scene.clip();var next=scene.update(new Clip(c.name(),c.length(),!c.loop(),c.keys(),c.events()));remember();scene=next;
         show(View.EDIT);
     }
     private static float parse(EditBox field){
@@ -309,6 +327,12 @@ public final class ClientHubReactorStudio extends Screen {
         }
         save=button(r-78,footer,78,"Сохранить",this::save);save.color=BLUE;
         undo=button(r-135,footer,54,"Откат",this::undo);
+        if(view==View.EVENTS){events.layout();return;}
+        if(!scene.empty()){
+            var fx=button(l+56,footer,71,"События",()->{events=new EventEditor();show(View.EVENTS);});
+            fx.color=scene.clip().events().isEmpty()?0xff165471:0xff137373;
+            fx.tip("Звук, частицы и вспышки на шкале времени");
+        }
         button(r-80,head,80,".bbmodel",this::browse).tip("Открыть папку импорта. Можно перетащить файл в студию.");
         button(r-156,head,73,"+ Деталь",()->show(View.PICK)).enable(!asset.mounted()).tip("Выделить два угла на чертеже до монтажа. Эти блоки будут только визуальными.");
         button(r-201,head,42,"Вид",()->{gizmo.fit(scene);clean=false;}).tip("Вернуть камеру");
@@ -424,28 +448,34 @@ public final class ClientHubReactorStudio extends Screen {
         box(g,l-5,head-3,r-l+10,footer-head+bh+7,0xff081324);
         String title=switch(view){
             case EDIT->"Анимация  /  "+card.name();case PARTS->"Детали";case CONFIG->"Настройки сцены";
+            case EVENTS->"События  /  "+card.name();
             case SEQUENCE->"Сценарий  /  "+card.name();
             case FILES->"Импорт .bbmodel";case PICK->"Новая деталь";case CLEAR->"Очистить сцену";case EXIT->"Несохранённые изменения";case REMOVE->"Удаление детали";
         };
-        label(g,title,l,head+bh/2-4,r-l-(view==View.EDIT?248:view==View.FILES?170:view==View.SEQUENCE?94:102),TEXT);
+        label(g,title,l,head+bh/2-4,r-l-(view==View.EVENTS?258:view==View.EDIT?248:view==View.FILES?170:view==View.SEQUENCE?94:102),TEXT);
         if(waitUntil!=0){label(g,"Ждём ответ хаба…",l+10,top+25,r-l-20,CYAN);return;}
         if(asset==null){label(g,message,l+10,top+20,r-l-20,GOLD);super.render(g,mx,my,dt);return;}
         String hint="";
-        int span=r-l-62;
+        int span=r-l-62,hintX=l+59;
         if(view==View.SEQUENCE){
             sequence.draw(g);span-=Math.min(168,(r-l)/2);
             hint="Изменения попадут в черновик";
-        }else if(view==View.EDIT || view==View.PICK){
+        }else if(view==View.EDIT || view==View.PICK || view==View.EVENTS){
             boolean picking=view==View.PICK;
+            long clock=playClock<0?ms:playClock;
             if(playing){
-                long clock=Util.getMillis()-playStart;ms=scene.clip().at(clock);
-                if(!scene.clip().loop() && clock>=scene.clip().length())stop();
+                clock=playClock=Util.getMillis()-playStart;listen(scene,-1,clock);ms=scene.clip().at(clock);
+                if(!scene.clip().loop() && clock>=playEnd)playing=false;
                 sync();
             }
-            gizmo.draw(g,renderer,scene,ms,selected,track,pivot,picking,corner,clean);
+            if(view==View.EVENTS){
+                events.draw(g,mx,my,clock);span-=136;
+                hint=events.pending?"Проба — локально · задай событие для сохранения":"Клик по дорожке — выбор времени · тяни метку для переноса";
+            }else gizmo.draw(g,renderer,scene,ms,selected,track,pivot,picking,corner,clean,clock);
             if(picking){
                 hint="ЛКМ по первому углу детали · ПКМ вращает вид";
-            } else {
+            } else if(view==View.EDIT){
+                if(!scene.empty()){hintX+=72;span-=72;}
                 if(selected<0){
                     label(g,"Перетащи .bbmodel",split+4,top+row,r-split-8,CYAN);
                     label(g,"или выбери файл в папке",split+4,top+row+14,r-split-8,TEXT);
@@ -476,19 +506,20 @@ public final class ClientHubReactorStudio extends Screen {
             span-=207;
         }else if(view==View.EXIT || view==View.CLEAR || view==View.REMOVE){
             String prompt=view==View.EXIT?"Выйти без сохранения черновика?":view==View.REMOVE?
-                    "Удалить «"+current().name()+"», вложенные детали и их ключи во всех сценах?":"Убрать модели и все ключи из черновика?";
+                    "Удалить «"+current().name()+"», вложенные детали, ключи и события во всех сценах?":"Убрать модели и все ключи из черновика?";
             label(g,prompt,l+12,(top+footer)/2,r-l-24,GOLD);span-=120;
         }else{
             label(g,view==View.FILES?"config/cointcoregto/models  ·  перетащи файл сюда или выбери из списка":"Номер  /  имя детали",l,top+5,r-l,MUTED);
             span-=56;
         }
-        label(g,message.isEmpty()?hint:message,l+59,footer+bh/2-4,span,message.isEmpty()?MUTED:GOLD);
-        if(!message.isEmpty() && my>=footer && mx>=l+55 && mx<=l+59+span)
+        label(g,message.isEmpty()?hint:message,hintX,footer+bh/2-4,span,message.isEmpty()?MUTED:GOLD);
+        if(!message.isEmpty() && my>=footer && mx>=hintX && mx<=hintX+span)
             setTooltipForNextRenderPass(Component.literal(message));
         super.render(g,mx,my,dt);
     }
     private void seek(int target){
         stop();ms=Mth.clamp(target,0,scene.clip().length());sync();
+        if(view==View.EVENTS && !events.pending){events.load(null,events.lane());rebuildWidgets();}
     }
     private void scrub(double x){
         int span=r-5-rail;
@@ -503,12 +534,12 @@ public final class ClientHubReactorStudio extends Screen {
     @Override public boolean mouseClicked(double x,double y,int button){
         if(waitUntil!=0)return true;
         if(view==View.SEQUENCE && button==0 && sequence.click(x,y))return true;
-        if(asset!=null && (view==View.EDIT || view==View.PICK || view==View.SEQUENCE)){
+        if(asset!=null && (view==View.EDIT || view==View.PICK || view==View.EVENTS || view==View.SEQUENCE)){
             if(gizmo.inside(x,y)){
                 setFocused(null);
                 if(button==1||button==2){drag=button==2||hasShiftDown()?4:1;return true;}
                 if(button!=0)return false;
-                if(view==View.SEQUENCE){drag=1;return true;}
+                if(view==View.SEQUENCE || view==View.EVENTS){drag=1;return true;}
                 if(view==View.PICK){
                     int cell=gizmo.pick(x,y,scene,true);
                     if(cell>=0)safe(()->pick(cell));else message="Выбери свободный блок чертежа.";
@@ -525,6 +556,9 @@ public final class ClientHubReactorStudio extends Screen {
                 }else drag=1;
                 return true;
             }
+            if(view==View.EVENTS && button==0 && y>=timeline+bh+2 && y<footer){
+                safe(()->events.click(x,y));return true;
+            }
             if(view==View.EDIT && button==0 && y>=timeline+bh+2 && y<footer){
                 int channel=Mth.clamp((int)(y-timeline-bh-2)/line(),0,2);
                 channel(Track.values()[channel],false);
@@ -539,6 +573,7 @@ public final class ClientHubReactorStudio extends Screen {
     @Override public boolean mouseDragged(double x,double y,int button,double dx,double dy){
         if(drag==1){gizmo.yaw+=dx*.016f;gizmo.pitch=Mth.clamp(gizmo.pitch+(float)dy*.016f,-1.54f,1.54f);}
         else if(drag==4){gizmo.panX+=dx;gizmo.panY+=dy;}
+        else if(drag==7||drag==8)events.dragTo(x);
         else if(drag==2)scrub(x);
         else if(drag==5||drag==6)sequence.scrub(x);
         else if(drag==3)safe(()->{property(gizmo.drag(x,y,pivot?-128:track.min,pivot?128:track.max,hasShiftDown()));sync();});
@@ -546,12 +581,13 @@ public final class ClientHubReactorStudio extends Screen {
         return true;
     }
     @Override public boolean mouseReleased(double x,double y,int button){
+        if(drag==8)events.release();
         drag=0;if(gizmo!=null)gizmo.axis=-1;
         return super.mouseReleased(x,y,button);
     }
     @Override public boolean mouseScrolled(double x,double y,double delta){
         if(view==View.SEQUENCE && x>=split && delta!=0){sequence.scroll(delta>0?-1:1);return true;}
-        if(gizmo!=null && (view==View.EDIT||view==View.PICK||view==View.SEQUENCE) && gizmo.inside(x,y)){
+        if(gizmo!=null && (view==View.EDIT||view==View.PICK||view==View.EVENTS||view==View.SEQUENCE) && gizmo.inside(x,y)){
             gizmo.zoom=Mth.clamp(gizmo.zoom*(delta>0?1.13f:1/1.13f),.08f,30f);return true;
         }
         return super.mouseScrolled(x,y,delta);
@@ -560,10 +596,11 @@ public final class ClientHubReactorStudio extends Screen {
         if(view==View.SEQUENCE && code==GLFW.GLFW_KEY_SPACE && !(getFocused() instanceof EditBox)){
             safe(sequence::toggle);return true;
         }
-        if(asset!=null && waitUntil==0 && view==View.EDIT){
+        if(asset!=null && waitUntil==0 && (view==View.EDIT || view==View.EVENTS)){
+            if(view==View.EVENTS && events.pending)return super.keyPressed(code,scan,mods);
             if(code==GLFW.GLFW_KEY_Z && hasControlDown()){undo();return true;}
             if(!(getFocused() instanceof EditBox)){
-                if(code==GLFW.GLFW_KEY_SPACE){toggle();return true;}
+                if(code==GLFW.GLFW_KEY_SPACE){safe(this::toggle);return true;}
                 if(code==GLFW.GLFW_KEY_LEFT||code==GLFW.GLFW_KEY_RIGHT){
                     seek(ms+(code==GLFW.GLFW_KEY_LEFT?-1:1)*(hasShiftDown()?1:50));return true;
                 }
@@ -571,12 +608,229 @@ public final class ClientHubReactorStudio extends Screen {
         }
         return super.keyPressed(code,scan,mods);
     }
+    /** Three event lanes share the clip ruler and camera. Only an explicit edit changes the scene. */
+    private final class EventEditor {
+        private final String[] sounds={"block.beacon.activate","block.piston.extend","block.piston.contract",
+                "block.conduit.activate","block.amethyst_block.chime","block.respawn_anchor.charge","block.anvil.land","block.beacon.power_select"};
+        private final String[] names={"Маяк","Поршень","Возврат","Проводник","Аметист","Заряд","Наковальня","Настройка"};
+        private Mark chosen;
+        private int anchor=selected,unit;
+        private HubReactorEvents.Style style=HubReactorEvents.Style.SOUND;
+        private final String[] values=new String[7];
+        private boolean pending;
+        private String radius;
+        private HubReactorMotion test;
+        private long tested;
+        private Button action;
+        private double grab;
+        private int moved;
+
+        EventEditor(){load(null,Lane.SOUND);}
+        private Lane lane(){return style.lane;}
+        private boolean sound(){return lane()==Lane.SOUND;}
+        private void load(Mark mark,Lane lane){
+            chosen=mark;test=null;pending=false;message="";
+            if(mark!=null){style=mark.style();ms=mark.ms();anchor=mark.part();}
+            else style=switch(lane){case SOUND->HubReactorEvents.Style.SOUND;case PARTICLES->HubReactorEvents.Style.SPARK;case FLASH->HubReactorEvents.Style.PULSE;};
+            values[0]=num(ms*.001f);
+            values[1]=sound()?(mark==null?"minecraft:"+sounds[0]:mark.sound()):String.format(Locale.ROOT,"%06X",mark==null?0x5deaff:mark.rgb());
+            values[2]=num(mark==null?1:sound()?mark.pitch():mark.duration()*.001f);
+            values[3]=""+(mark!=null?mark.amount():lane==Lane.PARTICLES?36:sound()?55:95);
+            var offset=mark==null?ZERO:mark.offset();
+            for(int i=0;i<3;i++)values[4+i]=num(offset.at(i));
+            radius=mark==null?"4":num(mark.radius());
+        }
+        private void requireClean(){
+            if(pending)throw new IllegalArgumentException("Задай событие или нажми «Сброс».");
+        }
+        private int soundIndex(){
+            for(int i=0;i<sounds.length;i++)if(values[1].equals("minecraft:"+sounds[i]))return i;
+            return -1;
+        }
+        private void cycle(int delta){
+            if(sound())values[1]="minecraft:"+sounds[Math.floorMod(soundIndex()+delta,sounds.length)];
+            else {
+                var styles=HubReactorEvents.Style.values();
+                int n=style.ordinal();
+                do{n=Math.floorMod(n+delta,styles.length);}while(styles[n].lane!=lane());
+                style=styles[n];
+            }
+            dirty();rebuildWidgets();
+        }
+        private void anchor(int delta){
+            anchor=Math.floorMod(anchor+delta,scene.parts().size());dirty();rebuildWidgets();
+        }
+        private void dirty(){
+            stop();test=null;message="";pending=true;
+        }
+        private Mark read(){
+            int time=Math.round(parse(fields.get(0))*1000);
+            if(time<0 || time>scene.clip().length())throw new IllegalArgumentException("Время должно быть в пределах сцены.");
+            var offset=new Vec(parse(fields.get(4)),parse(fields.get(5)),parse(fields.get(6)));
+            int amount=Integer.parseInt(values[3]);
+            float size=parse(fields.get(2));
+            if(sound()){
+                String id=values[1].trim();
+                if(!id.contains(":"))id="minecraft:"+id;
+                if(ClientHubReactorEvents.sound(id)==null)throw new IllegalArgumentException("Звук не найден. Проверь ID звука на клиенте.");
+                return new Mark(time,anchor,offset,style,id,0,0,0,amount,size);
+            }
+            String hex=values[1].replaceFirst("^#","");
+            if(!hex.matches("[A-Fa-f0-9]{6}"))throw new IllegalArgumentException("Цвет из 6 цифр HEX, например 5DEAFF.");
+            return new Mark(time,anchor,offset,style,"",Integer.parseInt(hex,16),Math.round(size*1000),parse(fields.get(7)),amount,1);
+        }
+        private void audition(){
+            var e=read();stop();ms=e.ms();message="";
+            if(sound()){ClientHubReactorEvents.audition(e);return;}
+            var c=scene.clip();
+            test=scene.update(new Clip(c.name(),c.length(),false,c.keys(),List.of(e)));
+            tested=Util.getMillis();
+        }
+        private void set(Clip clip,Mark mark){
+            var next=scene.update(clip);
+            if(!next.equals(scene)){remember();scene=next;}
+            stop();load(mark,lane());rebuildWidgets();
+        }
+        private void apply(){
+            var e=read();
+            set(scene.clip().event(chosen,e),e);
+        }
+        private void example(){
+            requireClean();
+            var c=HubReactorEvents.launch(scene.clip(),anchor);
+            set(c,c.events().get(c.events().size()-1));
+        }
+        private void input(int i,int slot,int col,int count,String title,int max){
+            int x=split+(r-split)*col/count,w=(r-split)*(col+1)/count-(x-split)-2;
+            boolean compact=unit<27;
+            int pad=compact?Math.min(31,w/3):0;
+            int h=Math.min(bh,unit-(compact?2:11));
+            int y=top+slot*unit+(unit-h+(compact?0:10))/2;
+            var f=field(x+pad,y,w-pad,h,title,i==7?radius:values[i],max);
+            f.setTooltip(Tooltip.create(Component.literal(title)));
+            f.setResponder(s->{if(i==7)radius=s;else values[i]=s;dirty();});
+        }
+        private void layout(){
+            int sw=r-split,half=sw/2;
+            unit=(timeline-top)/7;
+            button(r-65,head,65,"К ключам",ClientHubReactorStudio.this::onClose);
+            button(r-110,head,42,"Вид",()->gizmo.fit(scene));
+            button(r-185,head,72,muted?"Без звука":"Звук вкл",()->{muted=!muted;rebuildWidgets();});
+            button(r-254,head,66,"Пример",this::example).enable(scene.clip().events().isEmpty())
+                    .tip("Добавить шесть меток запуска на пустые дорожки выбранной сцены");
+            button(split,top,18,"‹",()->anchor(-1));
+            button(split+20,top,sw-40,(anchor+1)+" · "+scene.parts().get(anchor).name(),()->anchor(1)).tip("Источник на модели. Смещение XYZ от оси детали в блоках.");
+            button(r-18,top,18,"›",()->anchor(1));
+            int variants=top+unit-(unit-bh)/2;
+            button(split,variants,18,"‹",()->cycle(-1));
+            String variant=sound()?(soundIndex()<0?"Свой звук":names[soundIndex()]):style.title;
+            button(split+20,variants,sw-40,variant,()->cycle(1)).color=0xff195572;
+            button(r-18,variants,18,"›",()->cycle(1));
+            input(0,2,0,2,"Время, с",8);
+            input(1,2,1,2,sound()?"ID звука":"HEX",sound()?128:7);
+            input(2,3,0,sound()?2:3,sound()?"Тон":"Длина, с",6);
+            input(3,3,1,sound()?2:3,sound()?"Громк. %":lane()==Lane.PARTICLES?"Число":"Сила %",3);
+            for(int i=0;i<3;i++)input(i+4,4,i,3,"XYZ".substring(i,i+1),8);
+            if(!sound())input(7,3,2,3,"Радиус",6);
+            int preview=top+5*unit+(unit-bh)/2;
+            button(split,preview,half-2,"Проба",this::audition).tip("Проверить только это событие у себя");
+            button(split+half,preview,sw-half,"Удалить",()->set(scene.clip().event(chosen,null),null)).enable(chosen!=null);
+            action=button(split,top+6*unit,half-2,chosen==null?"Добавить":"Задать",this::apply);
+            action.color=BLUE;
+            button(split+half,top+6*unit,sw-half,"Сброс",()->{stop();load(chosen,lane());rebuildWidgets();}).tip("Отменить ввод в полях");
+            button(l,timeline,24,"|‹",()->seek(0));
+            play=button(l+26,timeline,45,"Пуск",ClientHubReactorStudio.this::toggle);
+            int b=r-Math.min(175,(r-l)*43/100);
+            button(b,timeline,18,"‹",()->change(-1)).enable(scene.clips().size()>1);
+            button(r-18,timeline,18,"›",()->change(1)).enable(scene.clips().size()>1);
+        }
+        private void change(int delta){
+            requireClean();
+            remember();scene=scene.choose(Math.floorMod(scene.active()+delta,scene.clips().size()),scene.start());
+            stop();ms=0;load(null,lane());rebuildWidgets();
+        }
+        private int pos(int time){return rail+Math.round((r-5-rail)*(float)time/scene.clip().length());}
+        private int time(double x){return Mth.clamp((int)Math.round((x-rail)*scene.clip().length()/(r-5-rail)),0,scene.clip().length());}
+        private Mark nearest(Lane lane,double x){
+            Mark nearest=null;double best=6;
+            for(var e:scene.clip().events())if(e.lane()==lane && Math.abs(pos(e.ms())-x)<best){
+                best=Math.abs(pos(e.ms())-x);nearest=e;
+            }
+            return nearest;
+        }
+        private void click(double x,double y){
+            requireClean();stop();setFocused(null);
+            var lane=Lane.values()[Mth.clamp((int)(y-timeline-bh-2)/line(),0,2)];
+            var mark=x<rail-4?null:nearest(lane,x);
+            if(mark==null && x>=rail-4)ms=time(x);
+            load(mark,lane);rebuildWidgets();
+            if(x>=rail-4){drag=mark==null?7:8;grab=x;moved=ms;}
+        }
+        private void dragTo(double x){
+            if(drag==8)ms=moved=Math.abs(x-grab)<2?chosen.ms():time(pos(chosen.ms())+x-grab);
+            else ms=time(x);
+            updateTime();
+        }
+        private void release(){
+            if(moved==chosen.ms())return;
+            var next=chosen.move(moved,anchor);
+            try{set(scene.clip().event(chosen,next),next);}
+            catch(IllegalArgumentException ex){load(chosen,lane());rebuildWidgets();message=ex.getMessage();}
+        }
+        private void updateTime(){
+            boolean wasPending=pending;
+            fields.get(0).setValue(num(ms*.001f));
+            pending=wasPending;
+        }
+        private void draw(GuiGraphics g,int mx,int my,long clock){
+            long age=Util.getMillis()-tested;
+            if(playing || test!=null && age>test.clip().events().get(0).duration())test=null;
+            gizmo.draw(g,renderer,test==null?scene:test,ms,-1,track,false,false,null,true,test==null?clock:ms+age);
+            var c=scene.clip();
+            label(g,lane().title+"   ·   "+(chosen==null?"Новая метка":num(chosen.ms()*.001f)+" с")+
+                    (pending?"  *":""),l+6,top+6,split-l-17,lane().tint);
+            for(var f:fields){
+                int x=f.getX(),y=f.getY();
+                int pad=Math.min(31,(f.getWidth()+1)/2);
+                label(g,f.getMessage().getString(),unit<27?x-pad:x,unit<27?y+f.getHeight()/2-4:y-10,unit<27?pad-1:f.getWidth(),MUTED);
+            }
+            int b=r-Math.min(175,(r-l)*43/100);
+            label(g,seconds(ms)+" / "+seconds(c.length())+" с    ·    "+c.events().size()+" / 64",l+76,timeline+bh/2-4,b-l-81,CYAN);
+            label(g,c.name(),b+23,timeline+bh/2-4,r-b-46,TEXT);
+            int y=timeline+bh+2,edge=r-5,h=line();
+            for(var lane:Lane.values()){
+                int u=y+lane.ordinal()*h;
+                label(g,lane.title,l+1,u+h/2-4,rail-l-5,lane.tint);
+                g.fill(rail,u,edge,u+h-1,lane==lane()?0xff183c5b:0xff11243d);
+                for(int j=0;j<=10;j++){
+                    int x=rail+(edge-rail)*j/10;g.fill(x,u,x+1,u+h-1,LINE);
+                }
+                if(my>=u && my<u+h){
+                    var e=nearest(lane,mx);
+                    if(e!=null)setTooltipForNextRenderPass(Component.literal(num(e.ms()*.001f)+" с · "+scene.parts().get(e.part()).name()+
+                            " · "+(e.lane()==Lane.SOUND?e.sound():e.style().title)));
+                }
+            }
+            for(var e:c.events()){
+                int t=e==chosen && drag==8?moved:e.ms(),x=pos(t),cy=y+h*e.lane().ordinal()+h/2;
+                int tint=e.lane()==Lane.SOUND?e.lane().tint:0xff000000|e.rgb();
+                if(e.duration()>0)g.fill(x,cy-3,pos(Math.min(c.length(),t+e.duration())),cy+3,tint&0x55ffffff);
+                int size=e==chosen?5:3;
+                for(int j=-size;j<=size;j++)g.fill(x-size+Math.abs(j),cy+j,x+size+1-Math.abs(j),cy+j+1,e==chosen?TEXT:tint);
+            }
+            g.fill(pos(ms),y,pos(ms)+1,y+3*h,GOLD);
+            play.setMessage(Component.literal(playing?"Пауза":"Пуск"));
+            undo.active=!history.isEmpty() && !pending;save.active=saved!=scene && !pending;
+            action.active=!playing;
+        }
+    }
+
     /** Separate draft so testing delivery percentages cannot change the site or the normal clip editor. */
     private final class Sequencer {
         private HubReactorMotion draft=scene;
         private int index=0,offset,visible,first,percent,elapsed,total,listY,propertyY,stageY,timeY,edge;
         private boolean running;
-        private long since;
+        private long since,raw,end;
         private Button run,apply;
         private String initialPercent,initialBlend;
 
@@ -587,11 +841,13 @@ public final class ClientHubReactorStudio extends Screen {
             int next=HubReactorSequence.phase(draft,value*100);
             if(next!=first)restart();
             percent=value;first=next;total=HubReactorSequence.duration(draft,next);
+            end=next<0?0:HubReactorEvents.end(draft,first);
         }
         private void focus(int i){
             index=i;running=false;elapsed=0;
             preview(steps().isEmpty()?scene.start():currentStep().percent());
             for(int j=first;j<index;j++)elapsed+=draft.clips().get(steps().get(j).clip()).length()+steps().get(j+1).blendMs();
+            raw=elapsed;audio.start(raw);
             message="";
         }
         private void selectStep(int i){
@@ -659,13 +915,13 @@ public final class ClientHubReactorStudio extends Screen {
             sequence=null;show(View.EDIT);
         }
         private void restart(){
-            elapsed=0;since=Util.getMillis();
+            raw=elapsed=0;since=Util.getMillis();audio.start(0);
         }
         private void toggle(){
             if(first<0)return;
             if(!running){
-                if(elapsed>=total)elapsed=0;
-                since=Util.getMillis()-elapsed;
+                if(elapsed>=total && raw>=end)restart();
+                since=Util.getMillis()-raw;
             }
             running=!running;
         }
@@ -733,7 +989,7 @@ public final class ClientHubReactorStudio extends Screen {
         private void scrub(double x){
             double t=Mth.clamp((x-l)/(edge-l-1),0,1);
             if(drag==5)preview((int)Math.round(t*100));
-            else {running=false;elapsed=(int)Math.round(t*total);}
+            else {running=false;raw=elapsed=(int)Math.round(t*total);audio.start(raw);}
         }
         private void bar(GuiGraphics g,int y,int value,int max,int color,String caption){
             int pos=pixel(value,max);
@@ -742,13 +998,14 @@ public final class ClientHubReactorStudio extends Screen {
             g.fill(pos-1,y-2,pos+2,y+5,0xffffffff);
         }
         void draw(GuiGraphics g){
-            if(running)elapsed=(int)Math.min(Integer.MAX_VALUE,Util.getMillis()-since);
-            var frame=first<0?null:HubReactorSequence.sample(draft,first,elapsed);
+            if(running)raw=Util.getMillis()-since;
+            if(running && first>=0)listen(draft,first,raw);
+            var frame=first<0?null:HubReactorSequence.sample(draft,first,raw);
             if(frame!=null){
                 elapsed=frame.cursor();
-                if(frame.ended())running=false;
+                if(frame.ended() && raw>=end)running=false;
             }
-            gizmo.draw(g,renderer,draft,frame,-1,Track.POSITION,false,false,null,true);
+            gizmo.draw(g,renderer,draft,frame,-1,Track.POSITION,false,false,null,true,first,raw);
             int playX=run.getX()+run.getWidth()+5;
             run.active=first>=0;run.setMessage(Component.literal(running?"Пауза":"Пуск"));
             String now=frame==null?"До старта":(frame.from()>=0?"Переход  →  ":"")+draft.clips().get(frame.clip()).name();

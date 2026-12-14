@@ -75,9 +75,11 @@ public record HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skin
             check(part>=0 && part<PARTS && ms>=0 && ms<=300000 && value.within(track.min,track.max),"Ключевой кадр вне допустимых границ.");
         }
     }
-    public record Clip(String name,int length,boolean loop,List<Key> keys) {
+    public record Clip(String name,int length,boolean loop,List<Key> keys,List<HubReactorEvents.Mark> events) {
+        public Clip(String name,int length,boolean loop,List<Key> keys){this(name,length,loop,keys,List.of());}
         public Clip {
             title(name);
+            events=HubReactorEvents.ordered(events,length,loop);
             check(length>=1 && length<=300000 && keys.size()<=KEYS,"Анимация должна быть до 5 минут и 4096 ключей.");
             ArrayList<Key> sorted=new ArrayList<>(keys);
             sorted.sort(Comparator.comparingInt(Key::part).thenComparing(Key::track).thenComparingInt(Key::ms));
@@ -122,7 +124,13 @@ public record HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skin
             var next=new ArrayList<>(keys);
             next.removeIf(k->k.part==p && k.track==track && k.ms==ms);
             if(value!=null) next.add(new Key(p,track,ms,value,ease));
-            return new Clip(name,length,loop,next);
+            return new Clip(name,length,loop,next,events);
+        }
+        public Clip event(HubReactorEvents.Mark old,HubReactorEvents.Mark replacement) {
+            var next=new ArrayList<>(events);
+            if(old!=null)check(next.remove(old),"Событие уже удалено.");
+            if(replacement!=null)next.add(replacement);
+            return new Clip(name,length,loop,keys,next);
         }
     }
     public HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skins,List<Clip> clips,int active,int start) {
@@ -152,6 +160,7 @@ public record HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skin
         for(var clip:clips) {
             total+=clip.keys.size();
             for(var key:clip.keys)check(key.part<parts.size(),"Деталь ключа не найдена.");
+            for(var e:clip.events)check(e.part()<parts.size(),"Деталь события не найдена.");
         }
         check(total<=KEYS,"Максимум 4096 ключей во всех сценах.");
     }
@@ -204,7 +213,8 @@ public record HubReactorMotion(List<Part> parts,List<Cube> cubes,List<Skin> skin
             boxes.add(new Cube(remap[c.part],c.from,c.to,c.pivot,c.rotation,c.color,sides));
         }
         var animations=clips.stream().map(clip->new Clip(clip.name,clip.length,clip.loop,
-                clip.keys.stream().filter(k->remap[k.part]>=0).map(k->new Key(remap[k.part],k.track,k.ms,k.value,k.ease)).toList())).toList();
+                clip.keys.stream().filter(k->remap[k.part]>=0).map(k->new Key(remap[k.part],k.track,k.ms,k.value,k.ease)).toList(),
+                clip.events.stream().filter(e->remap[e.part()]>=0).map(e->e.move(e.ms(),remap[e.part()])).toList())).toList();
         return new HubReactorMotion(kept,boxes,textures,animations,active,start,cues);
     }
 }

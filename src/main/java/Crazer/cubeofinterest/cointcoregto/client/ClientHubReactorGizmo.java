@@ -65,11 +65,11 @@ final class ClientHubReactorGizmo {
     boolean inside(double u,double v) {return u>=x && u<x+w && v>=y && v<y+h;}
     private static Vector3f project(Matrix4f m,Vec p) {return m.transformPosition(p.x(),p.y(),p.z(),new Vector3f());}
     void draw(GuiGraphics g,ClientHubReactorMotionModel renderer,HubReactorMotion scene,int ms,int selected,Track track,boolean pivot,
-              boolean picking,Vec corner,boolean clean) {
-        draw(g,renderer,scene,new Frame(0,scene.active(),ms,ms,false,-1,1),selected,track,pivot,picking,corner,clean);
+              boolean picking,Vec corner,boolean clean,long clock) {
+        draw(g,renderer,scene,new Frame(0,scene.active(),ms,ms,false,-1,1),selected,track,pivot,picking,corner,clean,-1,clock);
     }
     void draw(GuiGraphics g,ClientHubReactorMotionModel renderer,HubReactorMotion scene,Frame sample,int selected,Track track,
-              boolean pivot,boolean picking,Vec corner,boolean clean) {
+              boolean pivot,boolean picking,Vec corner,boolean clean,int first,long clock) {
         g.fillGradient(x,y,x+w,y+h,0xff060d1d,0xff142e4d);
         for(int i=1;i<94;i++){
             int u=x+(i*137)%w,v=y+(i*i*31)%h;
@@ -87,6 +87,7 @@ final class ClientHubReactorGizmo {
             frame=new Matrix4f(stack.last().pose());
             transforms=sample==null?null:ClientHubReactorMotionModel.matrices(scene,sample);
             renderer.draw(stack,g.bufferSource(),scene,transforms,true);
+            if(!picking)ClientHubReactorEvents.draw(frame,g.bufferSource(),scene,transforms,first,clock);
         }finally{stack.popPose();g.flush();}
         stack.pushPose();stack.translate(0,0,290);
         try {
