@@ -71,7 +71,9 @@ public final class HubReactorPlan {
         Material material() { return Material.find(item); }
     }
 
-    record Result(int accepted, HubReactorPlan progress) {}
+    record Result(int accepted, HubReactorPlan progress, boolean expedition) {
+        Result(int accepted, HubReactorPlan progress) { this(accepted,progress,false); }
+    }
 
     final Site site;
     final HubReactorChain project;
@@ -101,6 +103,11 @@ public final class HubReactorPlan {
 
     boolean reactorBuilt() {
         return site.gui() && (previous != null || complete());
+    }
+
+    boolean gateBuilt() {
+        return site.gui() && (project.ordinal() > HubReactorChain.GATE.ordinal()
+                || project == HubReactorChain.GATE && complete());
     }
 
     boolean canAdvance(HubReactorChain next) {

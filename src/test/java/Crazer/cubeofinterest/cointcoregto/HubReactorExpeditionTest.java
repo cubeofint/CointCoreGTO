@@ -1,0 +1,109 @@
+package Crazer.cubeofinterest.cointcoregto;
+
+import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
+import net.minecraft.network.FriendlyByteBuf;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.*;
+import static Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Phase.*;
+import static Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Route.*;
+import static Crazer.cubeofinterest.cointcoregto.HubReactorExpeditionNetwork.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class HubReactorExpeditionTest {
+    private final UUID mission=UUID.randomUUID(), window=UUID.randomUUID();
+    private final List<Integer> totals=List.of(2,7,5), empty=List.of(0,0,0,0,0,0);
+
+    @Test void smallExperienceDropsAreNotRoundedDownEveryTime() {
+        for (int base=1;base<50;base++) {
+            int total=0;
+            for (int roll=0;roll<5;roll++) total+=boostedExperience(base,roll);
+            assertEquals(6*base,total);
+        }
+        assertEquals(Integer.MAX_VALUE,boostedExperience(Integer.MAX_VALUE,0));
+    }
+
+    @Test void noAutomaticWinnerAndTiesRotate() {
+        assertNull(winner(0,List.of(0,0,0)));
+        assertEquals(HELIOS,winner(0,List.of(4,4,0)));
+        assertEquals(BOREAS,winner(1,List.of(4,4,0)));
+        assertEquals(EDEN,winner(2,List.of(4,4,4)));
+        assertEquals(BOREAS,winner(3,totals));
+    }
+
+    @Test void elapsedTimeSurvivesDowntimeWithoutExtendingRewards() {
+        for (var t:List.of(timing(false),timing(true))) {
+            assertEquals(new Flight(OUTBOUND,t.leg()),flight(t,0));
+            assertEquals(new Flight(OUTBOUND,1),flight(t,t.leg()-1));
+            assertEquals(new Flight(RETURN,t.leg()),flight(t,t.leg()));
+            assertEquals(new Flight(REWARD,t.reward()),flight(t,t.leg()*2L));
+            assertEquals(new Flight(REWARD,1),flight(t,t.leg()*2L+t.reward()-1));
+            assertNull(flight(t,t.leg()*2L+t.reward()));
+            assertNull(flight(t,Long.MAX_VALUE));
+        }
+    }
+
+    @Test void cargoIsPerNodeAndLimitedToExistingStockAndOneStack() {
+        var p=new Panel(mission,0,LOAD,0,BOREAS,null,totals,List.of(4,2,1,1,2,1));
+        assertEquals(10000,p.progress(true,0));
+        assertEquals(7500,p.progress(true,1));
+        assertEquals(3,p.missing(true));
+        assertEquals(0,p.limit(true,-1,0,20));
+        assertEquals(0,p.limit(true,0,0,20));
+        assertEquals(3,p.limit(true,1,0,20));
+        assertEquals(2,p.limit(true,1,0,2));
+        assertEquals(64,p.limit(false,0,0,100));
+        assertEquals(0,p.limit(false,0,-1,100));
+        assertEquals(0,new Panel(mission,0,RETURN,1,EDEN,null,totals,empty).limit(false,0,1,8));
+    }
+
+    @Test void validStockIsDifferentForEachRoute() {
+        for (var r:ROUTES) {
+            assertEquals(3,r.cargo.stream().map(Supply::item).distinct().count());
+            for(int i=0;i<3;i++) {
+                var s=r.cargo.get(i);
+                assertEquals(i,r.index(s.item()));
+                assertTrue(s.demo()>0 && s.demo()<=s.full() && s.full()<=512);
+            }
+        }
+    }
+
+    @Test void viewerSeesOnlyOwnBallotAndAggregate() {
+        var p=new Panel(mission,9,VOTE,1,null,null,totals,empty);
+        var snap=new Snapshot(window,p,System.nanoTime(),Map.of(window,EDEN));
+        assertEquals(EDEN,snap.panel(window).mine());
+        assertNull(snap.panel(UUID.randomUUID()).mine());
+        assertEquals(14,snap.panel(window).totalVotes());
+    }
+
+    @Test void rejectsInvalidRequests() {
+        assertThrows(DecoderException.class,()->new Request(window,mission,0,3,1));
+        assertThrows(DecoderException.class,()->new Request(window,mission,0,-1,0));
+        assertThrows(DecoderException.class,()->new Request(window,mission,0,0,65));
+        assertThrows(DecoderException.class,()->new Request(window,mission,-1,0,0));
+        assertThrows(DecoderException.class,()->new Request(window,mission,0,0,-1));
+        assertThrows(IllegalArgumentException.class,()->new Panel(mission,1,LOAD,0,null,null,totals,empty));
+    }
+
+    @Test void optionalChannelRoundTrip() {
+        var b=new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            for (var a:List.of(new Request(window,mission,0,0,0),new Request(window,mission,5,2,64))) {
+                a.encode(b);
+                assertEquals(a,Request.decode(b));
+            }
+            for (var u:List.of(new Update(window,true,null),
+                    new Update(window,false,new Panel(mission,4,VOTE,3000,null,HELIOS,totals,empty)),
+                    new Update(window,true,new Panel(mission,5,LOAD,0,EDEN,null,totals,List.of(512,5,0,0,0,3))))) {
+                u.encode(b);
+                assertEquals(u,Update.decode(b));
+            }
+            assertFalse(b.isReadable());
+        } finally { b.release(); }
+    }
+}

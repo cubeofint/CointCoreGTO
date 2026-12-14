@@ -1,6 +1,10 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork;
+import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition;
+import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Panel;
+import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Route;
+import Crazer.cubeofinterest.cointcoregto.HubReactorExpeditionNetwork;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubReactorGrid;
 import Crazer.cubeofinterest.cointcoregto.HubReactorGrid.Bonus;
@@ -65,6 +69,11 @@ public final class ClientHubReactor extends Screen {
     private Control watch, replay, gate;
     private int rail;
     private boolean energy;
+    private boolean expedition;
+    private Panel mission;
+    private long missionReceived;
+    private int cargoIndex, cargoQty, flightWait;
+    private final Control[] flightRows = new Control[3];
     private HubReactorGrid.Panel grid;
     private long gridReceived;
     private int votingUntil, voteNoticeUntil;
@@ -147,6 +156,7 @@ public final class ClientHubReactor extends Screen {
             if (!old.window().equals(frame.window())) {
                 // A new collection got a fresh window. Never carry the previous material or action into it.
                 screen.grid = null;
+                screen.mission = null;
                 screen.votingUntil = screen.voteNoticeUntil = 0;
                 screen.directory = data;
                 screen.view = frame;
@@ -157,7 +167,9 @@ public final class ClientHubReactor extends Screen {
                 screen.waiting = false;
                 screen.until = 0;
                 screen.received = screen.ticks;
-                if (!keepShow) screen.toMap();
+                if (screen.expedition && old.demo()==frame.demo() && frame.project().ordinal()>old.project().ordinal())
+                    screen.openExpedition();
+                else if (!keepShow) screen.toMap();
                 return;
             }
             if (frame.sequence() < old.sequence()) return;
@@ -170,6 +182,10 @@ public final class ClientHubReactor extends Screen {
             if (screen.overview) screen.view = frame;
             else if (screen.focus == frame.project()) receive(connection,frame);
             else screen.view = data.detail(screen.focus);
+            if (screen.expedition && !frame.notice().isBlank()) {
+                screen.notice=frame.notice();
+                screen.until=screen.ticks+40;
+            }
             if (available && screen.focus == HubReactorChain.REACTOR && screen.query == null)
                 screen.rebuildWidgets();
         }
@@ -221,12 +237,26 @@ public final class ClientHubReactor extends Screen {
         if (s.energy) s.updateEnergy();
     }
 
+    public static void receive(Connection connection, HubReactorExpeditionNetwork.Update data) {
+        if (!(Minecraft.getInstance().screen instanceof ClientHubReactor s) || connection != s.connection
+                || connection != ClientHub.connection() || !connection.isConnected() || s.directory == null
+                || !s.directory.current().window().equals(data.window())) return;
+        var old=s.mission;
+        s.mission=data.panel();
+        s.missionReceived=Util.getMillis();
+        boolean change=old==null ? s.mission!=null : s.mission==null || !old.mission().equals(s.mission.mission())
+                || old.phase()!=s.mission.phase();
+        if (data.open() || change && s.expedition) s.openExpedition();
+        else if (s.expedition) s.updateFlight();
+    }
+
     @Override public boolean isPauseScreen() { return false; }
 
     @Override public void tick() {
         if (connection != ClientHub.connection() || !connection.isConnected()) { onClose(); return; }
         ticks++;
         if (energy) updateEnergy();
+        if (expedition) updateFlight();
         if (launch != null) {
             if (watch != null && ticks % 5 == 0) watch.setMessage(Component.literal(launch.action()));
             if (launch.watching()) {
@@ -238,11 +268,15 @@ public final class ClientHubReactor extends Screen {
         }
         if (ticks % 40 == 0) HubReactorNetwork.request(directory == null ? view : directory.current(), -1, 0);
         if (query != null && ticks % (stats == null ? 8 : 40) == 0) HubReactorNetwork.request(query);
-        if (ticks - received == 120) updateButtons();
+        if (!expedition && ticks - received == 120) updateButtons();
     }
 
     @Override protected void init() {
         give = previous = next = watch = null;
+        if (expedition) {
+            initFlight();
+            return;
+        }
         if (energy) {
             initEnergy();
             return;
@@ -383,6 +417,11 @@ public final class ClientHubReactor extends Screen {
             return;
         }
         g.fillGradient(0,0,width,height,0x99010713,0xc7020918);
+        if (expedition) {
+            renderFlight(g,mouseX,mouseY);
+            super.render(g,mouseX,mouseY,delta);
+            return;
+        }
         if (energy) {
             renderEnergy(g,mouseX,mouseY);
             super.render(g,mouseX,mouseY,delta);
@@ -451,10 +490,11 @@ public final class ClientHubReactor extends Screen {
         String node = view.side() < 0 ? "Хаб GTO" : view.side() == 0 ? "Normal" : "Expert";
         String server = (view.demo() ? "Демо   /   " : "") + node;
         boolean hasGrid = overview && HubReactorGridNetwork.supported(connection);
-        if (hasGrid && w < 450) server = "";
+        boolean hasFlight = overview && HubReactorExpeditionNetwork.supported(connection);
+        if ((hasGrid || hasFlight) && w < 450) server = "";
         int cell = font.width(Component.literal(server).withStyle(ClientHubTabFonts.body()));
         int left = x + (detail ? 40 : 13);
-        int right = x+w-40-cell-(hasGrid ? 112 : 0);
+        int right = x+w-40-cell-(hasGrid ? gridWidth()+5 : 0)-(hasFlight ? flightWidth()+5 : 0);
         var name = Component.literal(detail ? view.project().title : title.getString()).withStyle(ClientHubTabFonts.heading());
         float factor = Math.min(1.32f,(right-left-6f)/Math.max(1,font.width(name)));
         g.pose().pushPose();
@@ -463,7 +503,7 @@ public final class ClientHubReactor extends Screen {
         g.drawString(font,name,0,0,TEXT,false);
         g.pose().popPose();
         label(g,server,right,top+13,view.side()==1?GOLD:BLUE,cell+1,true);
-        if (overview && w>=450 && (!hasGrid || right-left>255)) {
+        if (overview && w>=450 && right-left>255) {
             int finished = view.project().ordinal() + (view.overall()==10000?1:0);
             label(g, "Завершено  "+finished+" / "+HubReactorChain.ALL.size(),left+148,top+13,MUTED,116,false);
         }
@@ -486,6 +526,7 @@ public final class ClientHubReactor extends Screen {
     }
 
     private void toMap() {
+        expedition = false;
         energy = false;
         if (launch != null) launch.leave();
         overview = true;
@@ -497,7 +538,7 @@ public final class ClientHubReactor extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scan, int mods) {
-        if (key == 256 && directory != null && (!overview || energy || bill || launch != null && launch.watching())) {
+        if (key == 256 && directory != null && (!overview || energy || expedition || bill || launch != null && launch.watching())) {
             toMap();
             return true;
         }
@@ -674,6 +715,183 @@ public final class ClientHubReactor extends Screen {
         bar(g,a,y0+(compact?24:30),end-a,3,ratio,accent);
     }
 
+    private void openExpedition() {
+        expedition=true;
+        bill=energy=false;
+        cargoIndex=flightWait=until=0;
+        cargoQty=64;
+        if (loading() && view.side()>=0)
+            for (int i=0;i<3;i++) if (capacity(i)>0) { cargoIndex=i; break; }
+        rebuildWidgets();
+    }
+
+    private boolean loading() { return mission!=null && mission.phase()==HubReactorExpedition.Phase.LOAD; }
+    private int flightLeft() {
+        return mission==null ? 0 : (int)Math.max(0,mission.left()-(Util.getMillis()-missionReceived));
+    }
+    private int stock(int i) {
+        return view.rows().get(mission.route().cargo.get(i).item().ordinal()).stock();
+    }
+    private int capacity(int i) { return mission.limit(view.demo(),view.side(),i,stock(i)); }
+
+    private void initFlight() {
+        w=Math.min(570,width-12);
+        h=Math.min(312,height-10);
+        x=(width-w)/2;
+        y=(height-h)/2;
+        rail=w*38/100;
+        button(x+10,y+8,22,20,"‹",this::toMap,-1);
+        button(x+w-32,y+8,22,20,"×",this::onClose,-1);
+        int left=x+rail+17;
+        for (int i=0;i<3;i++) {
+            int k=i, top=y+62+(h-107)*i/3, end=y+62+(h-107)*(i+1)/3;
+            String name=mission==null || mission.route()==null ? HubReactorExpedition.ROUTES.get(i).title
+                    : mission.route().cargo.get(i).item().label;
+            flightRows[i]=button(left,top,w-rail-27,end-top-4,name,()->chooseFlight(k),i);
+        }
+        if (loading() && view.side()>=0) {
+            int by=y+h-34, edge=x+w-10;
+            minus=button(edge-214,by,22,22,"−",()->{cargoQty--;updateFlight();},-1);
+            plus=button(edge-162,by,22,22,"+",()->{cargoQty++;updateFlight();},-1);
+            max=button(edge-136,by,43,22,"Макс.",()->{cargoQty=64;updateFlight();},-1);
+            give=button(edge-89,by,89,22,"Сдать",()->chooseFlight(-1),-2);
+        }
+        updateFlight();
+    }
+
+    private void updateFlight() {
+        boolean ready=mission!=null && !stale() && ticks>=flightWait;
+        for (int i=0;i<3;i++) flightRows[i].active=loading() || ready && mission.route()==null && flightLeft()>0
+                && mission.mine()!=HubReactorExpedition.ROUTES.get(i);
+        if (give==null || !loading()) return;
+        int limit=capacity(cargoIndex);
+        cargoQty=Math.min(limit,Math.max(1,cargoQty));
+        give.active=ready && view.blocked().isEmpty() && cargoQty>0;
+        minus.active=cargoQty>1;
+        max.active=plus.active=cargoQty<limit;
+        give.setMessage(Component.literal("Сдать × "+cargoQty));
+    }
+
+    private void chooseFlight(int i) {
+        if (mission==null) return;
+        if (loading() && i>=0) {
+            cargoIndex=i;
+            cargoQty=64;
+            until=0;
+        } else {
+            if (stale() || ticks<flightWait || (i<0 ? give==null || !give.active : !flightRows[i].active)) return;
+            flightWait=ticks+12;
+            HubReactorExpeditionNetwork.request(new HubReactorExpeditionNetwork.Request(
+                    view.window(),mission.mission(),view.sequence(),i<0?cargoIndex:i,i<0?cargoQty:0));
+        }
+        updateFlight();
+    }
+
+    private String flightNote(Route route) {
+        if (stale()) return "Нет свежих данных. Открой /project заново.";
+        if (ticks<until) return notice;
+        if (mission==null) return view.project().ordinal()<1 || view.project()==HubReactorChain.GATE && view.overall()<10000
+                ? "Сначала постройте орбитальные врата" : "Синхронизация с хабом…";
+        return switch(mission.phase()) {
+            case VOTE -> mission.mine()==null ? "Нажми на маршрут, чтобы проголосовать"
+                    : "Твой выбор · "+mission.mine().title+"   /   Голос можно изменить";
+            case LOAD -> view.side()<0 ? "Сдача груза доступна на Normal и Expert" :
+                    !view.blocked().isBlank() ? view.blocked() :
+                    mission.remaining(view.demo(),view.side(),cargoIndex)==0 ? "Квота закрыта" : "В наличии  "+stock(cargoIndex);
+            case OUTBOUND, RETURN -> "После возвращения   /   "+route.effect;
+            case REWARD -> "Normal + Expert   /   "+route.effect;
+        };
+    }
+
+    private void renderFlight(GuiGraphics g,int mx,int my) {
+        boolean vote=mission==null || mission.route()==null;
+        Route route=vote ? mission==null || mission.mine()==null ? Route.HELIOS : mission.mine() : mission.route();
+        if (vote) for (int i=0;i<3;i++)
+            if (flightRows[i].isMouseOver(mx,my)) route=HubReactorExpedition.ROUTES.get(i);
+        int color=route.tint, left=x+rail+17, wide=w-rail-27, bottom=y+h-49;
+        int remain=flightLeft();
+        boolean shortView=w<400;
+        box(g,x,y,w,h,0xff375274);
+        box(g,x+1,y+1,w-2,h-2,0xff081223);
+        label(g,"Экспедиции"+(mission==null?"":"   /   №"+(mission.round()+1)),x+40,y+14,TEXT,w-180,false);
+        String node=view.side()<0?"Хаб":view.side()==0?"Normal":"Expert";
+        label(g,(view.demo()?"Демо   /   ":"")+node,x+w-137,y+14,view.side()==1?GOLD:BLUE,98,true);
+        g.fill(x+10,y+34,x+w-10,y+35,BORDER);
+        box(g,x+10,y+43,rail,bottom-y-43,0xff11223b);
+        label(g,route.title,x+18,y+52,color,rail-16,false);
+        if (!shortView) label(g,loading()?route.effect:route.destination,x+18,y+67,MUTED,rail-16,false);
+        int top=y+(shortView?68:83);
+        var timing=HubReactorExpedition.timing(view.demo());
+        boolean inbound=mission!=null && mission.phase()==HubReactorExpedition.Phase.RETURN;
+        boolean reward=mission!=null && mission.phase()==HubReactorExpedition.Phase.REWARD;
+        float portion=vote || loading() || reward ? 0 : inbound ? remain/(float)timing.leg() : 1-remain/(float)timing.leg();
+        ClientHubReactorAtlas.flight(g,route,x+11,top,rail-2,bottom-top-25,(Util.getMillis()-started)/1000f,portion,inbound);
+        String duration=HubReactorGrid.timer(timing.reward());
+        String foot=shortView ? loading() ? route.effect : "Бонус "+duration : "Действие бонуса   "+duration;
+        label(g,foot,x+17,bottom-16,MUTED,rail-14,false);
+        String heading=mission==null?"Маршруты":mission.phase().title;
+        label(g,heading,left,y+47,stale()?MUTED:TEXT,wide-60,false);
+        String stat=mission==null?"":loading()? "Ещё "+mission.missing(view.demo()) : HubReactorGrid.timer(remain);
+        label(g,stat,left+wide-60,y+47,reward?GREEN:color,60,true);
+        if (give!=null) g.drawCenteredString(font,Integer.toString(cargoQty),minus.getX()+37,y+h-27,TEXT);
+        label(g,flightNote(route),x+12,y+h-27,ticks<until?GREEN:TEXT,w-(give==null?24:232),false);
+    }
+
+    private void flightRow(GuiGraphics g,int i,int l,int top,int wide,int high,boolean over) {
+        boolean vote=mission==null || mission.route()==null;
+        var route=vote?HubReactorExpedition.ROUTES.get(i):mission.route();
+        boolean chosen=vote ? mission!=null && mission.mine()==route : loading() && cargoIndex==i;
+        int color=route.tint, middle=top+high/2;
+        box(g,l,top,wide,high,chosen ? color : over ? 0xff5484ac : BORDER);
+        box(g,l+1,top+1,wide-2,high-2,chosen ? 0xff193352 : over ? 0xff172d49 : 0xff101f36);
+        if (vote) {
+            int count=mission==null ? 0 : mission.votes().get(i);
+            String n=mission==null?"":wide<210?count+" / "+mission.totalVotes():"Голосов  "+count;
+            label(g,route.title+(chosen?"  •":""),l+8,middle-12,color,wide-79,false);
+            label(g,n,l+wide-78,middle-12,chosen?TEXT:MUTED,70,true);
+            boolean showCargo=wide>=288 && high>=52;
+            label(g,route.effect,l+8,middle+1,TEXT,wide-(showCargo?147:16),false);
+            if (showCargo) {
+                for (int k=0;k<3;k++) {
+                    var supply=route.cargo.get(k);
+                    int at=l+wide-138+k*44;
+                    g.renderItem(icons.get(supply.item().ordinal()),at,middle-3);
+                    label(g,""+supply.goal(view.demo()),at+17,middle+1,MUTED,24,false);
+                }
+            }
+            bar(g,l+8,top+high-5,wide-16,2,mission==null || mission.totalVotes()==0?0:
+                    (int)(10000L*count/mission.totalVotes()),color);
+        } else if (loading()) {
+            var supply=route.cargo.get(i);
+            var mat=supply.item();
+            int goal=supply.goal(view.demo());
+            g.renderItem(icons.get(mat.ordinal()),l+6,middle-8);
+            label(g,mat.label,l+28,middle-13,TEXT,wide-32,false);
+            for (int side=0;side<2;side++) {
+                int units=mission.amount(side,i), col=(wide-32)/2, at=l+28+side*col;
+                String prefix=wide<245 ? (side==0?"N ":"E ") : (side==0?"Normal  ":"Expert  ");
+                int tint=side==0?BLUE:GOLD;
+                label(g,prefix+units+"/"+goal,at,middle,tint,col-4,false);
+                bar(g,at,top+high-5,col-6,2,units*10000/goal,tint);
+            }
+        } else {
+            var timing=HubReactorExpedition.timing(view.demo());
+            int step=mission.phase().ordinal()-HubReactorExpedition.Phase.OUTBOUND.ordinal();
+            int length=i==2?timing.reward():timing.leg();
+            int fraction=i<step?10000:i>step?0:(int)(10000L*(length-Math.min(length,flightLeft()))/length);
+            if (i==2 && step==2) fraction=10000-fraction;
+            String name=i==0?"Перелёт":i==1?"Возвращение":step==2?"Осталось":"Бонус";
+            String desc=i==0?"Врата  →  "+route.title:i==1?route.title+"  →  Врата":route.effect;
+            label(g,name,l+8,middle-12,i==step?color:TEXT,wide-61,false);
+            label(g,i<step?"Готово":i>step?HubReactorGrid.timer(length):pct(fraction),l+wide-60,middle-12,i<step?GREEN:MUTED,52,true);
+            label(g,desc,l+8,middle+1,MUTED,wide-16,false);
+            bar(g,l+8,top+high-5,wide-16,2,fraction,i<step?GREEN:color);
+        }
+    }
+
+    private int gridWidth() { return w<450 ? 62 : 107; }
+    private int flightWidth() { return w<450 ? 76 : 90; }
+
     private void initMap() {
         w = Math.min(570,width-12);
         h = Math.min(324,height-10);
@@ -682,8 +900,13 @@ public final class ClientHubReactor extends Screen {
         rail = w >= 450 ? Math.min(217,w*39/100) : 43;
         int n = HubReactorChain.ALL.size();
         button(x+w-30,y+7,21,20,"×",this::onClose,-1);
-        if (HubReactorGridNetwork.supported(connection))
-            button(x+w-143,y+7,107,20,"Энергосистема",this::openEnergy,-1);
+        int end=x+w-36;
+        if (HubReactorGridNetwork.supported(connection)) {
+            button(end-gridWidth(),y+7,gridWidth(),20,w<450?"Энергия":"Энергосистема",this::openEnergy,-1);
+            end-=gridWidth()+5;
+        }
+        if (HubReactorExpeditionNetwork.supported(connection))
+            button(end-flightWidth(),y+7,flightWidth(),20,"Экспедиции",this::openExpedition,-1);
         for (HubReactorChain stage : HubReactorChain.ALL) {
             int i = stage.ordinal();
             int top = y+36+(h-42)*i/n, bottom = y+36+(h-42)*(i+1)/n-4;
@@ -1015,6 +1238,10 @@ public final class ClientHubReactor extends Screen {
         @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta) {
             int left = getX(), top = getY(), middle = top+height/2;
             boolean over = active && isHoveredOrFocused();
+            if (expedition && row >= 0) {
+                flightRow(g,row,left,top,width,height,over);
+                return;
+            }
             if (energy && row >= 0) {
                 energyChoice(g,HubReactorGrid.OPTIONS.get(row),left,top,width,height,over);
                 return;

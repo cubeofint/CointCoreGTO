@@ -61,6 +61,7 @@ public final class HubReactor {
     private final Map<UUID, Board> boards = new HashMap<>();
     final HubReactorNetwork.Views views = new HubReactorNetwork.Views();
     final HubReactorGridService grid;
+    final HubReactorExpeditionService expeditions;
 
     private HubReactor(MinecraftServer server, HubConfig.Settings settings, ClusterConfig cluster) {
         this.server = server;
@@ -68,6 +69,7 @@ public final class HubReactor {
         this.builder = settings.lobby() ? HubReactorSite.get(server.overworld()) : null;
         this.store = new HubReactorStore(() -> HubStore.connect(cluster), settings.hub(), settings.defaultGame(), settings.expert());
         this.grid = new HubReactorGridService(this, new HubReactorGridStore(store));
+        this.expeditions = new HubReactorExpeditionService(this,new HubReactorExpeditionStore(store));
     }
 
     static HubReactor get(MinecraftServer server) {
@@ -126,6 +128,7 @@ public final class HubReactor {
             });
         }
         grid.tick();
+        expeditions.tick();
         if (!fresh()) return;
         if (builder != null) {
             if (tick % 4 == 0 && !changing && progress != null && !progress.site.gui() && !progress.site.paused())
@@ -219,7 +222,10 @@ public final class HubReactor {
         lastRead = tick;
         var previous = progress;
         progress = snapshot;
-        if (snapshot == null || previous == null || !previous.run.equals(snapshot.run)) boards.clear();
+        if (snapshot == null || previous == null || !previous.run.equals(snapshot.run)) {
+            boards.clear();
+            expeditions.reset();
+        }
         if (builder != null && (snapshot == null || !snapshot.sameBuild(previous))) builder.changed();
         if (snapshot == null || previous == null) return;
         if (!snapshot.site.id().equals(previous.site.id())) {
@@ -347,6 +353,10 @@ public final class HubReactor {
     }
 
     String give(ServerPlayer player, int requested, Material selected) {
+        return give(player,requested,selected,null);
+    }
+
+    String give(ServerPlayer player, int requested, Material selected, UUID mission) {
         String denied = blocked(player);
         if (!denied.isEmpty()) return denied;
         String item;
@@ -364,12 +374,14 @@ public final class HubReactor {
             item = stock.id();
             count = stock.count();
         }
-        int remaining = progress.remaining(progress.side(settings.node()), mat);
+        int side = progress.side(settings.node());
+        int remaining = mission == null ? progress.remaining(side,mat)
+                : expeditions.limit(player,mission,mat,side,count);
         if (remaining == 0) return "На этом сервере материал уже собран.";
         int amount = Math.min(64, Math.min(remaining, count));
         if (requested > 0) amount = Math.min(amount, requested);
         try {
-            var delivery = new Delivery(UUID.randomUUID(), progress.site.id(), player.getUUID(), settings.node(),
+            var delivery = new Delivery(UUID.randomUUID(), mission==null ? progress.site.id() : mission, player.getUUID(), settings.node(),
                     item, amount, HubReactorTeams.capture(player));
             HubReactorEscrow.take(player, delivery, selected != null);
         } catch (RuntimeException | LinkageError failure) {
@@ -398,6 +410,7 @@ public final class HubReactor {
         }, result -> {
             busy.remove(id);
             accept(result.progress());
+            if (result.expedition()) expeditions.refresh();
             var current = server.getPlayerList().getPlayer(id);
             if (current == null || !canUseInventory(current)) return;
             if (!HubReactorEscrow.finish(current, ticket, result.accepted())) {
@@ -408,6 +421,11 @@ public final class HubReactor {
             int refund = ticket.delivery().amount() - result.accepted();
             String notice = "Принято " + result.accepted() + " · " + ticket.delivery().material().label
                     + (refund > 0 ? " · возвращено " + refund : "");
+            if (result.expedition()) {
+                current.sendSystemMessage(Component.literal("Экспедиция · " + notice).withStyle(ChatFormatting.AQUA));
+                views.notify(current,this,notice);
+                return;
+            }
             var source = progress.find(ticket.delivery().project());
             String summary = source == null ? "Прошлый проект · " + notice
                     : source.project.title + " · " + notice + " · всего " + source.overall() / 100 + "%";

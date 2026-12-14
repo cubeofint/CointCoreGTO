@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
+import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Route;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
@@ -235,6 +236,87 @@ final class ClientHubReactorAtlas {
         ring(0,5,41,12,3,.27f,0xffcfe9ff,0,.5f);
         ring(0,-45,15,7,15,-.3f,tint,0,.5f);
         rect(-1,-55,2,9,tint);
+    }
+
+    static void flight(GuiGraphics g,Route route,int x,int y,int w,int h,float time,float distance,boolean inbound) {
+        g.enableScissor(x,y,x+w,y+h);
+        g.fillGradient(x,y,x+w,y+h,0xff081529,0xff0a1934);
+        g.flush();
+        var art=new ClientHubReactorAtlas(g,route.tint,time,false);
+        for (int i=1;i<=88;i++) {
+            float px=x+(i*79+i*i*13)%w, py=y+(i*37+i*i*17)%h;
+            art.rect(px,py,1,1,mix(0xff243652,0xffc7eaff,.48f+.4f*(float)sin(time+i)));
+        }
+        var s=g.pose();
+        s.pushPose();
+        s.translate(x+w*.5f,y+h*.5f,0);
+        float scale=min(w/158f,h/120f);
+        s.scale(scale,scale,1);
+        art=new ClientHubReactorAtlas(g,route.tint,time,false);
+        art.planet(route);
+        // The small departure gate and the capsule use the same path for both legs.
+        art.glow(-56,32,28,25,0x904ebaff);
+        art.ring(-56,32,7,17,3,.18f,0xff4471a0,0,1);
+        art.ring(-56,32,5,14,1,.18f,0xff7cffff,0,1);
+        for (int i=0;i<28;i++) {
+            float u=i/28f;
+            art.rect(-56+113*u,32-46*u+25*(float)sin(PI*u),2,1,u<distance?route.tint:0xff546e96);
+        }
+        float f=max(0,min(1,distance)), dx=-56+113*f, dy=32-46*f+25*(float)sin(PI*f);
+        s.pushPose();
+        s.translate(dx,dy,0);
+        s.mulPose(com.mojang.math.Axis.ZP.rotation((float)atan2(-46+25*PI*cos(PI*f),113)));
+        if (inbound) s.scale(-1,-1,1);
+        art=new ClientHubReactorAtlas(g,route.tint,time,false);
+        art.glow(-7,0,16,6,0xc340e6ff);
+        art.rect(-12, -1,8,2,0xff40b9fb);
+        art.rect(-8,-1,4,2,0xffddffff);
+        art.rect(-6,-5,4,10,0xff5682bc);
+        art.rect(-4,-3,6,6,0xff83a8dc);
+        art.rect(-4,-2,10,4,0xfff0f9ff);
+        art.rect(0,-2,3,2,0xff2671a9);
+        art.rect(6,-1,2,2,route.tint);
+        g.flush();
+        s.popPose();
+        s.popPose();
+        g.disableScissor();
+    }
+
+    private void planet(Route route) {
+        int dark=route==Route.HELIOS?0xff932d25:route==Route.BOREAS?0xff193773:0xff174466;
+        glow(14,-9,73,71,(tint&0xffffff)|0x8c000000);
+        if (route==Route.BOREAS) {
+            ring(14,-9,58,14,4,-.33f,0xff436790,.5f,.5f);
+            ring(14,-9,62,17,1,-.33f,0xffa1d5ff,.5f,.5f);
+        }
+        if (route==Route.HELIOS) for (int i=0;i<12;i++)
+            ring(14,-9,40+i%3,40+i%3,1,0,0xffce6a30,i/12f+time*.013f,.058f);
+        // Scanline sphere with a moving sunlit edge, ice belts or islands.
+        for (int j=-35;j<=35;j++) {
+            float y=j/36f, r=(float)sqrt(1-y*y);
+            float wave=(float)sin(j*.32+time*.3)+(float)sin(j*.77)*.42f;
+            int base=mix(dark,tint,.76f+wave*.15f);
+            if (route==Route.HELIOS) base=mix(tint,0xffffef9a,.33f+wave*.18f);
+            if (route==Route.EDEN) base=mix(0xff23639a,0xff35bdd1,.46f+wave*.22f);
+            for (int k=0;k<16;k++) {
+                float u=(k+.5f)/8f-1, x=u*r, z=r*(float)sqrt(1-u*u);
+                float light=min(1,.26f+.63f*z-.58f*x-.37f*y);
+                int surface=base;
+                if (route==Route.EDEN && sin(x*7+time*.19+y*3)+cos(y*8-x*4)+.48*wave>.21)
+                    surface=mix(0xff259576,0xffc0ed82,.52f+.38f*wave);
+                if (route!=Route.HELIOS && abs(y)>.78f+.04f*wave) surface=0xffd5efff;
+                int col=mix(dark,surface,light);
+                rect(14+(k-8)*4.5f*r,-9+j,r*4.5f+.04f,1,col);
+            }
+        }
+        ring(14,-9,36,36,1.3f,0,tint,.31f,.53f);
+        if (route==Route.BOREAS) {
+            ring(14,-9,58,14,4,-.33f,0xff88bde2,0,.5f);
+            ring(14,-9,62,17,1,-.33f,0xffd9faff,0,.5f);
+        }
+        float moonX=14+51*(float)cos(time*.24),moonY=-9+43*(float)sin(time*.24);
+        glow(moonX,moonY,9,9,0x9068cfff);
+        ring(moonX,moonY,3,3,3,0,0xffc4deee,0,1);
     }
 
     private void ship() {

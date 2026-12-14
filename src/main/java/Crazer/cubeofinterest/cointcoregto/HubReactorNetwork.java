@@ -373,6 +373,8 @@ public final class HubReactorNetwork {
         long nextStats;
         long nextVote;
         boolean voting;
+        long nextExpedition;
+        boolean choosing;
 
         Window(UUID project) { this.project = project; }
 
@@ -457,6 +459,40 @@ public final class HubReactorNetwork {
                 send(player, service, w, false, message, w.token, false);
         }
 
+        boolean expedition(ServerPlayer player, HubReactor service) {
+            if (player.connection == null || !HubReactorExpeditionNetwork.supported(player.connection.connection)
+                    || !CHAIN.isRemotePresent(player.connection.connection) || !open(player,service)) return false;
+            HubReactorExpeditionNetwork.send(player,new HubReactorExpeditionNetwork.Update(
+                    windows.get(player).token,true,service.expeditions.panel(player.getUUID())));
+            return true;
+        }
+
+        void expedition(ServerPlayer player, HubReactor service, HubReactorExpeditionNetwork.Request request) {
+            Window w=windows.get(player);
+            long now=service.clock();
+            var plan=service.progress();
+            if (w==null || !w.token.equals(request.window()) || w.expires<=now || plan==null
+                    || !plan.site.id().equals(w.project) || !plan.gateBuilt() || w.choosing
+                    || now<w.nextExpedition || request.sequence()!=w.sequence) return;
+            var panel=service.expeditions.panel(player.getUUID());
+            if (panel==null || !panel.mission().equals(request.mission())) return;
+            w.nextExpedition=now+5;
+            if (request.amount()==0 && panel.phase()==HubReactorExpedition.Phase.VOTE) {
+                w.choosing=true;
+                var route=HubReactorExpedition.ROUTES.get(request.index());
+                service.expeditions.vote(player,request.mission(),route,ok -> {
+                    w.choosing=false;
+                    if (windows.get(player)==w && !player.isRemoved() && player.connection.connection.isConnected())
+                        notify(player,service,ok ? "Голос учтён · "+route.title : "Голос не принят. Проверь время голосования.");
+                });
+            } else if (request.amount()>0 && panel.phase()==HubReactorExpedition.Phase.LOAD
+                    && w.consume(new Action(w.token,request.sequence(),request.index(),request.amount()),now)) {
+                var mat=panel.route().cargo.get(request.index()).item();
+                String message=service.give(player,request.amount(),mat,request.mission());
+                send(player,service,w,false,message,w.token,false);
+            }
+        }
+
         boolean energy(ServerPlayer player, HubReactor service) {
             if (player.connection == null || !HubReactorGridNetwork.supported(player.connection.connection)
                     || !CHAIN.isRemotePresent(player.connection.connection) || !open(player,service)) return false;
@@ -529,6 +565,9 @@ public final class HubReactorNetwork {
                 CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), frame);
             if (plan != null && plan.reactorBuilt() && HubReactorGridNetwork.supported(player.connection.connection))
                 grid(player,service,w,Kind.SYNC);
+            if (plan != null && plan.gateBuilt() && HubReactorExpeditionNetwork.supported(player.connection.connection))
+                HubReactorExpeditionNetwork.send(player,new HubReactorExpeditionNetwork.Update(
+                        w.token,false,service.expeditions.panel(player.getUUID())));
         }
     }
 }

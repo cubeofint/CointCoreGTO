@@ -31,6 +31,13 @@ public final class HubReactorCommands {
                     return status(source);
                 })
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(Commands.literal("expedition").executes(ctx -> {
+                    var source = ctx.getSource();
+                    var service = HubReactor.get(source.getServer());
+                    if (service == null) return 0;
+                    if (source.getEntity() instanceof ServerPlayer player && service.views.expedition(player,service)) return 1;
+                    return reply(source,service.expeditions.status());
+                }))
                 .then(Commands.literal("energy").executes(ctx -> {
                     var source = ctx.getSource();
                     var service = HubReactor.get(source.getServer());
@@ -160,6 +167,7 @@ public final class HubReactorCommands {
                 return reply(source, HubReactorLaunch.status(plan.launch.position()) + " · /project watch");
             reply(source, "Повтор запуска реактора · /project watch");
             reply(source, reactor.grid.status() + " · /project energy");
+            if (plan.gateBuilt()) reply(source,reactor.expeditions.status()+" · /project expedition");
         }
         if (reactor.builder != null) {
             if (site.gui()) {

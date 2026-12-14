@@ -72,6 +72,7 @@ final class HubReactorStore {
                     ) ENGINE=InnoDB
                     """);
         }
+        HubReactorExpeditionStore.initialize(db);
         ready = true;
     }
 
@@ -290,7 +291,8 @@ final class HubReactorStore {
             HubReactorPlan plan = read(db, true);
             if (plan == null) throw new SQLException("No project");
             boolean current = plan.site.id().equals(op.project());
-            if (!current && plan.find(op.project()) == null && !archivedDemo(db, op.project()))
+            boolean expedition = !current && plan.find(op.project()) == null && !archivedDemo(db, op.project());
+            if (expedition && !HubReactorExpeditionStore.known(db,hub,op.project()))
                 throw new SQLException("Unknown project");
             try (PreparedStatement p = db.prepareStatement("SELECT * FROM coint_gto_reactor_delivery WHERE operation_id=?")) {
                 p.setString(1, op.id().toString());
@@ -302,12 +304,12 @@ final class HubReactorStore {
                                 || !op.player().toString().equals(rs.getString("player_uuid"))
                                 || !op.item().equals(rs.getString("item_id")) || op.amount() != rs.getInt("requested")
                                 || accepted < 0 || accepted > op.amount()) throw new SQLException("Conflicting reactor receipt");
-                        return new Result(accepted, plan);
+                        return new Result(accepted, plan, expedition);
                     }
                 }
             }
             // Refund a late, uncommitted hand-in from an earlier stage on the original node.
-            int accepted = current ? plan.accept(op) : 0;
+            int accepted = current ? plan.accept(op) : expedition ? HubReactorExpeditionStore.accept(db,plan,op) : 0;
             try (PreparedStatement p = db.prepareStatement("""
                     INSERT INTO coint_gto_reactor_delivery
                     (operation_id, project_id, node_id, player_uuid, item_id, requested, accepted) VALUES (?,?,?,?,?,?,?)
@@ -333,7 +335,7 @@ final class HubReactorStore {
                     p.executeUpdate();
                 }
                 // Still holding the run lock. A retry of this receipt returns above without rescheduling.
-                if (plan.site.gui() && plan.project == HubReactorChain.REACTOR && plan.complete()) {
+                if (current && plan.site.gui() && plan.project == HubReactorChain.REACTOR && plan.complete()) {
                     try (var p = db.prepareStatement("""
                             INSERT INTO coint_gto_project_launch (run_id, operation_id, starts_ms)
                             VALUES (?,?,UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 + ?)
@@ -347,7 +349,7 @@ final class HubReactorStore {
                     if (plan.launch == null) throw new SQLException("Missing launch receipt");
                 }
             }
-            return new Result(accepted, plan);
+            return new Result(accepted, plan, expedition);
         });
     }
 }
