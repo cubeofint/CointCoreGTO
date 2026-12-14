@@ -11,6 +11,7 @@ import java.util.Set;
 public final class HubProtocol {
     public static final String VERSION = "1";
     public static final ResourceLocation MARKER = channel("hub_lobby");
+    private static final ResourceLocation NATIVE_COSMETICS = ResourceLocation.tryParse("coint_cosmetics:main");
     // Builders may use WorldEdit on the lightweight lobby. Keep the hub marker and channel versions mandatory.
     private static final Set<String> LOBBY_MODS = Set.of("minecraft", "mcp", "forge", CointCoreGTO.MODID, "worldedit");
     private static final Set<String> REQUIRED_MODS = Set.of("minecraft", "forge", CointCoreGTO.MODID);
@@ -34,8 +35,19 @@ public final class HubProtocol {
     }
 
     public static boolean isLobbyConnection(boolean fromTravel, Collection<String> mods, Map<ResourceLocation, String> channels) {
-        return fromTravel && mods.containsAll(REQUIRED_MODS) && LOBBY_MODS.containsAll(mods)
+        return fromTravel && matchesLobby(mods, channels);
+    }
+
+    private static boolean matchesLobby(Collection<String> mods, Map<ResourceLocation, String> channels) {
+        return mods.containsAll(REQUIRED_MODS) && LOBBY_MODS.containsAll(mods)
                 && channels.entrySet().containsAll(LOBBY_CHANNELS.entrySet());
+    }
+
+    // The client registers MARKER too. A singleplayer or LAN server in that JVM
+    // can advertise it alongside the real Coint_UI network. Never swallow its C2S.
+    public static boolean routesWardrobeToLobby(boolean local, Collection<String> mods, Map<ResourceLocation, String> channels) {
+        return !local && VERSION.equals(channels.get(MARKER)) && !channels.containsKey(NATIVE_COSMETICS)
+                && matchesLobby(mods, channels);
     }
 
     public static Map<ResourceLocation, String> matchLobbyChannels(

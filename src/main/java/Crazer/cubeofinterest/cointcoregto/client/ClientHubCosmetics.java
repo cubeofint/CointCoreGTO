@@ -1,7 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubCosmeticLook;
-import Crazer.cubeofinterest.cointcoregto.HubNetwork;
 import net.minecraft.network.Connection;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fml.ModList;
@@ -19,7 +18,7 @@ public final class ClientHubCosmetics {
     private ClientHubCosmetics() {}
 
     public static void receive(Connection connection, UUID player, String encoded) {
-        if (unavailable || ClientHub.connection() != connection || !HubNetwork.isLobby(connection)
+        if (unavailable || ClientHub.connection() != connection || !ClientHubWardrobe.usesLobby(connection)
                 || !ModList.get().isLoaded("coint_ui")) return;
         try {
             if (bindings == null) {

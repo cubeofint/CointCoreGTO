@@ -16,6 +16,39 @@ class HubProtocolTest {
     private static final ResourceLocation GAME_CHANNEL = id("gtolib:configuration");
 
     @Test
+    void wardrobeUsesTheRealLobbyIncludingWorldEdit() {
+        var remote = channels();
+        remote.put(id("cointcoregto:hub_wardrobe"), "1");
+        assertTrue(HubProtocol.routesWardrobeToLobby(false, LOBBY, remote));
+        assertTrue(HubProtocol.routesWardrobeToLobby(false,
+                List.of("minecraft", "forge", "mcp", "worldedit", "cointcoregto"), remote));
+        assertFalse(HubProtocol.routesWardrobeToLobby(true, LOBBY, remote));
+    }
+
+    @Test
+    void nativeWardrobeWinsEvenIfBothNetworksAppearInTheHandshake() {
+        var remote = channels();
+        remote.put(id("cointcoregto:hub_wardrobe"), "1");
+        var game = List.of("minecraft", "forge", "cointcoregto", "coint_ui", "gtocore");
+        assertFalse(HubProtocol.routesWardrobeToLobby(false, game, remote));
+        remote.put(id("coint_cosmetics:main"), "3");
+        assertFalse(HubProtocol.routesWardrobeToLobby(false, LOBBY, remote));
+        assertFalse(HubProtocol.routesWardrobeToLobby(false, game, remote));
+        assertFalse(HubProtocol.routesWardrobeToLobby(true, game, remote));
+        remote.remove(HubProtocol.MARKER);
+        assertFalse(HubProtocol.routesWardrobeToLobby(false, game, remote));
+    }
+
+    @Test
+    void wardrobeDoesNotRedirectOnAnUnverifiedMarker() {
+        assertFalse(HubProtocol.routesWardrobeToLobby(false, LOBBY, Map.of(HubProtocol.MARKER, "1")));
+        assertFalse(HubProtocol.routesWardrobeToLobby(false, List.of(), channels()));
+        var remote = channels();
+        remote.put(HubProtocol.MARKER, "2");
+        assertFalse(HubProtocol.routesWardrobeToLobby(false, LOBBY, remote));
+    }
+
+    @Test
     void acceptsMissingGameplayChannelsOnATravelConnectionToTheLobby() {
         assertTrue(HubProtocol.isLobbyConnection(true, LOBBY, channels()));
         assertEquals(Map.of(), HubProtocol.matchLobbyChannels(channels(), Map.of(GAME_CHANNEL, "ABSENT")));
