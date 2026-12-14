@@ -34,6 +34,7 @@ final class HubReactorLibrary {
         final HubReactorTemplate template;
         final CompoundTag encoded;
         HubReactorMount mount;
+        HubReactorEffects effects=HubReactorEffects.EMPTY;
 
         Entry(UUID id,String name,HubReactorChain project,HubReactorTemplate template) {
             this.id=id;
@@ -78,6 +79,8 @@ final class HubReactorLibrary {
                 var name=checkName(tag.getString("Name"));
                 checkCapacity(template.size());
                 var entry=new Entry(id,name,HubReactorChain.valueOf(tag.getString("Project")),template);
+                if (tag.contains("Effects"))
+                    entry.effects=HubReactorEffects.load(tag.getCompound("Effects")).validate(template.layout());
                 if (tag.contains("Mount")) {
                     entry.mount=HubReactorMount.load(template,tag.getCompound("Mount"));
                     if (overlaps(entry.mount.box)) throw new IOException("Overlapping projects");
@@ -155,6 +158,27 @@ final class HubReactorLibrary {
         return new IllegalArgumentException("Ошибка записи библиотеки. Действие отменено.");
     }
 
+    void updateEffects(Entry e,HubReactorEffects draft) {
+        var old=e.effects;
+        e.effects=old.replace(e.template.layout(),draft);
+        if (!persist()) { e.effects=old;throw writeError(); }
+    }
+
+    List<HubReactorEffectNetwork.Site> scenes(HubReactorPlan current) {
+        var sites=new ArrayList<HubReactorEffectNetwork.Site>();
+        if (unavailable || current==null) return sites;
+        for (var entry:library) {
+            var m=entry.mount;
+            if (m==null || m.removing || entry.effects.layers().isEmpty()) continue;
+            var stage=HubReactorMount.stage(current,m.run,entry.project);
+            if (stage==null) continue;
+            int progress=stage.overall();
+            var layers=entry.effects.layers().stream().filter(l->l.visible(progress)).toList();
+            if (!layers.isEmpty()) sites.add(new HubReactorEffectNetwork.Site(entry.id,entry.template.layout(),m.center,m.turns,layers));
+        }
+        return sites;
+    }
+
     private boolean persist() {
         if (unavailable) return false;
         try {
@@ -167,6 +191,7 @@ final class HubReactorLibrary {
                 tag.putString("Name",e.name);
                 tag.putString("Project",e.project.name());
                 tag.put("Template",e.encoded);
+                if (e.effects.revision()!=0) tag.put("Effects",e.effects.save());
                 if (e.mount!=null) tag.put("Mount",e.mount.save());
                 entries.add(tag);
             }

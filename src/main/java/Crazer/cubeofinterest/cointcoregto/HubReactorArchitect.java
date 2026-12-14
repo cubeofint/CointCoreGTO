@@ -20,6 +20,7 @@ public final class HubReactorArchitect {
     final HubReactorLibrary library;
     private final HubReactor service;
     private final Map<ServerPlayer,Session> sessions=new HashMap<>();
+    private boolean effectsVisible;
 
     record Permit(UUID token,UUID id,UUID run,BlockPos center,int turns,long until) {
         boolean matches(Request r,UUID season,long tick) {
@@ -32,7 +33,7 @@ public final class HubReactorArchitect {
         BlockPos first,second,target;
         UUID capture;
         Permit permit;
-        long expires,nextScan;
+        long expires,nextScan,nextSave;
         boolean complete() { return first!=null && second!=null; }
         void reset() { first=second=target=null;capture=null;permit=null; }
     }
@@ -71,7 +72,43 @@ public final class HubReactorArchitect {
 
     void tick(boolean changing) {
         library.tick(service,changing);
+        if (service.clock()%40==0) syncEffects();
         if (service.clock()%100==0) sessions.entrySet().removeIf(e->e.getKey().hasDisconnected() || e.getValue().expires<service.clock());
+    }
+
+    private void syncEffects() {
+        var sites=library.scenes(service.progress());
+        if (sites.isEmpty() && !effectsVisible) return;
+        effectsVisible=!sites.isEmpty();
+        for (var player:service.server.overworld().players()) {
+            if (!HubReactorEffectNetwork.supported(player.connection.connection)) continue;
+            var nearby=sites.stream().filter(site->player.blockPosition().distSqr(site.center())<224*224).toList();
+            HubReactorEffectNetwork.send(player,new HubReactorEffectNetwork.Snapshot(nearby));
+        }
+    }
+
+    void editEffects(ServerPlayer player,HubReactorEffectNetwork.Edit request) {
+        var id=request.id();
+        try {
+            var e=library.find(id);
+            if (e==null || library.unavailable()) throw new IllegalArgumentException("Чертёж недоступен. Обнови библиотеку.");
+            var m=e.mount;
+            if (m!=null && m.removing) throw new IllegalArgumentException("Дождись завершения разборки.");
+            boolean save=request.draft()!=null;
+            if (save) {
+                var session=sessions.computeIfAbsent(player,k->new Session());
+                if (session.nextSave>service.clock()) throw new IllegalArgumentException("Подожди секунду перед сохранением.");
+                session.nextSave=service.clock()+10;
+                session.expires=service.clock()+20*60*30;
+                library.updateEffects(e,request.draft());
+            }
+            var site=new HubReactorEffectNetwork.Site(id,e.template.layout(),m==null?BlockPos.ZERO:m.center,
+                    m==null?0:m.turns,e.effects.layers());
+            HubReactorEffectNetwork.send(player,new HubReactorEffectNetwork.Reply(id,save?"Эффекты сохранены.":"",
+                    site,m!=null,e.effects.revision(),e.template.preview()));
+        } catch (IllegalArgumentException ex) {
+            HubReactorEffectNetwork.send(player,HubReactorEffectNetwork.Reply.error(id,ex.getMessage()));
+        }
     }
 
     static int open(ServerPlayer player,boolean tool) {

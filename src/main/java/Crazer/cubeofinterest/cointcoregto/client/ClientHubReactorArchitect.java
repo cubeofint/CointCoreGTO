@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.HubReactorArchitectNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorArchitectNetwork.*;
 import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
+import Crazer.cubeofinterest.cointcoregto.HubReactorEffectNetwork;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -248,6 +249,12 @@ public final class ClientHubReactorArchitect extends Screen {
         button(l,base-21,21,20,"‹",()->scroll(-visible)).active=first>0;
         button(l+rail-21,base-21,21,20,"›",()->scroll(visible)).active=first+visible<cards.size();
         if (selected.removing()) return;
+        if (HubReactorEffectNetwork.supported(connection))
+            button(l+25,base-21,rail-50,21,"Эффекты",()->{
+                var editor=new ClientHubReactorEffectEditor(this,selected);
+                minecraft.setScreen(editor);
+                editor.load();
+            }).primary();
         int start=l+rail+12;
         int split=r-Math.min(104,(r-start)*43/100);
         if (selected.mounted()) {
@@ -273,8 +280,9 @@ public final class ClientHubReactorArchitect extends Screen {
             label(g,"3    Введите название и укажите мировой проект.",l+12,yy+54,r-l-24,TEXT,false);
             return;
         }
-        label(g,(first+1)+"–"+Math.min(first+visible,panel.cards().size())+" / "+panel.cards().size(),
-                l+26,base-15,rail-52,MUTED,false);
+        if (selected.removing() || !HubReactorEffectNetwork.supported(connection))
+            label(g,(first+1)+"–"+Math.min(first+visible,panel.cards().size())+" / "+panel.cards().size(),
+                    l+26,base-15,rail-52,MUTED,false);
         int left=l+rail+7,span=r-left-14;
         box(g,left,top,r-left,base-top,CARD);
         int accent=selected.project().tint;

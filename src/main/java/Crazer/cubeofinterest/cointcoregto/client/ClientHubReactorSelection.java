@@ -63,6 +63,7 @@ public final class ClientHubReactorSelection {
         if (mc.screen!=null || !equipped(mc)) return;
         event.setCanceled(true);
         event.setSwingHand(false);
+        if (ClientHubReactorEffects.previewing()) return;
         if (mc.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK) {
             var action=event.isAttack()?Action.FIRST:mc.player.isShiftKeyDown()?Action.TARGET:Action.SECOND;
             request(Request.simple(action,hit.getBlockPos()));

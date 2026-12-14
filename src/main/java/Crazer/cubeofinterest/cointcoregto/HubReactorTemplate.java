@@ -57,6 +57,15 @@ public final class HubReactorTemplate {
     public int height() { return layout.height(); }
     public int depth() { return layout.depth(); }
     public int size() { return cells.length; }
+    Layout layout() { return layout; }
+
+    // A compact silhouette for the editor. No block data or textures cross the wire.
+    int[] preview() {
+        int[] sample=new int[Math.min(cells.length,1024)];
+        for (int i=0;i<sample.length;i++)
+            sample[i]=cells[sample.length==1?0:i*(cells.length-1)/(sample.length-1)];
+        return sample;
+    }
     public BlockPos min(BlockPos base, int turns) { return layout.min(base, turns); }
     public BlockPos max(BlockPos base, int turns) { return layout.max(base, turns); }
 
@@ -212,8 +221,8 @@ public final class HubReactorTemplate {
         return new IllegalArgumentException("Допустим поворот на 0, 90, 180 или 270 градусов.");
     }
 
-    record Layout(int width, int height, int depth) {
-        Layout {
+    public record Layout(int width, int height, int depth) {
+        public Layout {
             if (width < 1 || height < 1 || depth < 1 || width > MAX_AXIS || height > MAX_AXIS || depth > MAX_AXIS)
                 throw new IllegalArgumentException("Длина, ширина и высота должны быть от 1 до 64 блоков.");
             if (width * height * depth > MAX_VOLUME)
