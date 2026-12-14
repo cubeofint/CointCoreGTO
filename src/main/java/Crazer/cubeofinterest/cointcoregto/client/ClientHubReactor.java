@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork;
+import Crazer.cubeofinterest.cointcoregto.HubReactorRules;
 import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition;
 import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Panel;
 import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Route;
@@ -81,15 +82,18 @@ public final class ClientHubReactor extends Screen {
     private final Control[] choices = new Control[HubReactorGrid.OPTIONS.size()];
     private static Connection miningServer;
     private static long miningUntil;
+    private static int miningPercent;
 
-    public static void mining(Connection connection, int millis) {
+    public static void mining(Connection connection, int millis,int percent) {
         if (connection != ClientHub.connection() || !connection.isConnected()) return;
+        miningPercent=percent;
         miningServer = connection;
         miningUntil = Util.getMillis() + millis;
     }
 
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        ClientHubReactorAdmin.reset();
         miningServer = null;
         miningUntil = 0;
     }
@@ -97,7 +101,7 @@ public final class ClientHubReactor extends Screen {
     @SubscribeEvent
     public static void miningSpeed(PlayerEvent.BreakSpeed event) {
         if (miningServer != null && miningServer == ClientHub.connection() && event.getEntity() == Minecraft.getInstance().player
-                && Util.getMillis() < miningUntil && event.getNewSpeed() > 0) event.setNewSpeed(event.getNewSpeed() * 1.25f);
+                && Util.getMillis() < miningUntil && event.getNewSpeed() > 0) event.setNewSpeed(event.getNewSpeed() * (1+miningPercent/100f));
     }
 
     private ClientHubReactor(Connection connection, Frame frame) {
@@ -369,7 +373,7 @@ public final class ClientHubReactor extends Screen {
         HubReactorNetwork.request(view, selected, amount);
     }
 
-    private static void box(GuiGraphics g, int x, int y, int w, int h, int color) {
+    static void box(GuiGraphics g, int x, int y, int w, int h, int color) {
         g.fill(x+2, y, x+w-2, y+h, color);
         g.fill(x+1, y+1, x+2, y+h-1, color);
         g.fill(x+w-2, y+1, x+w-1, y+h-1, color);
@@ -483,7 +487,23 @@ public final class ClientHubReactor extends Screen {
         super.render(g,mouseX,mouseY,delta);
     }
 
-    private int goal(Material mat) { return view.project().goal(mat,view.demo()); }
+    private int goal(Material mat) { return view.rules().goal(view.project(),mat,view.side()); }
+    private int points(Material mat, int side, int amount) {
+        return (int)(10000L*amount/view.rules().goal(view.project(),mat,side));
+    }
+    private HubReactorRules powerRules() { return grid!=null && grid.rules()!=null ? grid.rules() : view.rules(); }
+    private HubReactorRules routeRules() { return mission!=null && mission.rules()!=null ? mission.rules() : view.rules(); }
+
+    private void quantity(GuiGraphics g,String value,int x,int y,int color,int width) {
+        var label=Component.literal(value).withStyle(ClientHubTabFonts.body());
+        int pixels=font.width(label);
+        float scale=Math.min(1f,(float)width/Math.max(1,pixels));
+        g.pose().pushPose();
+        g.pose().translate(x+width-pixels*scale,y+4-4*scale,0);
+        g.pose().scale(scale,scale,1);
+        g.drawString(font,label,0,0,color,false);
+        g.pose().popPose();
+    }
 
     private void heading(GuiGraphics g, int top) {
         boolean detail = !overview && directory != null;
@@ -581,11 +601,11 @@ public final class ClientHubReactor extends Screen {
 
     private void updateEnergy() {
         for (var bonus : HubReactorGrid.OPTIONS)
-            choices[bonus.ordinal()].active = voting() && ticks >= votingUntil && grid.mine() != bonus;
+            choices[bonus.ordinal()].active = voting() && ticks >= votingUntil && grid.mine() != bonus && powerRules().percent(bonus)>0;
     }
 
     private void cast(Bonus b) {
-        if (!voting() || ticks < votingUntil || grid.mine() == b) return;
+        if (!voting() || ticks < votingUntil || grid.mine() == b || powerRules().percent(b)==0) return;
         votingUntil = ticks+80;
         voteNoticeUntil = 0;
         HubReactorGridNetwork.vote(new HubReactorGridNetwork.Vote(directory.current().window(),grid.round(),b));
@@ -621,7 +641,7 @@ public final class ClientHubReactor extends Screen {
         var active = live && grid.phase()==Phase.ACTIVE ? grid.counts().winner(grid.round()) : null;
         int tint = active == null ? BLUE : active.tint;
         boolean built = directory.started() && (view.project() != HubReactorChain.REACTOR || view.overall()==10000);
-        int charge = grid==null ? 0 : grid.charge(HubReactorGrid.timing(view.demo()),leftMs);
+        int charge = grid==null ? 0 : grid.charge(powerRules().grid(),leftMs);
         box(g,left,top,rail,bottom-top,0xff10213a);
         label(g,small ? "Заряд" : "Заряд реактора",left+8,top+9,TEXT,rail-50,false);
         label(g,live ? pct(charge + 50) : "—",left+rail-45,top+9,tint,37,true);
@@ -647,8 +667,8 @@ public final class ClientHubReactor extends Screen {
         else if (!live) note = "Обновляем состояние реактора";
         else note = switch (grid.phase()) {
             case VOTE -> (small ? "Один бонус на " : "Выберите общий бонус для всех на ")
-                    + (view.demo() ? "90 секунд" : "12 часов");
-            case ACTIVE -> active == null ? "" : active.title+"  "+active.amount+"  ·  для всех игроков";
+                    + HubReactorGrid.timer(powerRules().grid().boost());
+            case ACTIVE -> active == null ? "" : active.title+"  "+powerRules().amount(active)+"  ·  для всех игроков";
             case CHARGE, SKIPPED -> "До нового голосования";
         };
         label(g,note,cols+3,top+19,MUTED,inner-6,false);
@@ -708,7 +728,7 @@ public final class ClientHubReactor extends Screen {
             a+=25;
         }
         int end = left+wide-9;
-        label(g,b.title+"  "+b.amount,a,y0,TEXT,end-a-62,false);
+        label(g,b.title+"  "+powerRules().amount(b),a,y0,TEXT,end-a-62,false);
         label(g,winner ? "Активен" : mine ? "Мой голос" : pct(ratio+50),end-64,y0,accent,64,true);
         label(g,b.description,a,y0+(compact?11:14),MUTED,end-a-34,false);
         label(g,num(n),end-32,y0+(compact?11:14),TEXT,32,true);
@@ -762,7 +782,7 @@ public final class ClientHubReactor extends Screen {
     private void updateFlight() {
         boolean ready=mission!=null && !stale() && ticks>=flightWait;
         for (int i=0;i<3;i++) flightRows[i].active=loading() || ready && mission.route()==null && flightLeft()>0
-                && mission.mine()!=HubReactorExpedition.ROUTES.get(i);
+                && mission.mine()!=HubReactorExpedition.ROUTES.get(i) && routeRules().percent(HubReactorExpedition.ROUTES.get(i))>0;
         if (give==null || !loading()) return;
         int limit=capacity(cargoIndex);
         cargoQty=Math.min(limit,Math.max(1,cargoQty));
@@ -798,8 +818,8 @@ public final class ClientHubReactor extends Screen {
             case LOAD -> view.side()<0 ? "Сдача груза доступна на Normal и Expert" :
                     !view.blocked().isBlank() ? view.blocked() :
                     mission.remaining(view.demo(),view.side(),cargoIndex)==0 ? "Квота закрыта" : "В наличии  "+stock(cargoIndex);
-            case OUTBOUND, RETURN -> "После возвращения   /   "+route.effect;
-            case REWARD -> "Normal + Expert   /   "+route.effect;
+            case OUTBOUND, RETURN -> "После возвращения   /   "+routeRules().effect(route);
+            case REWARD -> "Normal + Expert   /   "+routeRules().effect(route);
         };
     }
 
@@ -819,15 +839,15 @@ public final class ClientHubReactor extends Screen {
         g.fill(x+10,y+34,x+w-10,y+35,BORDER);
         box(g,x+10,y+43,rail,bottom-y-43,0xff11223b);
         label(g,route.title,x+18,y+52,color,rail-16,false);
-        if (!shortView) label(g,loading()?route.effect:route.destination,x+18,y+67,MUTED,rail-16,false);
+        if (!shortView) label(g,loading()?routeRules().effect(route):route.destination,x+18,y+67,MUTED,rail-16,false);
         int top=y+(shortView?68:83);
-        var timing=HubReactorExpedition.timing(view.demo());
+        var timing=routeRules().flight();
         boolean inbound=mission!=null && mission.phase()==HubReactorExpedition.Phase.RETURN;
         boolean reward=mission!=null && mission.phase()==HubReactorExpedition.Phase.REWARD;
         float portion=vote || loading() || reward ? 0 : inbound ? remain/(float)timing.leg() : 1-remain/(float)timing.leg();
         ClientHubReactorAtlas.flight(g,route,x+11,top,rail-2,bottom-top-25,(Util.getMillis()-started)/1000f,portion,inbound);
         String duration=HubReactorGrid.timer(timing.reward());
-        String foot=shortView ? loading() ? route.effect : "Бонус "+duration : "Действие бонуса   "+duration;
+        String foot=shortView ? loading() ? routeRules().effect(route) : "Бонус "+duration : "Действие бонуса   "+duration;
         label(g,foot,x+17,bottom-16,MUTED,rail-14,false);
         String heading=mission==null?"Маршруты":mission.phase().title;
         label(g,heading,left,y+47,stale()?MUTED:TEXT,wide-60,false);
@@ -850,13 +870,15 @@ public final class ClientHubReactor extends Screen {
             label(g,route.title+(chosen?"  •":""),l+8,middle-12,color,wide-79,false);
             label(g,n,l+wide-78,middle-12,chosen?TEXT:MUTED,70,true);
             boolean showCargo=wide>=288 && high>=52;
-            label(g,route.effect,l+8,middle+1,TEXT,wide-(showCargo?147:16),false);
+            label(g,routeRules().effect(route),l+8,middle+1,TEXT,wide-(showCargo?147:16),false);
             if (showCargo) {
                 for (int k=0;k<3;k++) {
                     var supply=route.cargo.get(k);
                     int at=l+wide-138+k*44;
                     g.renderItem(icons.get(supply.item().ordinal()),at,middle-3);
-                    label(g,""+supply.goal(view.demo()),at+17,middle+1,MUTED,24,false);
+                    int normal=routeRules().cargo(route,k,0), expert=routeRules().cargo(route,k,1);
+                    int side=view.side()<0 ? 0 : view.side();
+                    quantity(g,""+(side==0?normal:expert),at+17,middle+1,normal==expert?MUTED:side==0?BLUE:GOLD,25);
                 }
             }
             bar(g,l+8,top+high-5,wide-16,2,mission==null || mission.totalVotes()==0?0:
@@ -864,24 +886,24 @@ public final class ClientHubReactor extends Screen {
         } else if (loading()) {
             var supply=route.cargo.get(i);
             var mat=supply.item();
-            int goal=supply.goal(view.demo());
             g.renderItem(icons.get(mat.ordinal()),l+6,middle-8);
             label(g,mat.label,l+28,middle-13,TEXT,wide-32,false);
             for (int side=0;side<2;side++) {
+                int goal=routeRules().cargo(route,i,side);
                 int units=mission.amount(side,i), col=(wide-32)/2, at=l+28+side*col;
                 String prefix=wide<245 ? (side==0?"N ":"E ") : (side==0?"Normal  ":"Expert  ");
                 int tint=side==0?BLUE:GOLD;
-                label(g,prefix+units+"/"+goal,at,middle,tint,col-4,false);
-                bar(g,at,top+high-5,col-6,2,units*10000/goal,tint);
+                quantity(g,prefix+units+"/"+goal,at,middle,tint,col-4);
+                bar(g,at,top+high-5,col-6,2,(int)(units*10000L/goal),tint);
             }
         } else {
-            var timing=HubReactorExpedition.timing(view.demo());
+            var timing=routeRules().flight();
             int step=mission.phase().ordinal()-HubReactorExpedition.Phase.OUTBOUND.ordinal();
             int length=i==2?timing.reward():timing.leg();
             int fraction=i<step?10000:i>step?0:(int)(10000L*(length-Math.min(length,flightLeft()))/length);
             if (i==2 && step==2) fraction=10000-fraction;
             String name=i==0?"Перелёт":i==1?"Возвращение":step==2?"Осталось":"Бонус";
-            String desc=i==0?"Врата  →  "+route.title:i==1?route.title+"  →  Врата":route.effect;
+            String desc=i==0?"Врата  →  "+route.title:i==1?route.title+"  →  Врата":routeRules().effect(route);
             label(g,name,l+8,middle-12,i==step?color:TEXT,wide-61,false);
             label(g,i<step?"Готово":i>step?HubReactorGrid.timer(length):pct(fraction),l+wide-60,middle-12,i<step?GREEN:MUTED,52,true);
             label(g,desc,l+8,middle+1,MUTED,wide-16,false);
@@ -999,10 +1021,12 @@ public final class ClientHubReactor extends Screen {
             for (Material mat : MATERIALS) {
                 int i = mat.ordinal(), row = upper+(meter-upper)*i/5, hh = (meter-upper)/5;
                 box(g,l+7,row,area-14,hh-1,0xff0a172b);
-                label(g,mat.label,l+13,row+hh/2-4,TEXT,area-91,false);
-                label(g,"× "+num(focus.goal(mat,view.demo())),right-80,row+hh/2-4,focus.tint,67,true);
+                int col=Math.min(71,area/4);
+                label(g,mat.label,l+13,row+hh/2-4,TEXT,area-2*col-26,false);
+                for (int side=0;side<2;side++) quantity(g,num(view.rules().goal(focus,mat,side)),
+                        right-12-(2-side)*col,row+hh/2-4,side==0?BLUE:GOLD,col-3);
             }
-            label(g,"Для каждого сервера",l+10,meter+8,MUTED,area-20,false);
+            label(g,"Normal  /  Expert",l+10,meter+8,MUTED,area-20,false);
             return;
         }
         int bottom = meter-(small ? 0 : h<310 ? 17 : 30);
@@ -1172,12 +1196,12 @@ public final class ClientHubReactor extends Screen {
                 label(g,mat.label,left+pad,baseline,TEXT,w-32-3*col-pad,false);
                 label(g,num(v.normal()),end-3*col,baseline,BLUE,col,true);
                 label(g,num(v.expert()),end-2*col,baseline,GOLD,col,true);
-                label(g,num(view.project().points(mat,view.demo(),v.total(2))),end-col,baseline,GREEN,col,true);
-                if (over) tooltip = mat.label + "  ·  " + num(view.project().points(mat,view.demo(),1)) + " очк. за 1 шт.";
+                label(g,num(points(mat,0,v.normal())+points(mat,1,v.expert())),end-col,baseline,GREEN,col,true);
+                if (over) tooltip = mat.label + "  ·  10 000 очк. за полную квоту сервера";
             } else if (history && i < stats.history().size()) {
                 var payment = stats.history().get(i);
                 Material mat = MATERIALS[payment.material()];
-                int points = view.project().points(mat,view.demo(),payment.amount());
+                int points = points(mat,payment.side(),payment.amount());
                 box(g,left,top,w-20,stride-2,over?0xff1a3353:0xff111f36);
                 label(g,DATE.format(Instant.ofEpochMilli(payment.time())),left+7,baseline,MUTED,66,false);
                 label(g,payment.side()==0?"Normal":"Expert",left+76,baseline,payment.side()==0?BLUE:GOLD,44,false);
@@ -1269,12 +1293,13 @@ public final class ClientHubReactor extends Screen {
             box(g,left,top,width,height,chosen ? 0xff568fff : over ? 0xff486891 : BORDER);
             box(g,left+1,top+1,width-2,height-2,chosen ? 0xff193766 : over ? 0xff1b304d : 0xff111f36);
             if (!icons.get(row).isEmpty()) g.renderItem(icons.get(row),left+6,middle-8);
-            int col = numberWidth(), need = goal(MATERIALS[row]);
+            int col = numberWidth();
             label(g,MATERIALS[row].label,left+27,middle-4,chosen?TEXT:0xffd0ddee,width-2*col-31,false);
             for(int i=0;i<2;i++) {
+                int need=view.rules().goal(view.project(),MATERIALS[row],i);
                 int v = view.rows().get(row).amount(i), at = left+width-(2-i)*col;
-                label(g,v+" / "+need,at,middle-6,v==need?GREEN:i==0?BLUE:GOLD,col-7,true);
-                bar(g,at+4,middle+5,col-11,2,v*10000/need,i==0?BLUE:GOLD);
+                quantity(g,v+" / "+need,at,middle-6,v==need?GREEN:i==0?BLUE:GOLD,col-7);
+                bar(g,at+4,middle+5,col-11,2,(int)(v*10000L/need),i==0?BLUE:GOLD);
             }
         }
     }

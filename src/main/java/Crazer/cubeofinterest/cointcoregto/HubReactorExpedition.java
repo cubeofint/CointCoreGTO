@@ -61,9 +61,14 @@ public final class HubReactorExpedition {
         return left > 0 ? new Flight(Phase.REWARD,(int)left) : null;
     }
 
-    // Dropped experience is integral. Preserve the 20% expectation even for drops below five.
+    // Retain the five-outcome roll used by the original 20% bonus.
     static int boostedExperience(int amount, int roll) {
-        return (int)Math.min(Integer.MAX_VALUE,amount+amount/5L+(roll<amount%5 ? 1 : 0));
+        return boostedExperience(amount,20,roll*20);
+    }
+
+    static int boostedExperience(int amount, int percent, int roll) {
+        long gain = (long)amount*percent;
+        return (int)Math.min(Integer.MAX_VALUE,amount+gain/100+(roll<gain%100?1:0));
     }
 
     static Route winner(long round, List<Integer> votes) {
@@ -80,20 +85,27 @@ public final class HubReactorExpedition {
     }
 
     public record Panel(UUID mission, long round, Phase phase, int left, Route route, Route mine,
-                        List<Integer> votes, List<Integer> amounts) {
+                        List<Integer> votes, List<Integer> amounts, HubReactorRules rules) {
+        public Panel(UUID mission, long round, Phase phase, int left, Route route, Route mine,
+                     List<Integer> votes, List<Integer> amounts) {
+            this(mission,round,phase,left,route,mine,votes,amounts,null);
+        }
         public Panel {
             votes = List.copyOf(votes);
             amounts = List.copyOf(amounts);
-            if (round < 0 || left < 0 || left > FULL.reward || (phase==Phase.VOTE) != (route==null)
+            if (round < 0 || left < 0 || left > (rules==null ? FULL.reward : 604800000) || (phase==Phase.VOTE) != (route==null)
                     || votes.size()!=3 || amounts.size()!=6 || votes.stream().anyMatch(n -> n<0)
                     || votes.stream().mapToLong(Integer::longValue).sum() > Integer.MAX_VALUE
-                    || amounts.stream().anyMatch(n -> n<0 || n>512))
+                    || amounts.stream().anyMatch(n -> n<0 || n>(rules==null ? 512 : HubReactorRules.CAP)))
                 throw new IllegalArgumentException("Invalid expedition data");
         }
         public int totalVotes() { return votes.get(0)+votes.get(1)+votes.get(2); }
         public int amount(int side, int index) { return amounts.get(3*side+index); }
         public int remaining(boolean demo, int side, int index) {
-            return Math.max(0,route.cargo.get(index).goal(demo)-amount(side,index));
+            return Math.max(0,goal(demo,side,index)-amount(side,index));
+        }
+        private int goal(boolean demo, int side, int index) {
+            return rules==null ? route.cargo.get(index).goal(demo) : rules.cargo(route,index,side);
         }
         public int missing(boolean demo) {
             int sum = 0;
@@ -102,7 +114,7 @@ public final class HubReactorExpedition {
         }
         public int progress(boolean demo, int side) {
             int total = 0;
-            for (int i=0;i<3;i++) total += 10000*amount(side,i)/route.cargo.get(i).goal(demo);
+            for (int i=0;i<3;i++) total += (int)(10000L*amount(side,i)/goal(demo,side,i));
             return Math.min(10000,total/3);
         }
         public int limit(boolean demo, int side, int index, int stock) {
@@ -118,7 +130,7 @@ public final class HubReactorExpedition {
         }
         Panel panel(UUID who) {
             return new Panel(summary.mission,summary.round,summary.phase,left(),summary.route,
-                    choices.get(who),summary.votes,summary.amounts);
+                    choices.get(who),summary.votes,summary.amounts,summary.rules);
         }
     }
 }

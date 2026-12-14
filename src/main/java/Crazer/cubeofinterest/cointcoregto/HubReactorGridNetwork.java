@@ -73,31 +73,34 @@ public final class HubReactorGridNetwork {
             b.writeVarInt(panel.counts().mining());
             b.writeBoolean(panel.mine() != null);
             if (panel.mine() != null) b.writeEnum(panel.mine());
+            if (panel.rules()!=null) b.writeUtf(panel.rules().serialize(),1024);
         }
         static Update decode(FriendlyByteBuf b) {
             var window = b.readUUID();
             var kind = b.readEnum(Kind.class);
             if (!b.readBoolean()) return new Update(window, kind, null);
             return new Update(window,kind,new Panel(b.readVarLong(),b.readEnum(Phase.class),b.readVarInt(),
-                    new Counts(b.readVarInt(),b.readVarInt(),b.readVarInt()),b.readBoolean() ? b.readEnum(Bonus.class) : null));
+                    new Counts(b.readVarInt(),b.readVarInt(),b.readVarInt()),b.readBoolean() ? b.readEnum(Bonus.class) : null,
+                    b.isReadable()?HubReactorRules.parse(b.readUtf(1024)):null));
         }
     }
 
-    record Mining(int millis) {
+    record Mining(int millis,int percent) {
+        Mining(int millis) { this(millis,25); }
         Mining {
-            if (millis < 0 || millis > 15000) throw new DecoderException("Invalid grid heartbeat");
+            if (millis < 0 || millis > 15000 || percent<0 || percent>200) throw new DecoderException("Invalid grid heartbeat");
         }
-        void encode(FriendlyByteBuf b) { b.writeVarInt(millis); }
-        static Mining decode(FriendlyByteBuf b) { return new Mining(b.readVarInt()); }
+        void encode(FriendlyByteBuf b) { b.writeVarInt(millis); if (percent!=25) b.writeVarInt(percent); }
+        static Mining decode(FriendlyByteBuf b) { return new Mining(b.readVarInt(),b.isReadable()?b.readVarInt():25); }
     }
 
     public static void vote(Vote vote) { CHANNEL.sendToServer(vote); }
     static void send(ServerPlayer p, Update data) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> p),data);
     }
-    static void mining(ServerPlayer player, int millis) {
+    static void mining(ServerPlayer player, int millis,int percent) {
         if (supported(player.connection.connection))
-            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),new Mining(millis));
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),new Mining(millis,percent));
     }
     private static void handle(Vote vote, Supplier<NetworkEvent.Context> context) {
         var ctx = context.get();
@@ -120,7 +123,7 @@ public final class HubReactorGridNetwork {
     private static void prediction(Mining data, Supplier<NetworkEvent.Context> context) {
         var ctx = context.get();
         var connection = ctx.getNetworkManager();
-        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHubReactor.mining(connection,data.millis)));
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientHubReactor.mining(connection,data.millis,data.percent)));
         ctx.setPacketHandled(true);
     }
 }

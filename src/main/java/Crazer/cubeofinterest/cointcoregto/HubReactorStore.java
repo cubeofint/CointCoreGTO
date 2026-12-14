@@ -14,11 +14,13 @@ final class HubReactorStore {
     @FunctionalInterface interface Connections { Connection open() throws SQLException; }
     private final Connections connections;
     private final String hub, normal, expert;
+    final HubReactorRulesStore rules;
     private boolean ready;
 
     HubReactorStore(Connections connections, String hub, String normal, String expert) {
         this.connections = connections;
         this.hub = hub;
+        this.rules = new HubReactorRulesStore(this,hub);
         this.normal = normal;
         this.expert = expert;
     }
@@ -73,6 +75,7 @@ final class HubReactorStore {
                     """);
         }
         HubReactorExpeditionStore.initialize(db);
+        HubReactorRulesStore.initialize(db);
         ready = true;
     }
 
@@ -176,7 +179,7 @@ final class HubReactorStore {
 
     HubReactorScores scores(HubReactorPlan plan) throws SQLException {
         return transaction(db -> {
-            var scores = new HubReactorScores(plan.site.demo(), plan.project);
+            var scores = new HubReactorScores(plan.rules, plan.project);
             try (var p = db.prepareStatement("""
                     SELECT d.node_id,d.player_uuid,d.item_id,d.accepted,d.recorded_at,
                            a.player_name,a.team_id,a.team_name
@@ -220,7 +223,8 @@ final class HubReactorStore {
         Site site = site(db, true, lock);
         if (site == null) site = site(db, false, lock);
         if (site == null) return null;
-        HubReactorPlan plan = new HubReactorPlan(site, normal, expert);
+        HubReactorPlan plan = new HubReactorPlan(site, normal, expert, site.gui()
+                ? rules.read(db,site.demo()).rules() : HubReactorRules.defaults(site.demo()), null);
         if (site.gui()) {
             try (var q = db.prepareStatement("SELECT stage_no,stage_key,project_id FROM coint_gto_project_stages " +
                     "WHERE run_id=? ORDER BY stage_no")) {

@@ -39,7 +39,8 @@ public final class HubReactor {
     final MinecraftServer server;
     final HubConfig.Settings settings;
     final HubReactorSite builder;
-    private final HubReactorStore store;
+    final HubReactorStore store;
+    final HubReactorAdmin admin = new HubReactorAdmin();
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(64), task -> {
                 Thread thread = new Thread(task, "CointCoreGTO-Reactor");
@@ -111,6 +112,7 @@ public final class HubReactor {
     }
 
     private void update() {
+        admin.tick(this);
         tick++;
         if (progress != null && progress.launch != null && progress.project == HubReactorChain.REACTOR
                 && !progress.run.equals(announced)) announceLaunch(progress);
@@ -152,6 +154,11 @@ public final class HubReactor {
         return service == null ? null : service.grid.bonus;
     }
 
+    static int gridPercent(HubReactorGrid.Bonus bonus) {
+        var service=active;
+        return service==null ? 0 : service.grid.activeRules.percent(bonus);
+    }
+
     boolean fresh() { return tick - lastRead <= 320; }
 
     @SubscribeEvent
@@ -166,9 +173,13 @@ public final class HubReactor {
     public static void onMining(PlayerEvent.BreakSpeed event) {
         if (event.getEntity() instanceof ServerPlayer player && get(player.server) != null
                 && gridBonus() == HubReactorGrid.Bonus.MINING && event.getNewSpeed() > 0)
-            event.setNewSpeed(event.getNewSpeed() * 1.25f);
+            event.setNewSpeed(event.getNewSpeed() * (1+gridPercent(HubReactorGrid.Bonus.MINING)/100f));
     }
     long clock() { return tick; }
+    void refreshRules() {
+        nextRead=0;
+        expeditions.refresh();
+    }
     HubReactorPlan progress() { return progress; }
 
     // Load only while a stats tab is being viewed. Coalesce all viewers on this node.

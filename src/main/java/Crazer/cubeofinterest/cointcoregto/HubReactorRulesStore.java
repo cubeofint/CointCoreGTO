@@ -1,0 +1,104 @@
+package Crazer.cubeofinterest.cointcoregto;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.UUID;
+
+/** All nodes share revisions. The same run lock serializes editing, payment and stage transitions. */
+final class HubReactorRulesStore {
+    private final HubReactorStore store;
+    private final String hub;
+    HubReactorRulesStore(HubReactorStore store, String hub) {
+        this.store=store;
+        this.hub=hub;
+    }
+    static void initialize(Connection db) throws SQLException {
+        try (var s=db.createStatement()) {
+            s.executeUpdate("""
+                CREATE TABLE IF NOT EXISTS coint_gto_project_rules (
+                    hub_id VARCHAR(64) NOT NULL, demo BOOLEAN NOT NULL, revision BIGINT NOT NULL,
+                    payload VARCHAR(1024) NOT NULL, author CHAR(36) NOT NULL,
+                    edited_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3),
+                    PRIMARY KEY(hub_id,demo,revision)
+                ) ENGINE=InnoDB
+                """);
+            s.executeUpdate("""
+                CREATE TABLE IF NOT EXISTS coint_gto_project_cycles (
+                    cycle_id CHAR(36) PRIMARY KEY, round_no BIGINT NOT NULL, offset_ms BIGINT NOT NULL,
+                    payload VARCHAR(1024) NOT NULL
+                ) ENGINE=InnoDB
+                """);
+        }
+    }
+
+    record Version(long revision, HubReactorRules rules) {}
+    record Result(Version current, int completed, String error) {}
+
+    Version read(Connection db, boolean demo) throws SQLException {
+        try (var q=db.prepareStatement("""
+                SELECT revision,payload FROM coint_gto_project_rules WHERE hub_id=? AND demo=?
+                ORDER BY revision DESC LIMIT 1
+                """)) {
+            q.setString(1,hub);
+            q.setBoolean(2,demo);
+            try (var r=q.executeQuery()) {
+                return r.next() ? new Version(r.getLong(1),HubReactorRules.parse(r.getString(2)))
+                        : new Version(0,HubReactorRules.defaults(demo));
+            }
+        }
+    }
+
+    Result edit(boolean demo, long expected, HubReactorRules proposed, UUID actor) throws SQLException {
+        return store.transaction(db -> {
+            var active=store.read(db,proposed!=null);
+            if (active!=null && (!active.site.gui() || active.site.demo()!=demo)) active=null;
+            int done=active==null ? 0 : active.project.ordinal()+(active.complete()?1:0);
+            var prior=read(db,demo);
+            if (proposed==null) return new Result(prior,done,"");
+            if (prior.revision()!=expected) return new Result(prior,done,"Версия изменилась. Обновите данные.");
+            if (prior.rules().equals(proposed)) return new Result(prior,done,"");
+            if (active!=null) {
+                String error=proposed.validate(active);
+                if (error.isEmpty() && active.gateBuilt())
+                    error=HubReactorExpeditionStore.validate(db,active,proposed);
+                if (!error.isEmpty()) return new Result(prior,done,error);
+            }
+            // Append-only for audit. The unique key also handles a race before the first run exists.
+            try (var q=db.prepareStatement("""
+                    INSERT INTO coint_gto_project_rules(hub_id,demo,revision,payload,author) VALUES(?,?,?,?,?)
+                    """)) {
+                q.setString(1,hub);
+                q.setBoolean(2,demo);
+                q.setLong(3,expected+1);
+                q.setString(4,proposed.serialize());
+                q.setString(5,actor.toString());
+                q.executeUpdate();
+            }
+            return new Result(new Version(expected+1,proposed),done,"");
+        });
+    }
+
+    // One schedule per reactor run and one snapshot per flight. Existing v1 cycles use their original defaults.
+    record Cycle(long round, long offset, HubReactorRules rules) {}
+    static Cycle cycle(Connection db, UUID id, boolean demo) throws SQLException {
+        try (var q=db.prepareStatement("SELECT round_no,offset_ms,payload FROM coint_gto_project_cycles WHERE cycle_id=?")) {
+            q.setString(1,id.toString());
+            try (var r=q.executeQuery()) {
+                return r.next() ? new Cycle(r.getLong(1),r.getLong(2),HubReactorRules.parse(r.getString(3)))
+                        : new Cycle(0,0,HubReactorRules.defaults(demo));
+            }
+        }
+    }
+    static void pin(Connection db, UUID id, Cycle cycle) throws SQLException {
+        try (var q=db.prepareStatement("""
+                INSERT INTO coint_gto_project_cycles(cycle_id,round_no,offset_ms,payload) VALUES(?,?,?,?)
+                ON DUPLICATE KEY UPDATE round_no=VALUES(round_no),offset_ms=VALUES(offset_ms),payload=VALUES(payload)
+                """)) {
+            q.setString(1,id.toString());
+            q.setLong(2,cycle.round());
+            q.setLong(3,cycle.offset());
+            q.setString(4,cycle.rules().serialize());
+            q.executeUpdate();
+        }
+    }
+}

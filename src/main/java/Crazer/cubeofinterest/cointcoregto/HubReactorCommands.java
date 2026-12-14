@@ -31,6 +31,12 @@ public final class HubReactorCommands {
                     return status(source);
                 })
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(Commands.literal("admin").requires(s -> s.getEntity() instanceof ServerPlayer player
+                                && HubReactorAdmin.allowed(player))
+                        .executes(ctx -> {
+                            var service=HubReactor.get(ctx.getSource().getServer());
+                            return service==null ? 0 : service.admin.open(service,ctx.getSource().getPlayerOrException());
+                        }))
                 .then(Commands.literal("expedition").executes(ctx -> {
                     var source = ctx.getSource();
                     var service = HubReactor.get(source.getServer());
@@ -123,7 +129,7 @@ public final class HubReactorCommands {
         event.getDispatcher().register(root);
     }
 
-    private static boolean admin(CommandSourceStack source) {
+    static boolean admin(CommandSourceStack source) {
         return source.hasPermission(3) && HubReactor.get(source.getServer()) != null
                 && HubService.isLobby(source.getServer()) && source.getLevel().dimension() == Level.OVERWORLD;
     }
@@ -159,8 +165,7 @@ public final class HubReactorCommands {
                 + "%" + (site.paused() ? " §c· Пауза" : ""));
         reply(source, "§bNormal " + meter(plan.progress(0), "§b") + "  §6Expert " + meter(plan.progress(1), "§6"));
         for (Material mat : Material.values()) {
-            int need = plan.goal(mat);
-            reply(source, mat.label + "  §b" + plan.total(0, mat) + "/" + need + "  §6" + plan.total(1, mat) + "/" + need);
+            reply(source, mat.label + "  §b" + plan.total(0, mat) + "/" + plan.goal(0,mat) + "  §6" + plan.total(1, mat) + "/" + plan.goal(1,mat));
         }
         if (plan.reactorBuilt()) {
             if (plan.launching())

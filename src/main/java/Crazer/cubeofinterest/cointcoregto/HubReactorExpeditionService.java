@@ -20,9 +20,8 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.*;
 
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID)
 public final class HubReactorExpeditionService {
-    private static final AttributeModifier SPEED = new AttributeModifier(
-            UUID.fromString("bbfe90cc-75f0-47c4-a701-7644935adb4d"), "Coint expedition", 0.1,
-            AttributeModifier.Operation.MULTIPLY_TOTAL);
+    private static final UUID SPEED = UUID.fromString("bbfe90cc-75f0-47c4-a701-7644935adb4d");
+    private HubReactorRules activeRules=HubReactorRules.defaults(false);
     private final HubReactor owner;
     private final HubReactorExpeditionStore store;
     private Snapshot snapshot;
@@ -81,7 +80,9 @@ public final class HubReactorExpeditionService {
     }
 
     private void activate(Route next) {
-        if (next==active) return;
+        var config=next==null || snapshot==null ? HubReactorRules.defaults(false) : snapshot.summary().rules();
+        if (next==active && activeRules.equals(config)) return;
+        activeRules=config;
         var old=active;
         active=next;
         if (old==Route.BOREAS || next==Route.BOREAS)
@@ -123,7 +124,7 @@ public final class HubReactorExpeditionService {
             case LOAD -> "Курс на " + p.route().title + "! Соберите груз на обоих серверах.";
             case OUTBOUND -> "Корабль вылетел к цели «" + p.route().title + "».";
             case RETURN -> "Цель «" + p.route().title + "» достигнута. Корабль возвращается.";
-            case REWARD -> "Корабль вернулся! " + p.route().effect + " на обоих серверах · " + HubReactorGrid.timer(left);
+            case REWARD -> "Корабль вернулся! " + p.rules().effect(p.route()) + " на обоих серверах · " + HubReactorGrid.timer(left);
         };
         var link=Component.literal("  [Экспедиции]").withStyle(s->s.withColor(ChatFormatting.GOLD)
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND,"/project expedition")));
@@ -135,7 +136,7 @@ public final class HubReactorExpeditionService {
         if (owner.progress()==null || !owner.progress().gateBuilt()) return "Экспедиции откроются после постройки врат.";
         if (!current()) return "Экспедиции · Ожидаем данные хаба.";
         var p=snapshot.summary();
-        String route=p.route()==null ? "" : " · "+p.route().title+" · "+p.route().effect;
+        String route=p.route()==null ? "" : " · "+p.route().title+" · "+p.rules().effect(p.route());
         String state=p.phase()==Phase.LOAD ? "Осталось предметов "+p.missing(owner.progress().site.demo())
                 : HubReactorGrid.timer(snapshot.left());
         return "Экспедиция №"+(p.round()+1)+" · "+p.phase().title+route+" · "+state;
@@ -146,12 +147,17 @@ public final class HubReactorExpeditionService {
         return service==null ? null : service.expeditions.active;
     }
 
+    private static int percent(ServerPlayer player, Route route) {
+        return HubReactor.get(player.server).expeditions.activeRules.percent(route);
+    }
+
     private static void speed(ServerPlayer player) {
         var attr=player.getAttribute(Attributes.MOVEMENT_SPEED);
         if (attr==null) return;
-        if (bonus(player)==Route.BOREAS) {
-            if (!attr.hasModifier(SPEED)) attr.addTransientModifier(SPEED);
-        } else if (attr.hasModifier(SPEED)) attr.removeModifier(SPEED);
+        if (attr.getModifier(SPEED)!=null) attr.removeModifier(SPEED);
+        if (bonus(player)==Route.BOREAS)
+            attr.addTransientModifier(new AttributeModifier(SPEED,"Coint expedition",percent(player,Route.BOREAS)/100d,
+                    AttributeModifier.Operation.MULTIPLY_TOTAL));
     }
 
     @SubscribeEvent public static void join(PlayerEvent.PlayerLoggedInEvent event) {
@@ -165,11 +171,11 @@ public final class HubReactorExpeditionService {
         if (attacker instanceof ServerPlayer player && event.getEntity() instanceof Mob && bonus(player)==Route.HELIOS) {
             int amount=event.getDroppedExperience();
             if (amount>0) event.setDroppedExperience(boostedExperience(amount,
-                    amount%5==0 ? 0 : event.getEntity().getRandom().nextInt(5)));
+                    percent(player,Route.HELIOS),event.getEntity().getRandom().nextInt(100)));
         }
     }
     @SubscribeEvent public static void heal(LivingHealEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && event.getAmount()>0 && bonus(player)==Route.EDEN)
-            event.setAmount(event.getAmount()*1.2f);
+            event.setAmount(event.getAmount()*(1+percent(player,Route.EDEN)/100f));
     }
 }

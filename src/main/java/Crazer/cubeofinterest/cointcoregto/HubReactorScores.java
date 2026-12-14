@@ -16,14 +16,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.*;
 public final class HubReactorScores {
     public static final int BOTH = 2, SIZE = 5;
     // At most one accepted receipt per unit, across both sides of the largest bill.
-    static final int MAX_ENTRIES = HubReactorChain.ALL.stream().mapToInt(stage -> {
-        int full = 0, demo = 0;
-        for (var mat : Material.values()) {
-            full += stage.goal(mat,false);
-            demo += stage.goal(mat,true);
-        }
-        return 2 * Math.max(full,demo);
-    }).max().orElseThrow();
+    static final int MAX_ENTRIES = 10 * HubReactorRules.CAP;
     public enum Tab { MINE, PLAYERS, TEAMS, HISTORY }
     public record Counts(int normal, int expert) {
         public int total(int scope) { return scope == BOTH ? normal + expert : scope == 0 ? normal : expert; }
@@ -44,6 +37,14 @@ public final class HubReactorScores {
     private static class Tally {
         final UUID id;
         String name = "";
+        final int[][] amounts = new int[Material.values().length][2];
+        void add(int side, Material mat, int amount, int goal) {
+            var row = amounts[mat.ordinal()];
+            // Round once per material, independently of the size and number of deliveries.
+            points[side] -= (int)(row[side]*10000L/goal);
+            row[side] += amount;
+            points[side] += (int)(row[side]*10000L/goal);
+        }
         final int[] points = new int[2];
         final int[] places = new int[3];
 
@@ -52,7 +53,6 @@ public final class HubReactorScores {
         int total(int scope) { return scope == BOTH ? points[0] + points[1] : points[scope]; }
     }
     private static final class Player extends Tally {
-        final int[][] amounts = new int[Material.values().length][2];
         final List<Payment> payments = new ArrayList<>();
         final Set<Tally> teams = new HashSet<>();
         Player(UUID id) { super(id); }
@@ -61,29 +61,31 @@ public final class HubReactorScores {
     private final Map<UUID, Player> players = new HashMap<>();
     private final Map<TeamKey, Tally> teams = new HashMap<>();
     private final List<List<Tally>> playerBoards = new ArrayList<>(), teamBoards = new ArrayList<>();
-    private final boolean demo;
+    private final HubReactorRules rules;
     private final HubReactorChain project;
 
     HubReactorScores(boolean demo) { this(demo, HubReactorChain.REACTOR); }
     HubReactorScores(boolean demo, HubReactorChain project) {
-        this.demo = demo;
+        this(HubReactorRules.defaults(demo),project);
+    }
+    HubReactorScores(HubReactorRules rules, HubReactorChain project) {
+        this.rules = rules;
         this.project = project;
     }
 
     // Receipts arrive in reverse chronological order so the latest known name wins.
     void add(UUID id, Author author, int side, Material mat, int accepted, long time) {
         if (accepted <= 0) return;
-        int points = project.points(mat, demo, accepted);
+        int goal = rules.goal(project,mat,side);
         Player player = players.computeIfAbsent(id, Player::new);
         if (player.name.isEmpty()) player.name = author.name();
-        player.points[side] += points;
-        player.amounts[mat.ordinal()][side] += accepted;
+        player.add(side, mat, accepted, goal);
         String teamName = "";
         if (author.team() != null) {
             teamName = author.teamName().isBlank() ? "Команда" : author.teamName();
             Tally team = teams.computeIfAbsent(new TeamKey(side, author.team()), k -> new Tally(k.id()));
             if (team.name.isEmpty()) team.name = teamName;
-            team.points[side] += points;
+            team.add(side, mat, accepted, goal);
             player.teams.add(team);
         }
         player.payments.add(new Payment(side, mat.ordinal(), accepted, time, teamName));

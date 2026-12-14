@@ -22,6 +22,7 @@ final class HubReactorGridService {
     private long announcedRound;
     private Phase announcedPhase;
     volatile Bonus bonus;
+    volatile HubReactorRules activeRules=HubReactorRules.defaults(false);
 
     HubReactorGridService(HubReactor owner, HubReactorGridStore store) {
         this.owner = owner;
@@ -67,6 +68,7 @@ final class HubReactorGridService {
         }
         Bonus previous = bonus;
         Bonus active = !owner.settings.lobby() && current() ? snapshot.active(now) : null;
+        if (active!=null) activeRules=snapshot.rules();
         if (active != previous) bonus = active;
         // Prediction of block breaking needs the same expiry on the client, including late arrivals.
         boolean miningChanged = (previous == Bonus.MINING) != (active == Bonus.MINING);
@@ -77,7 +79,7 @@ final class HubReactorGridService {
 
     void syncMining(ServerPlayer player) {
         int left = bonus == Bonus.MINING && current() ? snapshot.left(System.nanoTime()) : 0;
-        HubReactorGridNetwork.mining(player, Math.min(15000,left));
+        HubReactorGridNetwork.mining(player, Math.min(15000,left),activeRules.percent(Bonus.MINING));
     }
 
     void vote(ServerPlayer player, long round, Bonus choice, Consumer<Boolean> complete) {
@@ -115,7 +117,7 @@ final class HubReactorGridService {
             case VOTE -> "Выберите один общий бонус для Normal и Expert. Осталось " + timer(remaining);
             case ACTIVE -> {
                 var winner = next.active(System.nanoTime());
-                yield winner == null ? "" : winner.description + " " + winner.amount + " на Normal и Expert · " + timer(remaining);
+                yield winner == null ? "" : winner.description + " " + next.rules().amount(winner) + " на Normal и Expert · " + timer(remaining);
             }
             case CHARGE -> "Бонус завершён. Реактор накапливает заряд.";
             case SKIPPED -> "Голосов нет. Заряд сохранён до следующего голосования.";
@@ -134,7 +136,7 @@ final class HubReactorGridService {
         var winner = s.counts().winner(s.round());
         String state = switch (s.phase()) {
             case VOTE -> "Голосование";
-            case ACTIVE -> winner.title + " " + winner.amount;
+            case ACTIVE -> winner.title + " " + s.rules().amount(winner);
             case CHARGE -> "Зарядка";
             case SKIPPED -> "Без голосов";
         };

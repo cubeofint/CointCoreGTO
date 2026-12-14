@@ -76,6 +76,7 @@ public final class HubReactorExpeditionNetwork {
             if (panel.mine()!=null) b.writeEnum(panel.mine());
             panel.votes().forEach(b::writeVarInt);
             panel.amounts().forEach(b::writeVarInt);
+            if (panel.rules()!=null) b.writeUtf(panel.rules().serialize(),1024);
         }
         static Update decode(FriendlyByteBuf b) {
             var window=b.readUUID();
@@ -89,7 +90,8 @@ public final class HubReactorExpeditionNetwork {
             Route mine=b.readBoolean() ? b.readEnum(Route.class) : null;
             return new Update(window,open,new Panel(mission,round,phase,left,route,mine,
                     List.of(b.readVarInt(),b.readVarInt(),b.readVarInt()),
-                    List.of(b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt())));
+                    List.of(b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt()),
+                    b.isReadable()?HubReactorRules.parse(b.readUtf(1024)):null));
         }
     }
 

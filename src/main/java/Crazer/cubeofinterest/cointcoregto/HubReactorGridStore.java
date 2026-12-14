@@ -68,6 +68,7 @@ final class HubReactorGridStore {
             if (start == null) {
                 if (!hub || vote != null) return new Result(null,false);
                 start = start(db,run);
+                HubReactorRulesStore.pin(db,run,new HubReactorRulesStore.Cycle(0,0,store.rules.read(db,site.demo()).rules()));
             }
             // Sample after acquiring the lock: even a vote queued before the deadline can arrive too late.
             long sampled = System.nanoTime();
@@ -77,9 +78,22 @@ final class HubReactorGridStore {
                 elapsed = r.getLong(1) - start;
             }
             if (elapsed < 0) throw new SQLException("Grid clock moved backwards");
-            var rules = timing(site.demo());
+            var pinned = HubReactorRulesStore.cycle(db,run,site.demo());
+            long period = pinned.rules().grid().period();
+            if (elapsed < pinned.offset()) throw new SQLException("Grid clock moved backwards");
+            if (elapsed - pinned.offset() >= period) {
+                // Preserve both the last deadline and the vote IDs, including after downtime.
+                var next = store.rules.read(db,site.demo()).rules();
+                long first = pinned.offset()+period;
+                long skipped = (elapsed-first)/next.grid().period();
+                pinned = new HubReactorRulesStore.Cycle(pinned.round()+1+skipped,first+skipped*next.grid().period(),next);
+                HubReactorRulesStore.pin(db,run,pinned);
+            }
+            elapsed -= pinned.offset();
+            var rules = pinned.rules().grid();
             var cycle = rules.at(elapsed);
-            boolean valid = vote != null && vote.round == cycle.round() && cycle.phase() == Phase.VOTE;
+            boolean valid = vote != null && vote.round == pinned.round() && cycle.phase() == Phase.VOTE
+                    && pinned.rules().percent(vote.choice)>0;
             if (valid) {
                 try (var q = db.prepareStatement("""
                         INSERT INTO coint_gto_grid_votes(run_id,round_no,player_uuid,choice) VALUES(?,?,?,?)
@@ -95,12 +109,12 @@ final class HubReactorGridStore {
             var choices = new HashMap<UUID,Bonus>();
             try (var q = db.prepareStatement("SELECT player_uuid,choice FROM coint_gto_grid_votes WHERE run_id=? AND round_no=?")) {
                 q.setString(1,run.toString());
-                q.setLong(2,cycle.round());
+                q.setLong(2,pinned.round());
                 try (var r = q.executeQuery()) {
                     while (r.next()) choices.put(UUID.fromString(r.getString(1)), Bonus.valueOf(r.getString(2)));
                 }
             }
-            return new Result(Snapshot.create(run,rules,elapsed,sampled,choices),valid);
+            return new Result(Snapshot.create(run,rules,elapsed,sampled,choices,pinned.round(),pinned.rules()),valid);
         });
     }
 }

@@ -127,7 +127,7 @@ class HubReactorChainTest {
 
     @Test void lastPageIsReachableEvenWithOneItemPerHandIn() {
         int max=HubReactorScores.MAX_ENTRIES;
-        assertEquals(37000,max);
+        assertEquals(2 * Material.values().length * HubReactorRules.CAP,max);
         int last=(max-1)/HubReactorScores.SIZE;
         var q = new Query(root, HubReactorScores.Tab.HISTORY, HubReactorScores.BOTH,last);
         var page = new HubReactorScores.Page(max,1,new HubReactorScores.Counts(50000,50000),

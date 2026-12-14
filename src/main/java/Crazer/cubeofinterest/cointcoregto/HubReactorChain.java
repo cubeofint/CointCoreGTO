@@ -6,7 +6,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Material;
 
 /**
  * Append-only project catalogue. Stable keys are used in SQL and commands.
- * Once a collection has started, keep its bill immutable. A different bill needs a new revision.
+ * Bills define factory defaults. Live requirements are stored per hub and mode.
  */
 public enum HubReactorChain {
     REACTOR("reactor", "Реактор", "Энергия для орбитальных врат",

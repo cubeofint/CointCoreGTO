@@ -75,6 +75,7 @@ public final class HubReactorPlan {
         Result(int accepted, HubReactorPlan progress) { this(accepted,progress,false); }
     }
 
+    final HubReactorRules rules;
     final Site site;
     final HubReactorChain project;
     final HubReactorPlan previous;
@@ -85,10 +86,11 @@ public final class HubReactorPlan {
     private final int[][] amounts = new int[2][Material.values().length];
 
     HubReactorPlan(Site site, String normal, String expert) {
-        this(site, normal, expert, null);
+        this(site, normal, expert, HubReactorRules.defaults(site.demo()), null);
     }
 
-    private HubReactorPlan(Site site, String normal, String expert, HubReactorPlan previous) {
+    HubReactorPlan(Site site, String normal, String expert, HubReactorRules rules, HubReactorPlan previous) {
+        this.rules = rules;
         if (normal.isBlank() || expert.isBlank() || normal.equals(expert)) throw new IllegalArgumentException("Invalid game nodes");
         this.site = site;
         this.previous = previous;
@@ -119,7 +121,7 @@ public final class HubReactorPlan {
         var next = project.next();
         if (!site.gui() || next == null || !next.key.equals(key) || find(id) != null)
             throw new IllegalStateException("Inconsistent project chain");
-        return new HubReactorPlan(Site.gui(id, site.demo(), site.paused()), nodes[0], nodes[1], this);
+        return new HubReactorPlan(Site.gui(id, site.demo(), site.paused()), nodes[0], nodes[1], rules, this);
     }
 
     HubReactorPlan find(UUID id) {
@@ -135,8 +137,9 @@ public final class HubReactorPlan {
     }
 
     int total(int side, Material mat) { return amounts[side][mat.ordinal()]; }
-    int goal(Material mat) { return project.goal(mat, site.demo()); }
-    int remaining(int side, Material mat) { return goal(mat) - total(side, mat); }
+    int goal(Material mat) { return goal(0,mat); }
+    int goal(int side, Material mat) { return rules.goal(project,mat,side); }
+    int remaining(int side, Material mat) { return goal(side,mat) - total(side, mat); }
 
     void credit(String node, Material mat, int count) {
         int side = side(node);
@@ -154,13 +157,13 @@ public final class HubReactorPlan {
     // Equal weight per material. Never round a partly paid half to completion.
     int progress(int side) {
         int sum = 0;
-        for (Material mat : Material.values()) sum += 2000 * total(side, mat) / goal(mat);
+        for (Material mat : Material.values()) sum += 2000 * total(side, mat) / goal(side,mat);
         return sum;
     }
 
     int overall() { return (progress(0) + progress(1)) / 2; }
     boolean complete() { return overall() == 10000; }
     boolean sameBuild(HubReactorPlan other) {
-        return other != null && site.equals(other.site) && Arrays.deepEquals(amounts, other.amounts);
+        return other != null && site.equals(other.site) && rules.equals(other.rules) && Arrays.deepEquals(amounts, other.amounts);
     }
 }

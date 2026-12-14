@@ -97,9 +97,12 @@ final class HubReactorExpeditionStore {
             var site=store.site(db,true,true);
             if (site==null || !site.id().equals(plan.run)) return new Result(null,false);
             var m=latest(db,plan.run);
-            var rules=timing(site.demo());
+            var config=m==null ? null : HubReactorRulesStore.cycle(db,m.id,site.demo()).rules();
+            if (m!=null && m.departure==0) config=config.withCargo(store.rules.read(db,site.demo()).rules());
+            var rules=config==null ? null : config.flight();
             long sampled=System.nanoTime(), clock=now(db);
-            boolean valid=vote!=null && m!=null && vote.mission.equals(m.id) && m.route==null && clock<m.closes;
+            boolean valid=vote!=null && m!=null && vote.mission.equals(m.id) && m.route==null && clock<m.closes
+                    && config.percent(vote.route)>0;
             if (valid) {
                 try (var q=db.prepareStatement("""
                         INSERT INTO coint_gto_expedition_votes(mission_id,player_uuid,route) VALUES(?,?,?)
@@ -138,6 +141,8 @@ final class HubReactorExpeditionStore {
                     var current=store.read(db,true);
                     if (current==null || !current.gateBuilt()) return new Result(null,false);
                 }
+                config=store.rules.read(db,site.demo()).rules();
+                rules=config.flight();
                 m=new Mission(UUID.randomUUID(),m==null ? 0 : m.round+1,clock+rules.poll(),null,0);
                 try (var q=db.prepareStatement("""
                         INSERT INTO coint_gto_expeditions(run_id,round_no,mission_id,closes_ms) VALUES(?,?,?,?)
@@ -148,14 +153,28 @@ final class HubReactorExpeditionStore {
                     q.setLong(4,m.closes);
                     q.executeUpdate();
                 }
+                HubReactorRulesStore.pin(db,m.id,new HubReactorRulesStore.Cycle(m.round,0,config));
                 votes=Map.of();
                 counts.replaceAll(i->0);
                 route=null;
                 stage=new Flight(Phase.VOTE,rules.poll());
             }
-            var panel=new Panel(m.id,m.round,stage.phase(),stage.left(),route,null,counts,cargo(db,plan,m.id,route));
+            var panel=new Panel(m.id,m.round,stage.phase(),stage.left(),route,null,counts,cargo(db,plan,m.id,route),config);
             return new Result(new Snapshot(plan.run,panel,sampled,votes),valid);
         });
+    }
+
+    static String validate(Connection db, HubReactorPlan plan, HubReactorRules proposed) throws SQLException {
+        var m=latest(db,plan.run);
+        if (m==null || m.route==null || m.departure!=0) return "";
+        var amounts=cargo(db,plan,m.id,m.route);
+        boolean missing=false;
+        for (int i=0;i<3;i++) for (int side=0;side<2;side++) {
+            int accepted=amounts.get(3*side+i), next=proposed.cargo(m.route,i,side);
+            if (next<accepted) return HubReactorRules.minimum(m.route.title,m.route.cargo.get(i).item(),side,accepted);
+            missing |= next>accepted;
+        }
+        return missing ? "" : "Оставьте хотя бы один предмет для последней сдачи груза";
     }
 
     static boolean known(Connection db, String hub, UUID mission) throws SQLException {
@@ -174,9 +193,11 @@ final class HubReactorExpeditionStore {
         if (!plan.gateBuilt() || plan.site.paused()) return 0;
         var m=latest(db,plan.run);
         if (m==null || !m.id.equals(op.project()) || m.route==null || m.departure!=0) return 0;
-        var panel=new Panel(m.id,m.round,Phase.LOAD,0,m.route,null,List.of(0,0,0),cargo(db,plan,m.id,m.route));
+        var panel=new Panel(m.id,m.round,Phase.LOAD,0,m.route,null,List.of(0,0,0),cargo(db,plan,m.id,m.route),plan.rules);
         int accepted=panel.limit(plan.site.demo(),plan.side(op.node()),m.route.index(op.material()),op.amount());
         if (accepted>0 && accepted==panel.missing(plan.site.demo())) {
+            var pinned=HubReactorRulesStore.cycle(db,m.id,plan.site.demo());
+            HubReactorRulesStore.pin(db,m.id,new HubReactorRulesStore.Cycle(m.round,0,pinned.rules().withCargo(plan.rules)));
             try (var q=db.prepareStatement("""
                     UPDATE coint_gto_expeditions SET departure_ms=UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000
                     WHERE mission_id=? AND departure_ms IS NULL

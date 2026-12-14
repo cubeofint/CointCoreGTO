@@ -33,9 +33,9 @@ final class ReactorMachineBonuses {
                     || !(machine instanceof IElectricMachine)) return job;
             // Keep the native overclock, tier, parallelism and output colour. A recipe with additional
             // per-tick inputs or outputs must still run every one of its work ticks.
-            if (bonus == Bonus.ECONOMY) job.setEUt(reducedCost(job.eut));
+            if (bonus == Bonus.ECONOMY) job.setEUt(reducedCost(job.eut,HubReactor.gridPercent(bonus)));
             else if (bonus == Bonus.SPEED && job.definition.tickRecipeExtensions.length == 0)
-                job.duration = acceleratedDuration(job.duration);
+                job.duration = acceleratedDuration(job.duration,HubReactor.gridPercent(bonus));
             return job;
         }
     }

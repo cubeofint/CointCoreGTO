@@ -74,9 +74,12 @@ public final class HubReactorGrid {
     }
 
     /** Values sent to one viewer. The client never receives other voters' identities. */
-    public record Panel(long round, Phase phase, int remaining, Counts counts, Bonus mine) {
+    public record Panel(long round, Phase phase, int remaining, Counts counts, Bonus mine, HubReactorRules rules) {
+        public Panel(long round, Phase phase, int remaining, Counts counts, Bonus mine) {
+            this(round,phase,remaining,counts,mine,null);
+        }
         public Panel {
-            if (round < 0 || remaining < 0 || remaining > FULL.period || mine != null && counts.forBonus(mine) == 0)
+            if (round < 0 || remaining < 0 || remaining > (rules==null ? FULL.period : rules.grid().period()) || mine != null && counts.forBonus(mine) == 0)
                 throw new IllegalArgumentException("Invalid energy panel");
         }
 
@@ -89,16 +92,20 @@ public final class HubReactorGrid {
         }
     }
 
-    record Snapshot(UUID run, long round, Phase phase, long deadline, Counts counts, Map<UUID,Bonus> choices) {
+    record Snapshot(UUID run, long round, Phase phase, long deadline, Counts counts, Map<UUID,Bonus> choices, HubReactorRules rules) {
         static Snapshot create(UUID run, Timing timing, long elapsed, long sampled, Map<UUID,Bonus> choices) {
+            return create(run,timing,elapsed,sampled,choices,0,null);
+        }
+        static Snapshot create(UUID run, Timing timing, long elapsed, long sampled, Map<UUID,Bonus> choices,
+                               long firstRound, HubReactorRules rules) {
             Cycle cycle = timing.at(elapsed);
             int[] n = new int[OPTIONS.size()];
             for (var b : choices.values()) n[b.ordinal()]++;
             var totals = new Counts(n[0], n[1], n[2]);
             boolean skip = cycle.phase != Phase.VOTE && totals.total() == 0;
             int left = skip ? timing.period - (int)(elapsed % timing.period) : cycle.left;
-            return new Snapshot(run, cycle.round, skip ? Phase.SKIPPED : cycle.phase,
-                    sampled + TimeUnit.MILLISECONDS.toNanos(left), totals, Map.copyOf(choices));
+            return new Snapshot(run, firstRound+cycle.round, skip ? Phase.SKIPPED : cycle.phase,
+                    sampled + TimeUnit.MILLISECONDS.toNanos(left), totals, Map.copyOf(choices),rules);
         }
 
         int left(long now) {
@@ -108,7 +115,7 @@ public final class HubReactorGrid {
             return phase == Phase.ACTIVE && left(now) > 0 ? counts.winner(round) : null;
         }
         Panel panel(UUID id, long now) {
-            return new Panel(round, phase, left(now), counts, choices.get(id));
+            return new Panel(round, phase, left(now), counts, choices.get(id),rules);
         }
     }
 
@@ -121,11 +128,17 @@ public final class HubReactorGrid {
 
     // Round savings down, including at the extremes of the signed long range.
     public static long reducedCost(long eu) {
-        return eu <= 0 ? eu : eu - (eu / 100 * 15 + eu % 100 * 15 / 100);
+        return reducedCost(eu,15);
+    }
+    public static long reducedCost(long eu, int percent) {
+        return eu <= 0 ? eu : eu - (eu / 100 * percent + eu % 100 * percent / 100);
     }
 
-    /** 110% speed, rounded up to whole ticks. Never grant more than the advertised rate. */
+    /** Round up to whole ticks. Never grant more than the advertised rate. */
     public static int acceleratedDuration(int duration) {
-        return duration <= 1 ? duration : duration - duration / 11;
+        return acceleratedDuration(duration,10);
+    }
+    public static int acceleratedDuration(int duration, int percent) {
+        return duration <= 1 ? duration : duration - (int)((long)duration*percent/(100+percent));
     }
 }
