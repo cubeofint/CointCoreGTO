@@ -62,6 +62,11 @@ public final class ClientHubReactor extends Screen {
     private int statsReceived;
     private Control previous, next;
     private Directory directory;
+
+    boolean acceptsReplay(Connection link, java.util.UUID token) {
+        return connection==link && directory!=null && directory.current().window().equals(token);
+    }
+
     private HubReactorChain focus;
     private boolean overview, bill;
     private ClientHubReactorLaunch launch;

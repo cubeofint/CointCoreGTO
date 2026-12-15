@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorBlueprint.Part;
+import Crazer.cubeofinterest.cointcoregto.HubReactorReplay;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
@@ -24,6 +25,11 @@ final class ClientLogisticsReactor {
 
     void draw(GuiGraphics g,int x,int y,int w,int h,List<Part> parts,BitSet owned,int[] targets,
               float yaw,float pitch,float zoom,long millis,boolean online) {
+        draw(g,x,y,w,h,parts,owned,targets,yaw,pitch,zoom,millis,online,0,null);
+    }
+
+    void draw(GuiGraphics g,int x,int y,int w,int h,List<Part> parts,BitSet owned,int[] targets,
+              float yaw,float pitch,float zoom,long millis,boolean online,float elevation,HubReactorReplay recording) {
         if (w<1 || h<1) return;
         if (mesh==null || mesh.parts!=parts) {
             close();
@@ -37,6 +43,7 @@ final class ClientLogisticsReactor {
         float cp=(float)cos(toRadians(pitch)), sp=(float)sin(toRadians(pitch));
         xx=s*ca; xy=-s*sa*sp;
         yy=-s*cp;
+        cy-=yy*elevation;
         zx=s*sa; zy=s*ca*sp;
         int sx=sa*cp>0?-1:1, sy=sp<0?-1:1, sz=ca*cp<0?-1:1;
         mesh.update(owned,sx,sy,sz);
@@ -57,7 +64,8 @@ final class ClientLogisticsReactor {
                     continue;
                 }
                 Part block=parts.get(id);
-                float t=drone.move(id,block,millis);
+                float t=recording==null?drone.move(id,block,millis):
+                        drone.replay(recording,i,parts,block,(int)millis);
                 drone(i,drone,block,t);
             }
         } finally {
@@ -171,6 +179,19 @@ final class ClientLogisticsReactor {
         private long since;
         private float startX,startY,startZ,x,y,z;
 
+        // Use the tape clock, even for interpolation. Seeking to the same millisecond always
+        // lands on the same point along the flight, regardless of speed or render frequency.
+        float replay(HubReactorReplay tape,int lane,List<Part> parts,Part block,int elapsed) {
+            int start=tape.targetStart(lane,elapsed);
+            int previous=start==0?-1:tape.at(start-1).targets().get(lane);
+            Part from=previous<0?block:parts.get(previous);
+            startX=from.x();
+            startY=from.y();
+            startZ=from.z();
+            float flight=max(1,min(350,(tape.targetEnd(lane,elapsed)-start)*.67f));
+            return interpolate(block,previous<0?1:min(1,(elapsed-start)/flight));
+        }
+
         float move(int id,Part block,long now) {
             if (target!=id) {
                 startX=target<0?block.x():x;
@@ -179,7 +200,10 @@ final class ClientLogisticsReactor {
                 since=target<0?now-350:now;
                 target=id;
             }
-            float t=max(0,min(1,(now-since)/350f));
+            return interpolate(block,max(0,min(1,(now-since)/350f)));
+        }
+
+        private float interpolate(Part block,float t) {
             t=t*t*(3-2*t);
             x=startX+(block.x()-startX)*t;
             y=startY+(block.y()-startY)*t;

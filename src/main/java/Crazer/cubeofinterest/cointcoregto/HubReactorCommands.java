@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
@@ -18,6 +19,15 @@ import net.minecraftforge.fml.common.Mod;
 public final class HubReactorCommands {
     private HubReactorCommands() {}
 
+    private static int replay(CommandContext<CommandSourceStack> ctx,long start) throws CommandSyntaxException {
+        var source=ctx.getSource();
+        var core=HubReactor.get(source.getServer());
+        if (core==null || !core.fresh()) return reply(source,"Ждём ответ общей базы.");
+        if (core.progress()==null || !core.progress().site.gui()) return reply(source,"Сезон пока не открыт.");
+        if (core.views.openReplay(source.getPlayerOrException(),core,start)) return 1;
+        return reply(source,"Для просмотра истории обнови клиент GTO.");
+    }
+
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
         var root = Commands.literal("project")
@@ -30,6 +40,11 @@ public final class HubReactorCommands {
                     return status(source);
                 })
                 .then(Commands.literal("status").executes(ctx -> status(ctx.getSource())))
+                .then(Commands.literal("replay").requires(s -> s.getEntity() instanceof ServerPlayer)
+                        .executes(ctx -> replay(ctx,0))
+                        .then(Commands.literal("season").executes(ctx -> replay(ctx,Long.MAX_VALUE)))
+                        .then(Commands.argument("shift",LongArgumentType.longArg(1,Long.MAX_VALUE-1))
+                                .executes(ctx -> replay(ctx,LongArgumentType.getLong(ctx,"shift")))))
                 .then(Commands.literal("architect").requires(HubReactorCommands::admin)
                         .executes(ctx -> HubReactorArchitect.open(ctx.getSource().getPlayerOrException(),true)))
                 .then(Commands.literal("blueprints").requires(HubReactorCommands::admin)

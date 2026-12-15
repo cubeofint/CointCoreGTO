@@ -438,6 +438,7 @@ public final class HubReactorNetwork {
         long nextPoll;
         long nextStats;
         long nextDispatch;
+        long nextReplay;
         long nextVote;
         boolean voting;
         long nextExpedition;
@@ -487,6 +488,28 @@ public final class HubReactorNetwork {
                 w.nextDispatch=tick+10;
                 w.expires=tick+400;
             }
+            return true;
+        }
+
+        boolean replay(ServerPlayer player,HubReactor core,HubReactorReplayNetwork.Query query) {
+            if (!dispatch(player,core,query.window(),false)) return false;
+            var w=windows.get(player);
+            long tick=core.clock();
+            if (query.start()!=Long.MIN_VALUE) {
+                // Allow opening a page and immediately choosing a row even at low TPS.
+                if (w.nextReplay>tick+9) return false;
+                w.nextReplay=Math.max(tick,w.nextReplay)+3;
+            }
+            w.expires=tick+400;
+            return true;
+        }
+
+        boolean openReplay(ServerPlayer player,HubReactor core,long start) {
+            var link=player.connection.connection;
+            if (!HubReactorReplayNetwork.supported(link) || !HubReactorDispatchNetwork.supported(link)
+                    || !HubReactorBuildNetwork.supported(link) || !CHAIN.isRemotePresent(link)
+                    || !open(player,core)) return false;
+            HubReactorReplayNetwork.show(player,windows.get(player).token,start);
             return true;
         }
 

@@ -40,6 +40,7 @@ final class HubReactorWorldSite extends SavedData {
     private final BitSet owned=new BitSet();
     private HubReactorAssembly assembly=new HubReactorAssembly();
     private HubReactorConstruction builders;
+    final HubReactorReplayRecorder history=new HubReactorReplayRecorder();
     private long localIgnition=-1;
     private boolean ceremony;
     private long ceremonyShift;
@@ -84,6 +85,7 @@ final class HubReactorWorldSite extends SavedData {
 
     static HubReactorWorldSite load(CompoundTag tag) {
         var site=new HubReactorWorldSite();
+        site.history.load(tag);
         if (!tag.hasUUID("Run")) return site;
         site.run=tag.getUUID("Run");
         site.center=BlockPos.of(tag.getLong("Center"));
@@ -104,6 +106,7 @@ final class HubReactorWorldSite extends SavedData {
 
     @Override public CompoundTag save(CompoundTag tag) {
         if (incompatible) return original.copy();
+        history.save(tag);
         if (run!=null) {
             tag.putUUID("Run",run);
             tag.putInt("Layout",shell.layout);
@@ -392,6 +395,11 @@ final class HubReactorWorldSite extends SavedData {
     }
 
     void tick(HubReactor service,boolean changing) {
+        updateSite(service,changing);
+        history.tick(this,service,changing);
+    }
+
+    private void updateSite(HubReactor service,boolean changing) {
         long tick=service.clock();
         if (tick%100==0) {
             permits.entrySet().removeIf(e->e.getValue().expires<tick || e.getKey().hasDisconnected());

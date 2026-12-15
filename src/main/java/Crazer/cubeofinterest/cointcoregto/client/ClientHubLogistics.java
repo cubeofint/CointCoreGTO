@@ -3,6 +3,8 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.HubReactorDispatchNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorBuildNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
+import Crazer.cubeofinterest.cointcoregto.HubReactorReplay;
+import Crazer.cubeofinterest.cointcoregto.HubReactorReplayNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -39,19 +41,21 @@ public final class ClientHubLogistics extends Screen {
     private int ticks,filter=-1,offset;
     private int x,y,w,h,mapW,mapH,table,stride,visible;
     private long selected,received;
-    private boolean build,buildSupported;
+    private boolean build,buildSupported,history,historySupported;
     private final ClientLogisticsBuild construction=new ClientLogisticsBuild();
+    private final ClientLogisticsReplay replay;
 
     ClientHubLogistics(Screen parent,Connection connection,UUID window) {
         super(Component.literal("Орбитальная логистика"));
         this.parent=parent;
         this.connection=connection;
         this.window=window;
+        replay=new ClientLogisticsReplay(window);
     }
 
     public static void receive(Connection from,UUID token,Panel data) {
         var mc=Minecraft.getInstance();
-        if (mc.screen instanceof ClientHubLogistics s && from==s.connection && from==ClientHub.connection()
+        if (mc.screen instanceof ClientHubLogistics s && !s.build && from==s.connection && from==ClientHub.connection()
                 && from.isConnected() && s.window.equals(token)) {
             if (data==null) s.onClose();
             else s.update(data);
@@ -65,7 +69,7 @@ public final class ClientHubLogistics extends Screen {
     }
 
     public static void receiveBuild(Connection from,UUID token,HubReactorBuildView view,boolean onHub,long ageMs) {
-        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.build
+        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.build && !s.history
                 && from==s.connection && from==ClientHub.connection() && from.isConnected() && s.window.equals(token))
             s.updateBuild(view,onHub,ageMs);
     }
@@ -74,8 +78,40 @@ public final class ClientHubLogistics extends Screen {
         construction.update(view,onHub,ageMs,Util.getMillis());
     }
 
+    public static void openReplay(Connection from,UUID window,long start) {
+        var mc=Minecraft.getInstance();
+        if (from==ClientHub.connection() && from.isConnected() && HubReactorReplayNetwork.supported(from)
+                && mc.screen instanceof ClientHubReactor parent && parent.acceptsReplay(from,window)) {
+            var screen=new ClientHubLogistics(parent,from,window);
+            screen.build=screen.history=true;
+            mc.setScreen(screen);
+            if (mc.screen==screen && screen.history) screen.replay.open(start);
+        }
+    }
+
+    public static void receiveReplay(Connection from,UUID window,int serial,List<HubReactorReplay.Summary> shifts,
+                                     HubReactorReplay clip,boolean failed) {
+        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.history && from==s.connection
+                && from==ClientHub.connection() && from.isConnected() && s.window.equals(window))
+            s.replay.receive(serial,shifts,clip,failed);
+    }
+
+    private void showHistory(long start) {
+        if (!historySupported) return;
+        if (history) {
+            replay.back();
+            return;
+        }
+        construction.close();
+        history=build=true;
+        request();
+        replay.open(start);
+    }
+
     void showBuild(boolean enabled) {
-        if (build==enabled || enabled && !buildSupported) return;
+        if (build==enabled && !history || enabled && !buildSupported) return;
+        if (history) replay.close();
+        history=false;
         build=enabled;
         if (build) construction.open(Util.getMillis());
         else construction.close();
@@ -83,7 +119,8 @@ public final class ClientHubLogistics extends Screen {
     }
 
     private void request() {
-        if (build) HubReactorBuildNetwork.request(window);
+        if (history) HubReactorReplayNetwork.keep(window);
+        else if (build) HubReactorBuildNetwork.request(window);
         else HubReactorDispatchNetwork.request(window);
     }
 
@@ -109,19 +146,26 @@ public final class ClientHubLogistics extends Screen {
         scroll(0);
         buildSupported=HubReactorBuildNetwork.supported(connection);
         if (!buildSupported) build=false;
+        historySupported=buildSupported && HubReactorReplayNetwork.supported(connection);
+        if (!historySupported) history=false;
         construction.layout(x,y,w,h);
+        replay.layout(x+10,y+34,w-20,h-44);
         request();
     }
 
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void removed() { construction.close(); super.removed(); }
-    @Override public void onClose() { Minecraft.getInstance().setScreen(parent); }
+    @Override public void removed() { construction.close(); replay.close(); super.removed(); }
+    @Override public void onClose() {
+        if (history) {
+            if (!replay.back()) showBuild(true);
+        } else Minecraft.getInstance().setScreen(parent);
+    }
     @Override public void tick() {
         if (ClientHub.connection()!=connection || !connection.isConnected()) {
             Minecraft.getInstance().setScreen(null);
             return;
         }
-        if (++ticks%10==0) request();
+        if (++ticks%(history?100:10)==0) request();
     }
 
     private void scroll(int by) { offset=Math.max(0,Math.min(offset+by,rows.size()-visible)); }
@@ -132,9 +176,12 @@ public final class ClientHubLogistics extends Screen {
         filterRows();
     }
     private boolean compact() { return w<450; }
-    private int tabs() { return x+(w>=500?154:35); }
+    private boolean showTitle() { return w>=(historySupported?560:500); }
+    private int tabs() { return x+(showTitle()?154:35); }
     private int freightWidth() { return compact()?54:78; }
     private int buildWidth() { return compact()?86:105; }
+    private int historyLeft() { return tabs()+freightWidth()+buildWidth()+6; }
+    private int historyWidth() { return compact()?58:70; }
     private int cell() { return compact()?41:53; }
     private int chips() { return x+w-9-3*cell(); }
     private int up() { return chips()-(compact()?38:49); }
@@ -157,7 +204,9 @@ public final class ClientHubLogistics extends Screen {
         if (buildSupported) {
             if (inside(mx,my,tabs(),y+6,freightWidth(),21)) { showBuild(false); return true; }
             if (inside(mx,my,tabs()+freightWidth()+3,y+6,buildWidth(),21)) { showBuild(true); return true; }
+            if (historySupported && inside(mx,my,historyLeft(),y+6,historyWidth(),21)) { showHistory(0); return true; }
         }
+        if (history) return replay.click(mx,my);
         if (build) return construction.click(mx,my,connection);
         if (inside(mx,my,chips(),table-23,cell()*3,18)) {
             selectFilter((int)(mx-chips())/cell()-1);
@@ -178,15 +227,22 @@ public final class ClientHubLogistics extends Screen {
     }
     @Override public boolean mouseScrolled(double mx,double my,double delta) {
         if (delta==0) return false;
+        if (history) return replay.scroll(mx,my,delta);
         if (build) return construction.scroll(mx,my,delta);
         scroll(delta>0?-1:1);
         return true;
     }
     @Override public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
+        if (history && button==0) return replay.drag(mx,my,dx,dy);
         if (build && button==0) return construction.drag(mx,my,dx,dy);
         return super.mouseDragged(mx,my,button,dx,dy);
     }
+    @Override public boolean mouseReleased(double mx,double my,int button) {
+        if (history && button==0 && replay.release()) return true;
+        return super.mouseReleased(mx,my,button);
+    }
     @Override public boolean keyPressed(int key,int scan,int mods) {
+        if (history && replay.key(key)) return true;
         if (build) return super.keyPressed(key,scan,mods);
         if (key==265 || key==264) {
             int pos=offset;
@@ -259,19 +315,28 @@ public final class ClientHubLogistics extends Screen {
         button(g,x+w-29,y+6,21,21,"×",PAPER,inside(mx,my,x+w-29,y+6,21,21));
         String status=stale?"Нет обновлений":panel==null?"Соединение":live?"Хаб на связи":"Нет связи с хабом";
         if (buildSupported) {
-            if (w>=500) text(g,"Диспетчерская",x+37,y+12,110,PAPER,0,true);
+            if (showTitle()) text(g,"Диспетчерская",x+37,y+12,110,PAPER,0,true);
             int l=tabs(),r=l+freightWidth()+3;
             button(g,l,y+6,freightWidth(),21,compact()?"Грузы":"Поставки",build?MUTED:CYAN,inside(mx,my,l,y+6,freightWidth(),21));
-            button(g,r,y+6,buildWidth(),21,"Строительство",build?CYAN:MUTED,inside(mx,my,r,y+6,buildWidth(),21));
-            int start=build?r:l;
-            g.fill(start+2,y+26,start+(build?buildWidth():freightWidth())-2,y+27,CYAN);
-            if (build) {
+            button(g,r,y+6,buildWidth(),21,"Строительство",build && !history?CYAN:MUTED,inside(mx,my,r,y+6,buildWidth(),21));
+            if (historySupported) button(g,historyLeft(),y+6,historyWidth(),21,"История",history?CYAN:MUTED,
+                    inside(mx,my,historyLeft(),y+6,historyWidth(),21));
+            int start=history?historyLeft():build?r:l;
+            g.fill(start+2,y+26,start+(history?historyWidth():build?buildWidth():freightWidth())-2,y+27,CYAN);
+            if (history) {
+                replay.render(this,g,mx,my,now);
+                return;
+            } else if (build) {
                 live=construction.live(now);
                 status=live?"Хаб на связи":construction.connecting(now)?"Соединение":"Нет связи с хабом";
             }
             if (w<360) status=live?"В сети":status.equals("Соединение")?"Поиск":"Нет связи";
         }
         int number=font.width(Component.literal(status).withStyle(ClientHubTabFonts.body()));
+        if (historySupported && x+w-55-number<historyLeft()+historyWidth()) {
+            status="";
+            number=0;
+        }
         int lx=x+w-39-number;
         int dot=live?GREEN:GOLD;
         if (!buildSupported) text(g,title.getString(),x+37,y+12,lx-x-56,PAPER,0,true);

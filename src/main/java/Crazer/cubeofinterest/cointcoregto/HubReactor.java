@@ -70,6 +70,7 @@ public final class HubReactor {
     final HubReactorExpeditionService expeditions;
     final HubReactorFreight freight;
     final HubReactorDispatchService dispatch;
+    final HubReactorReplayService history;
     private final HubReactorAnnouncements announcements = new HubReactorAnnouncements();
     HubReactorShift shift = HubReactorShift.at(System.currentTimeMillis());
     private long announcedShift = Long.MIN_VALUE;
@@ -83,6 +84,7 @@ public final class HubReactor {
         this.freight = settings.lobby() ? HubReactorFreight.get(server.overworld()) : null;
         this.store = new HubReactorStore(() -> HubStore.connect(cluster), settings.hub(), settings.defaultGame(), settings.expert());
         this.dispatch = new HubReactorDispatchService(this);
+        this.history = new HubReactorReplayService(this);
         this.grid = new HubReactorGridService(this, new HubReactorGridStore(store));
         this.expeditions = new HubReactorExpeditionService(this,new HubReactorExpeditionStore(store));
     }
@@ -114,6 +116,7 @@ public final class HubReactor {
         var reactor = get(event.getServer());
         if (reactor == null) return;
         active = null;
+        reactor.history.close();
         if (reactor.architect != null) reactor.architect.library.flush();
         // Pending receipts survive shutdown in player data and are retried on that node.
         reactor.worker.shutdownNow();
@@ -167,6 +170,7 @@ public final class HubReactor {
         if (architect != null) architect.tick(changing);
         if (freight != null) freight.tick(this);
         dispatch.tick();
+        history.tick();
         if (!fresh()) return;
         if (builder != null) {
             if (tick % 4 == 0 && !changing && shift.allows(progress) && !progress.site.gui() && !progress.site.paused())
@@ -622,7 +626,7 @@ public final class HubReactor {
         }
     }
 
-    private void callback(Runnable action) {
+    void callback(Runnable action) {
         if (active == this) server.execute(() -> {
             if (active != this) return;
             try { action.run(); }

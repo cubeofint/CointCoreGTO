@@ -65,7 +65,7 @@ final class HubReactorAnnouncements {
         });
     }
 
-    private static MutableComponent link(String label, String command) {
+    static MutableComponent link(String label, String command) {
         return Component.literal("  [" + label + "]").withStyle(s -> s.withColor(ChatFormatting.GOLD)
                 .withUnderlined(true).withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command)));
     }

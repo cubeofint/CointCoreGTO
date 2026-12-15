@@ -10,7 +10,7 @@ import java.util.UUID;
 /** One transient display row per hub. The authoritative mask and all block writes stay in SavedData. */
 final class HubReactorBuildStore {
     static final int TTL_MS=14_000, MAX_BYTES=5100;
-    private static final int HEADER_BYTES=45;
+    static final int HEADER_BYTES=45;
     record Sample(HubReactorBuildView view,long ageMs) {}
     private final String hub;
     private final HubReactorStore.Connections connections;
