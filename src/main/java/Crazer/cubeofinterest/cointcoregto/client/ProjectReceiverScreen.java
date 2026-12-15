@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
 import Crazer.cubeofinterest.cointcoregto.ProjectReceiverNetwork;
+import Crazer.cubeofinterest.cointcoregto.industry.ZenithProjection;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -26,7 +27,7 @@ public final class ProjectReceiverScreen extends Screen {
     private final List<ClientHubReactorCatalog.Entry> entries;
     private final LinkedHashMap<Integer,Load> freight=new LinkedHashMap<>();
     private int x,y,w,h,first,rows,index,timeout,flight,refreshAfterDebit,reviewPage;
-    private boolean automatic, reviewing, modules, returning;
+    private boolean automatic, reviewing, modules, returning, layered;
     private String amount="", rate="";
     private EditBox input, rateInput;
     private Control add, review, remove;
@@ -35,6 +36,7 @@ public final class ProjectReceiverScreen extends Screen {
         super(Component.translatable("gui.cointcoregto.zenith"));
         this.connection=connection;
         this.data=data;
+        this.layered=ZenithProjection.layered(data.pos());
         this.flight=data.flightTicks();
         entries=data.rows().stream().map(r->ClientHubReactorCatalog.entry(r.id())).toList();
         index=0;
@@ -158,7 +160,25 @@ public final class ProjectReceiverScreen extends Screen {
         button("×",right-22,y+9,22,false,this::onClose);
         if (modules || reviewing || returning) {
             button("Назад",x+12,base,68,false,this::back);
-            if (modules) return;
+            if (modules) {
+                boolean showing=ZenithProjection.showing(data.pos());
+                if (showing || data.tier()!=ZenithTier.MAX && !data.upgrade().isBlank()) {
+                    String label=showing?"Скрыть проекцию":"Проекция "+ZenithTier.at(data.tier().ordinal()+1).label();
+                    var project=button(label,right-143,y+9,117,true,()->{
+                        if (ZenithProjection.toggle(data,layered) && !showing && freight.isEmpty()
+                                && amount.isBlank() && rate.isBlank()) super.onClose();
+                        else rebuildWidgets();
+                    });
+                    project.setTooltip(Tooltip.create(Component.literal("Видно только тебе. Голубой — недостающий блок, золотой — ядро, красный — ошибка. Зелёный — блок в руке.")));
+                    var mode=button(layered?"Слой за слоем":"Весь ярус",right-117,base,117,false,()->{
+                        layered=!layered;
+                        ZenithProjection.setLayered(data.pos(),layered);
+                        rebuildWidgets();
+                    });
+                    mode.setTooltip(Tooltip.create(Component.literal("Слой за слоем показывает нижний незавершённый слой каждой башни. Нажми для переключения.")));
+                }
+                return;
+            }
             if (returning) {
                 button("Вернуть в МЭ",right-122,base,122,true,()->send(RETURN,0));
                 return;
@@ -252,8 +272,10 @@ public final class ProjectReceiverScreen extends Screen {
             if (w>380 && t.automatic()) text(g,"Серии",right-98,top,56,GREEN);
             text(g,t.ticks()/20+" с",right-39,top,39,GOLD);
         }
-        text(g,"4 угловые секции на ярус · снизу вверх · схема MAX в EMI",x+12,y+h-47,w-24,MUTED);
-        text(g,data.upgrade().isEmpty()?"Все ярусы собраны":data.upgrade(),x+89,y+h-26,w-99,GOLD);
+        String hint=data.tier()==ZenithTier.MAX ? "Все ярусы собраны"
+                : data.upgrade().isBlank() ? "Проверь конструкцию «Зенита»" : data.upgrade();
+        text(g,hint,x+12,y+h-47,w-24,GOLD);
+        text(g,"4 секции на ярус · EMI P:1",x+89,y+h-26,w-224,MUTED);
     }
 
     private void drawReview(GuiGraphics g) {
