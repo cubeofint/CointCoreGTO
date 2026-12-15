@@ -1,0 +1,364 @@
+{
+  "recipes": [
+    {
+      "part": {"section": "base", "name": "Силовая ферма", "description": "Треугольные секции распределяют нагрузку между узлами.", "goal": 0},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/truss",
+      "duration": 80,
+      "eut": 24,
+      "circuit": 11,
+      "item_inputs": [{"item": "ad_astra:steel_plate", "count": 2}, {"item": "minecraft:iron_ingot", "count": 4}, {"item": "gtceu:iron_screw", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/truss", "count": 4}]
+    },
+    {
+      "part": {"section": "base", "name": "Сигнальная шина", "description": "Связывает датчики с управляющими схемами.", "goal": 0},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/microbus",
+      "duration": 80,
+      "eut": 24,
+      "circuit": 11,
+      "item_inputs": [{"item": "gtceu:copper_plate", "count": 2}, {"item": "gtceu:fine_copper_wire", "count": 8}, {"item": "minecraft:redstone", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/microbus", "count": 4}]
+    },
+    {
+      "part": {"section": "base", "name": "Герметичная муфта", "description": "Уплотняет места стыковки труб и кабелей.", "goal": 0},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/seal",
+      "duration": 80,
+      "eut": 24,
+      "circuit": 11,
+      "item_inputs": [{"item": "gtceu:steel_ring", "count": 2}, {"item": "gtceu:rubber_plate", "count": 2}, {"item": "gtceu:tin_plate", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/seal", "count": 4}]
+    },
+    {
+      "part": {"section": "reactor", "name": "Обмотка индуктора", "description": "Удерживает плазму вдали от стенок камеры.", "goal": 256},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/winding",
+      "duration": 160,
+      "eut": 30,
+      "circuit": 12,
+      "item_inputs": [{"item": "cointcoregto:project/microbus", "count": 1}, {"item": "gtceu:copper_double_wire", "count": 4}, {"item": "gtceu:steel_ring", "count": 2}],
+      "item_outputs": [{"item": "cointcoregto:project/winding", "count": 4}]
+    },
+    {
+      "part": {"section": "reactor", "name": "Кассета теплообменника", "description": "Отводит тепло из первого контура.", "goal": 128},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/coolant",
+      "duration": 160,
+      "eut": 30,
+      "circuit": 12,
+      "item_inputs": [{"item": "cointcoregto:project/seal", "count": 1}, {"item": "gtceu:copper_plate", "count": 6}, {"item": "gtceu:lv_electric_pump", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/coolant", "count": 2}]
+    },
+    {
+      "part": {"section": "reactor", "name": "Стержень регулирования", "description": "Гасит колебания мощности при пуске реактора.", "goal": 64},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/damper",
+      "duration": 200,
+      "eut": 96,
+      "circuit": 12,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 1}, {"item": "cointcoregto:project/microbus", "count": 1}, {"item": "gtceu:graphite_dust", "count": 4}, {"item": "gtceu:lv_electric_motor", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/damper", "count": 2}]
+    },
+    {
+      "part": {"section": "reactor", "name": "Камера розжига", "description": "Даёт первый импульс для запуска плазменного ядра.", "goal": 16},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/igniter",
+      "duration": 280,
+      "eut": 120,
+      "circuit": 12,
+      "item_inputs": [{"item": "cointcoregto:project/winding", "count": 2}, {"item": "cointcoregto:project/coolant", "count": 1}, {"item": "cointcoregto:project/damper", "count": 1}, {"item": "gtceu:basic_electronic_circuit", "count": 2}],
+      "item_outputs": [{"item": "cointcoregto:project/igniter", "count": 1}]
+    },
+    {
+      "part": {"section": "gate", "name": "Сектор магнитной дуги", "description": "Соседние дуги замыкают кольцо врат.", "goal": 192},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/arc",
+      "duration": 180,
+      "eut": 96,
+      "circuit": 13,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 2}, {"item": "cointcoregto:project/winding", "count": 1}, {"item": "gtceu:aluminium_plate", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/arc", "count": 4}]
+    },
+    {
+      "part": {"section": "gate", "name": "Векторная призма", "description": "Отклоняет луч для точной наводки на орбиту.", "goal": 96},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/prism",
+      "duration": 200,
+      "eut": 96,
+      "circuit": 13,
+      "item_inputs": [{"item": "cointcoregto:project/microbus", "count": 2}, {"item": "minecraft:amethyst_shard", "count": 4}, {"item": "gtceu:gold_plate", "count": 2}, {"item": "minecraft:glass", "count": 2}],
+      "item_outputs": [{"item": "cointcoregto:project/prism", "count": 2}]
+    },
+    {
+      "part": {"section": "gate", "name": "Осевой гироскоп", "description": "Компенсирует вращение планеты при открытии прохода.", "goal": 48},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/gyroscope",
+      "duration": 240,
+      "eut": 120,
+      "circuit": 13,
+      "item_inputs": [{"item": "cointcoregto:project/seal", "count": 1}, {"item": "cointcoregto:project/truss", "count": 1}, {"item": "gtceu:mv_electric_motor", "count": 1}, {"item": "gtceu:aluminium_ring", "count": 2}],
+      "item_outputs": [{"item": "cointcoregto:project/gyroscope", "count": 2}]
+    },
+    {
+      "part": {"section": "gate", "name": "Орбитальный маяк", "description": "Передаёт координаты безопасного выхода из врат.", "goal": 12},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/beacon",
+      "duration": 360,
+      "eut": 480,
+      "circuit": 13,
+      "item_inputs": [{"item": "cointcoregto:project/arc", "count": 2}, {"item": "cointcoregto:project/prism", "count": 1}, {"item": "cointcoregto:project/gyroscope", "count": 1}, {"item": "gtceu:hv_sensor", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/beacon", "count": 1}]
+    },
+    {
+      "part": {"section": "station", "name": "Переходный шлюз", "description": "Изолирует отсек при падении давления.", "goal": 192},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/airlock",
+      "duration": 200,
+      "eut": 120,
+      "circuit": 14,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 2}, {"item": "cointcoregto:project/seal", "count": 2}, {"item": "gtceu:aluminium_plate", "count": 6}, {"item": "gtceu:mv_electric_piston", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/airlock", "count": 2}]
+    },
+    {
+      "part": {"section": "station", "name": "Крыло солнечной батареи", "description": "Питает системы станции на дневной стороне орбиты.", "goal": 128},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/array",
+      "duration": 200,
+      "eut": 120,
+      "circuit": 14,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 1}, {"item": "cointcoregto:project/microbus", "count": 2}, {"item": "minecraft:daylight_detector", "count": 2}, {"item": "gtceu:silicon_plate", "count": 2}],
+      "item_outputs": [{"item": "cointcoregto:project/array", "count": 4}]
+    },
+    {
+      "part": {"section": "station", "name": "Патрон регенератора", "description": "Очищает воздух в жилых отсеках.", "goal": 64},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/scrubber",
+      "duration": 240,
+      "eut": 480,
+      "circuit": 14,
+      "item_inputs": [{"item": "cointcoregto:project/seal", "count": 2}, {"item": "cointcoregto:project/coolant", "count": 1}, {"item": "gtceu:carbon_dust", "count": 4}, {"item": "gtceu:mv_electric_pump", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/scrubber", "count": 2}]
+    },
+    {
+      "part": {"section": "station", "name": "Жилой модуль", "description": "Автономная секция для первой смены экипажа.", "goal": 16},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/habitat",
+      "duration": 400,
+      "eut": 480,
+      "circuit": 14,
+      "item_inputs": [{"item": "cointcoregto:project/airlock", "count": 1}, {"item": "cointcoregto:project/array", "count": 2}, {"item": "cointcoregto:project/scrubber", "count": 1}, {"item": "gtceu:stainless_steel_plate", "count": 8}],
+      "item_outputs": [{"item": "cointcoregto:project/habitat", "count": 1}]
+    },
+    {
+      "part": {"section": "shipyard", "name": "Килевая балка", "description": "Держит каркас корабля при сборке в открытом доке.", "goal": 192},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/keel",
+      "duration": 280,
+      "eut": 480,
+      "circuit": 15,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 4}, {"item": "gtceu:stainless_steel_plate", "count": 8}, {"item": "gtceu:stainless_steel_rod", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/keel", "count": 4}]
+    },
+    {
+      "part": {"section": "shipyard", "name": "Захват сухого дока", "description": "Фиксирует корпус перед установкой двигателей.", "goal": 96},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/clamp",
+      "duration": 300,
+      "eut": 480,
+      "circuit": 15,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 2}, {"item": "cointcoregto:project/seal", "count": 1}, {"item": "gtceu:hv_electric_piston", "count": 1}, {"item": "gtceu:stainless_steel_gear", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/clamp", "count": 2}]
+    },
+    {
+      "part": {"section": "shipyard", "name": "Сварочный манипулятор", "description": "Сваривает обшивку в вакууме по заданному контуру.", "goal": 48},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/welder",
+      "duration": 320,
+      "eut": 1920,
+      "circuit": 15,
+      "item_inputs": [{"item": "cointcoregto:project/microbus", "count": 2}, {"item": "cointcoregto:project/prism", "count": 1}, {"item": "gtceu:hv_robot_arm", "count": 1}, {"item": "gtceu:hv_emitter", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/welder", "count": 2}]
+    },
+    {
+      "part": {"section": "shipyard", "name": "Плазменный двигатель", "description": "Выводит первые корабли с верфи на межзвёздный курс.", "goal": 16},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/drive",
+      "duration": 480,
+      "eut": 1920,
+      "circuit": 15,
+      "item_inputs": [{"item": "cointcoregto:project/keel", "count": 2}, {"item": "cointcoregto:project/clamp", "count": 1}, {"item": "cointcoregto:project/welder", "count": 1}, {"item": "cointcoregto:project/igniter", "count": 1}, {"item": "gtceu:titanium_plate", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/drive", "count": 1}]
+    },
+    {
+      "part": {"section": "dyson", "name": "Зеркальная мембрана", "description": "Направляет свет звезды на приёмную линзу.", "goal": 384},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/foil",
+      "duration": 300,
+      "eut": 1920,
+      "circuit": 16,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 1}, {"item": "cointcoregto:project/seal", "count": 1}, {"item": "gtceu:gold_foil", "count": 16}, {"item": "gtceu:aluminium_foil", "count": 16}],
+      "item_outputs": [{"item": "cointcoregto:project/foil", "count": 8}]
+    },
+    {
+      "part": {"section": "dyson", "name": "Линза гелиостата", "description": "Сводит отражённый свет в узкий пучок.", "goal": 128},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/lens",
+      "duration": 320,
+      "eut": 1920,
+      "circuit": 16,
+      "item_inputs": [{"item": "cointcoregto:project/prism", "count": 2}, {"item": "cointcoregto:project/microbus", "count": 2}, {"item": "gtceu:diamond_plate", "count": 1}, {"item": "gtceu:ev_sensor", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/lens", "count": 2}]
+    },
+    {
+      "part": {"section": "dyson", "name": "Фотонный парус", "description": "Корректирует орбиту коллектора давлением света.", "goal": 64},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/sail",
+      "duration": 400,
+      "eut": 7680,
+      "circuit": 16,
+      "item_inputs": [{"item": "cointcoregto:project/foil", "count": 4}, {"item": "cointcoregto:project/array", "count": 1}, {"item": "cointcoregto:project/gyroscope", "count": 1}, {"item": "gtceu:titanium_rod", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/sail", "count": 2}]
+    },
+    {
+      "part": {"section": "dyson", "name": "Звёздный коллектор", "description": "Передаёт собранную энергию роя к порталу.", "goal": 16},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/harvester",
+      "duration": 600,
+      "eut": 7680,
+      "circuit": 16,
+      "item_inputs": [{"item": "cointcoregto:project/sail", "count": 2}, {"item": "cointcoregto:project/lens", "count": 2}, {"item": "cointcoregto:project/coolant", "count": 2}, {"item": "gtceu:ev_field_generator", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/harvester", "count": 1}]
+    },
+    {
+      "part": {"section": "portal", "name": "Решётка сопряжения", "description": "Задаёт геометрию границы между мирами.", "goal": 192},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/lattice",
+      "duration": 360,
+      "eut": 7680,
+      "circuit": 17,
+      "item_inputs": [{"item": "cointcoregto:project/arc", "count": 2}, {"item": "cointcoregto:project/keel", "count": 2}, {"item": "gtceu:tungsten_steel_plate", "count": 4}, {"item": "minecraft:ender_pearl", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/lattice", "count": 4}]
+    },
+    {
+      "part": {"section": "portal", "name": "Парный резонатор", "description": "Синхронизирует две стороны прохода.", "goal": 96},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/resonator",
+      "duration": 440,
+      "eut": 7680,
+      "circuit": 17,
+      "item_inputs": [{"item": "cointcoregto:project/winding", "count": 4}, {"item": "cointcoregto:project/prism", "count": 2}, {"item": "gtceu:iv_emitter", "count": 1}, {"item": "gtceu:iv_sensor", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/resonator", "count": 2}]
+    },
+    {
+      "part": {"section": "portal", "name": "Якорь пространства", "description": "Удерживает выход портала в заданной точке.", "goal": 32},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/anchor",
+      "duration": 480,
+      "eut": 30720,
+      "circuit": 17,
+      "item_inputs": [{"item": "cointcoregto:project/gyroscope", "count": 2}, {"item": "cointcoregto:project/beacon", "count": 1}, {"item": "cointcoregto:project/lattice", "count": 2}, {"item": "gtceu:iv_field_generator", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/anchor", "count": 1}]
+    },
+    {
+      "part": {"section": "portal", "name": "Сердце двух миров", "description": "Соединяет энергию роя с обоими контурами врат.", "goal": 8},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/confluence",
+      "duration": 800,
+      "eut": 30720,
+      "circuit": 17,
+      "item_inputs": [{"item": "cointcoregto:project/anchor", "count": 2}, {"item": "cointcoregto:project/resonator", "count": 2}, {"item": "cointcoregto:project/harvester", "count": 1}, {"item": "cointcoregto:project/drive", "count": 1}, {"item": "gtceu:rhodium_plated_palladium_plate", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/confluence", "count": 1}]
+    },
+    {
+      "part": {"section": "helios", "name": "Фильтр коронографа", "description": "Закрывает диск звезды и открывает её корону.", "goal": 64},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/filter",
+      "duration": 140,
+      "eut": 96,
+      "circuit": 18,
+      "item_inputs": [{"item": "cointcoregto:project/microbus", "count": 1}, {"item": "minecraft:tinted_glass", "count": 2}, {"item": "gtceu:gold_foil", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/filter", "count": 4}]
+    },
+    {
+      "part": {"section": "helios", "name": "Лучистый радиатор", "description": "Сбрасывает избыток тепла за борт обсерватории.", "goal": 32},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/radiator",
+      "duration": 160,
+      "eut": 120,
+      "circuit": 18,
+      "item_inputs": [{"item": "cointcoregto:project/coolant", "count": 1}, {"item": "cointcoregto:project/truss", "count": 1}, {"item": "gtceu:aluminium_plate", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/radiator", "count": 2}]
+    },
+    {
+      "part": {"section": "helios", "name": "Спектрометр «Гелиос»", "description": "По спектру вспышки определяет состав звезды.", "goal": 8},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/spectrometer",
+      "duration": 240,
+      "eut": 480,
+      "circuit": 18,
+      "item_inputs": [{"item": "cointcoregto:project/filter", "count": 1}, {"item": "cointcoregto:project/radiator", "count": 1}, {"item": "cointcoregto:project/prism", "count": 1}, {"item": "gtceu:mv_sensor", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/spectrometer", "count": 1}]
+    },
+    {
+      "part": {"section": "boreas", "name": "Криогенная колба", "description": "Сохраняет пробу атмосферы при низкой температуре.", "goal": 64},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/thermos",
+      "duration": 140,
+      "eut": 96,
+      "circuit": 19,
+      "item_inputs": [{"item": "cointcoregto:project/seal", "count": 2}, {"item": "minecraft:glass", "count": 2}, {"item": "gtceu:aluminium_plate", "count": 2}],
+      "item_outputs": [{"item": "cointcoregto:project/thermos", "count": 4}]
+    },
+    {
+      "part": {"section": "boreas", "name": "Ледовый бур", "description": "Берёт керн под ледяной коркой спутника.", "goal": 32},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/auger",
+      "duration": 180,
+      "eut": 120,
+      "circuit": 19,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 1}, {"item": "gtceu:steel_ring", "count": 4}, {"item": "gtceu:steel_gear", "count": 1}, {"item": "gtceu:lv_electric_motor", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/auger", "count": 2}]
+    },
+    {
+      "part": {"section": "boreas", "name": "Зонд «Борей»", "description": "Передаёт данные из глубины ледяного гиганта.", "goal": 8},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/probe",
+      "duration": 260,
+      "eut": 480,
+      "circuit": 19,
+      "item_inputs": [{"item": "cointcoregto:project/thermos", "count": 2}, {"item": "cointcoregto:project/auger", "count": 1}, {"item": "cointcoregto:project/microbus", "count": 2}, {"item": "gtceu:mv_electric_motor", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/probe", "count": 1}]
+    },
+    {
+      "part": {"section": "eden", "name": "Семенная капсула", "description": "Хранит семена до посадки на новой планете.", "goal": 64},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/seed",
+      "duration": 140,
+      "eut": 96,
+      "circuit": 20,
+      "item_inputs": [{"item": "cointcoregto:project/seal", "count": 1}, {"item": "minecraft:wheat_seeds", "count": 8}, {"item": "minecraft:glass_bottle", "count": 4}],
+      "item_outputs": [{"item": "cointcoregto:project/seed", "count": 4}]
+    },
+    {
+      "part": {"section": "eden", "name": "Гидропонный лоток", "description": "Снабжает всходы водой в невесомости.", "goal": 32},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/tray",
+      "duration": 160,
+      "eut": 120,
+      "circuit": 20,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 1}, {"item": "cointcoregto:project/seal", "count": 1}, {"item": "minecraft:moss_block", "count": 2}, {"item": "gtceu:lv_electric_pump", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/tray", "count": 2}]
+    },
+    {
+      "part": {"section": "eden", "name": "Биокупол «Эдем»", "description": "Поддерживает микроклимат первой оранжереи.", "goal": 8},
+      "type": "gtceu:assembler",
+      "id": "cointcoregto:project/biosphere",
+      "duration": 240,
+      "eut": 480,
+      "circuit": 20,
+      "item_inputs": [{"item": "cointcoregto:project/seed", "count": 2}, {"item": "cointcoregto:project/tray", "count": 1}, {"item": "cointcoregto:project/microbus", "count": 2}, {"item": "gtceu:mv_electric_pump", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project/biosphere", "count": 1}]
+    }
+  ]
+}

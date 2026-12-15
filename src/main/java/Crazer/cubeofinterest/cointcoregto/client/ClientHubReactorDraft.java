@@ -91,7 +91,7 @@ final class ClientHubReactorDraft {
                     proposed.add(r);
                     if (old==null || !old.equals(r)) {
                         if (old==null || old.normal()!=r.normal() || old.expert()!=r.expert())
-                            changed.add(new Change(title+r.id(),(old==null?"Добавить   ":targets(old)+"  →  ")+targets(r),false));
+                            changed.add(new Change(title+row.name,(old==null?"Добавить   ":targets(old)+"  →  ")+targets(r),false));
                         if (!r.tag().equals(old==null?"":old.tag()))
                             changed.add(new Change(title+row.name,r.tag().isEmpty()?"Убрать тег":"#"+r.tag(),false));
                     }

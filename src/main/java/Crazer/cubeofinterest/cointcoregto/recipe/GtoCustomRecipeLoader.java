@@ -137,11 +137,9 @@ public final class GtoCustomRecipeLoader {
 
         List<Path> files = discoverRecipeFiles();
         MutableResult result = new MutableResult();
-        result.files = files.size();
-
-        if (files.isEmpty()) {
-            return result.freeze();
-        }
+        result.files = files.size() + 1;
+        // Register with the normal pre-index hook. Never rebuild GT's search database here.
+        loadRecipes(Crazer.cubeofinterest.cointcoregto.ProjectParts.RECIPES, "project_parts.json", result);
 
 
         for (Path file : files) {
@@ -169,7 +167,15 @@ public final class GtoCustomRecipeLoader {
         String displayPath = RECIPE_DIRECTORY.relativize(file).toString();
 
         try {
-            String json = Files.readString(file, StandardCharsets.UTF_8);
+            loadRecipes(Files.readString(file, StandardCharsets.UTF_8), displayPath, result);
+        } catch (IOException error) {
+            result.failed++;
+            LOGGER.warn("Failed to read GT/GTO recipes from {}", displayPath, error);
+        }
+    }
+
+    private static void loadRecipes(String json, String displayPath, MutableResult result) {
+        try {
             JsonElement root = JsonParser.parseString(json);
             List<JsonObject> recipes = extractRecipes(root, displayPath);
 

@@ -40,6 +40,18 @@ public final class ProjectContent {
             throw new IllegalStateException("Check config/cointcoregto/project_items",bad);
         }
         var entries=new ArrayList<RegistryObject<Item>>();
+        for (var part : ProjectParts.ALL) {
+            if (definitions.stream().anyMatch(d -> d.id().equals(part.id())))
+                throw new IllegalStateException("Custom project item conflicts with built-in " + part.key()
+                        + " in config/cointcoregto/project_items");
+            entries.add(ITEMS.register("project/" + part.id(), () -> new Item(new Item.Properties()) {
+                @Override public Component getName(ItemStack stack) { return Component.literal(part.name()); }
+                @Override public void appendHoverText(ItemStack stack, Level level, List<Component> lines, TooltipFlag flag) {
+                    lines.add(Component.literal(part.title()).withStyle(net.minecraft.ChatFormatting.AQUA));
+                    lines.add(Component.literal(part.description()).withStyle(net.minecraft.ChatFormatting.GRAY));
+                }
+            }));
+        }
         for (var d:definitions) entries.add(ITEMS.register(d.path(),()->new Item(new Item.Properties()) {
             @Override public Component getName(ItemStack stack) { return Component.literal(d.name()); }
             @Override public void appendHoverText(ItemStack s, Level level, List<Component> lines, TooltipFlag flag) {

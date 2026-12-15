@@ -35,6 +35,11 @@ public final class RecipeEditorGtoSyncService {
         int failed = 0;
 
         try {
+            // EMI skips recipes already available in the local GT map.
+            RecipeEditorNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                    new RecipeEditorGtoSyncPacket(RecipeEditorGtoSyncPacket.Action.ENTRY,
+                            Crazer.cubeofinterest.cointcoregto.ProjectParts.RECIPES));
+            sent++;
             Files.createDirectories(GtoCustomRecipeLoader.RECIPE_DIRECTORY);
             List<Path> files;
             try (Stream<Path> stream = Files.walk(GtoCustomRecipeLoader.RECIPE_DIRECTORY)) {

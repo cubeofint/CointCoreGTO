@@ -5,6 +5,7 @@ import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
 import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition;
 import Crazer.cubeofinterest.cointcoregto.HubReactorGrid;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
+import Crazer.cubeofinterest.cointcoregto.ProjectParts;
 import Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorArchitectNetwork;
 import net.minecraft.Util;
@@ -12,6 +13,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
@@ -141,8 +143,28 @@ public final class ClientHubReactorAdmin extends Screen {
         }
         if (pair) {
             int base=y+h-57;
-            button(left,base,Math.min(end-left-82,133),19,"+ Добавить ресурс",()->pick(-1),0)
+            int space=end-left-82;
+            int add=Math.min(122,(space-4)*55/100);
+            button(left,base,add,19,add<94?"+ Ресурс":"+ Добавить ресурс",()->pick(-1),0)
                     .active=!frozen() && rows().size()<HubReactorMaterial.LIMIT;
+            if (!ClientHub.onLobby()) {
+                var additions=ProjectParts.missing(page,source.demo(),rows().stream().map(r->r.id).toList());
+                boolean fits=rows().size()+additions.size()<=HubReactorMaterial.LIMIT;
+                var preset=button(left+add+4,base,Math.min(116,space-add-4),19,space<157?"+ COINT":"+ Комплект COINT",()->{
+                    if (frozen() || !fits || additions.isEmpty()) return;
+                    first=rows().size()/5*5;
+                    for (var part:additions) rows().add(new ClientHubReactorDraft.Row(part));
+                    validateDraft();
+                    show(Mode.EDIT);
+                },2);
+                preset.active=!frozen() && fits && !additions.isEmpty();
+                String tip=frozen()?"Этап завершён":additions.isEmpty()?"Комплект уже добавлен":
+                        !fits?"Освободите строк для комплекта · "+additions.size():
+                        "Добавить в черновик · "+section(page)+"\n"+String.join("\n",additions.stream()
+                                .map(m->ClientHubReactorCatalog.entry(m.id()).name()+" × "+m.normal()).toList())
+                                +"\nСуществующие квоты сохранятся";
+                preset.setTooltip(Tooltip.create(Component.literal(tip)));
+            }
             if (rows().size()>5) {
                 button(end-77,base,20,19,"‹",()->turn(-1),0).active=first>0;
                 button(end-20,base,20,19,"›",()->turn(1),0).active=first+5<rows().size();
