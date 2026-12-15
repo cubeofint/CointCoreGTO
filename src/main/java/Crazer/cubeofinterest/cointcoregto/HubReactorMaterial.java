@@ -75,6 +75,7 @@ public record HubReactorMaterial(String id, String tag, int normal, int expert, 
         if (id.equals(DENSE_IRON)) return "Железная плита высокой плотности";
         if (id.equals(DENSE_COPPER)) return "Медная плита высокой плотности";
         if (id.equals(DENSE_STEEL)) return "Стальная плита высокой плотности";
+        for (var phase:HubReactorPhase.ALL) if (phase.component.equals(id)) return phase.itemName;
         for (var m: HubReactorPlan.Material.values()) if (id.equals(m.ids.get(0))) return m.label;
         return id;
     }

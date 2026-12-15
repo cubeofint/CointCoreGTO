@@ -317,6 +317,13 @@ public final class HubReactor {
             return;
         }
         if (snapshot.project == HubReactorChain.REACTOR && snapshot.launch != null) return;
+        if (snapshot.phased() && previous.phased() && !snapshot.complete() && snapshot.phase() > previous.phase()) {
+            var phase = HubReactorPhase.ALL.get(snapshot.phase());
+            server.getPlayerList().broadcastSystemMessage(Component.literal("Аврора · Обе ноды завершили поставки. "
+                    + "Открыт этап " + (phase.ordinal()+1) + "/9 · " + phase.label() + "  ")
+                    .withStyle(ChatFormatting.AQUA).append(HubReactorAnnouncements.link("Открыть", "/project")), false);
+            return;
+        }
         if (snapshot.overall() / 2500 > previous.overall() / 2500) {
             String text = snapshot.complete() ? (snapshot.site.gui() ?
                     (snapshot.project == HubReactorChain.REACTOR ? "Ядро запущено!" : "Проект завершён!") + " Спасибо Normal и Expert."
@@ -374,6 +381,10 @@ public final class HubReactor {
     }
 
     void advance(HubReactorChain target, Consumer<String> message) {
+        if (HubReactorChain.reactorOnly()) {
+            message.accept("В этом сезоне строим только реактор.");
+            return;
+        }
         if (progress != null && progress.waitingForSite()) {
             message.accept("Ожидаем сборку корпуса и запуск реактора в хабе. /project status");
             return;
@@ -519,6 +530,7 @@ public final class HubReactor {
         int side = progress.side(settings.node());
         int index=progress.rows.indexOf(mat);
         if (index<0) return "Состав изменился. Обнови проект.";
+        if (!progress.open(index)) return "Приём этого ресурса сейчас закрыт. Проверь этап в /project.";
         int remaining = progress.remaining(side,index);
         if (remaining == 0) return "На этом сервере материал уже собран.";
         int amount = Math.min(64, Math.min(remaining, count));

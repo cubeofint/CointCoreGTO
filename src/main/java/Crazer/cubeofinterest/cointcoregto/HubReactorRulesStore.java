@@ -61,12 +61,15 @@ final class HubReactorRulesStore {
     static HubReactorRules seasonEdit(HubReactorRules prior, HubReactorRules draft) {
         if (HubReactorExpedition.enabled() || prior.equals(draft)) return draft;
         var bills = new java.util.ArrayList<>(prior.bills());
-        for (var stage : HubReactorChain.ALL) bills.set(stage.ordinal(), draft.bill(stage));
+        for (var stage : HubReactorChain.ALL) {
+            if (HubReactorChain.reactorOnly() && stage!=HubReactorChain.REACTOR) continue;
+            bills.set(stage.ordinal(), draft.bill(stage));
+        }
         var values = new java.util.ArrayList<>(prior.values());
         for (int first : new int[]{HubReactorRules.POWER, HubReactorRules.TIMES}) {
             for (int i = first; i < first + 3; i++) values.set(i, draft.values().get(i));
         }
-        return new HubReactorRules(values, bills);
+        return new HubReactorRules(values, bills, draft.phased());
     }
 
     Result edit(boolean demo, long expected, HubReactorRules draft, UUID actor) throws SQLException {
@@ -75,8 +78,8 @@ final class HubReactorRulesStore {
             if (active!=null && (!active.site.gui() || active.site.demo()!=demo)) active=null;
             int done=active==null ? 0 : active.project.ordinal()+(active.complete()?1:0);
             var prior=read(db,demo);
-            if (!demo && active == null && prior.revision() == 0)
-                prior = new Version(0, prior.rules().forNewSeason(true));
+            if (active == null && prior.revision() == 0)
+                prior = new Version(0, prior.rules().aurora(demo));
             if (draft==null) return new Result(prior,done,"");
             if (prior.revision()!=expected) return new Result(prior,done,"Версия изменилась. Обновите данные.");
             var proposed=seasonEdit(prior.rules(),draft);
@@ -94,10 +97,15 @@ final class HubReactorRulesStore {
         });
     }
 
-    void startFull(Connection db) throws SQLException {
-        var prior = read(db, false);
-        var launch = prior.rules().forNewSeason(prior.revision() == 0);
-        if (!launch.equals(prior.rules())) append(db, false, prior.revision(), launch, new UUID(0, 0));
+    static HubReactorRules launchRules(Version prior, boolean demo) {
+        if (prior.revision()==0) return prior.rules().aurora(demo);
+        return demo ? prior.rules() : prior.rules().forNewSeason(false);
+    }
+
+    void start(Connection db, boolean demo) throws SQLException {
+        var prior = read(db, demo);
+        var launch = launchRules(prior, demo);
+        if (!launch.equals(prior.rules())) append(db, demo, prior.revision(), launch, new UUID(0, 0));
     }
 
     // The unique revision key also handles concurrent edits before the first run exists.

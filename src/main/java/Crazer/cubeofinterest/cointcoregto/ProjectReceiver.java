@@ -460,9 +460,15 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             String title=series!=null?"Серия · "+series.tier().label():"Нет активного проекта";
             if (series==null && grid!=null && tier!=null && plan!=null && plan.site.gui() && side>=0) {
                 title=plan.project.title;
+                if (plan.phased()) {
+                    int phase=plan.phase();
+                    title=phase==HubReactorPhase.ALL.size() ? "Аврора · сбор завершён"
+                            : "Аврора · "+HubReactorPhase.ALL.get(phase).label();
+                }
                 var author=core.contributor(player);
                 boolean daily=author!=null && HubReactorNetwork.supportsDaily(player);
                 for (int i=0;i<plan.rows.size();i++) {
+                    if (!plan.open(i)) continue;
                     var m=plan.rows.get(i);
                     var q=author==null?null:core.quota(player.getUUID(),author,i);
                     int left=plan.remaining(side,i);
@@ -565,7 +571,8 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                 int index=plan.rows.indexOf(parcel.requirement());
                 if (index<0) return 0;
                 var q=core.quota(player.getUUID(),author,index);
-                return q==null?plan.remaining(side,index):Math.min(q.left(),plan.remaining(side,index));
+                int left=plan.acceptable(side,index);
+                return q==null?left:Math.min(q.left(),left);
             }
             return core.expeditions.limitBulk(player,parcel.target(),parcel.requirement(),side,HubReactorRules.CAP);
         }

@@ -11,27 +11,53 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorBlueprint.*;
 enum HubReactorShell {
     CLASSIC("Классика",PARTS),
     CERAMIC("Полярис",build()),
-    INDUSTRIAL("Полярис · XTones",panel(CERAMIC.parts));
+    INDUSTRIAL("Полярис · XTones",panel(CERAMIC.parts)),
+    AURORA("Аврора",HubReactorAurora.build(),HubReactorAurora.RADIUS,HubReactorAurora.HEIGHT,HubReactorAurora.CORE_Y),
+    AURORA_INDUSTRIAL("Аврора · XTones",panel(AURORA.parts),AURORA.radius,AURORA.height,AURORA.coreY);
 
     final String title;
     final List<Part> parts;
     final int layout;
+    final int radius,height,coreY;
     final List<String> materials;
 
     HubReactorShell(String title,List<Part> parts){
+        this(title,parts,RADIUS,HEIGHT,19);
+    }
+
+    HubReactorShell(String title,List<Part> parts,int radius,int height,int coreY){
         this.title=title;
         this.parts=parts;
+        this.radius=radius;
+        this.height=height;
+        this.coreY=coreY;
         layout=parts.hashCode();
         materials=parts.stream().map(Part::block).distinct().toList();
     }
 
+    private static final HubReactorShell[] LAYOUTS=values();
+
     static HubReactorShell saved(int id){
-        for(var shell:values())if(shell.layout==id)return shell;
+        for(var shell:LAYOUTS)if(shell.layout==id)return shell;
         return null;
     }
 
     static HubReactorShell choose(Predicate<String> available){
-        return INDUSTRIAL.materials.stream().allMatch(available)?INDUSTRIAL:CERAMIC;
+        return AURORA_INDUSTRIAL.materials.stream().allMatch(available)?AURORA_INDUSTRIAL:AURORA;
+    }
+
+    String dimensions(){
+        int size=2*radius+1;
+        return size+"×"+size+"×"+height;
+    }
+
+    /** A view without a site previews the current model. Unknown saved layouts never use this fallback. */
+    interface Sized {
+        int layout();
+        private HubReactorShell geometry() { return layout()==0 ? AURORA : saved(layout()); }
+        default int radius() { return geometry().radius; }
+        default int height() { return geometry().height; }
+        default int coreY() { return geometry().coreY; }
     }
 
     private static final String ARMOR="minecraft:white_concrete", SILVER="minecraft:smooth_stone",

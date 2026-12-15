@@ -155,4 +155,25 @@ class HubReactorReplayTest {
         assertTrue(raw.length<100_000);
         assertEquals(frames,decode(raw).frames());
     }
+
+    @Test void completeAuroraReplayRetainsEveryCellAndLayoutIncludingTheLastIndex() {
+        var hull=HubReactorShell.AURORA_INDUSTRIAL;
+        var frames=new ArrayList<HubReactorBuildView>();
+        var mask=new BitSet();
+        int total=hull.parts.size();
+        for (int i=0;i<=1500;i++) {
+            int count=i*total/1500;
+            mask.set(0,count);
+            frames.add(new HubReactorBuildView(hull.layout,i==1500?Phase.ASSEMBLED:Phase.BUILDING,
+                    false,OPEN+200L*i,10000,10000,total,mask,
+                    i==1500?IDLE:List.of(count,-1,-1,-1),new Supplies(10,0),new Supplies(5,0)));
+        }
+        var clip=new HubReactorReplay(OPEN,MAX_MS,frames);
+        var raw=clip.encode();
+        assertTrue(raw.length<=MAX_BYTES);
+        var restored=decode(raw);
+        assertEquals(frames,restored.frames());
+        assertEquals(total,restored.at(MAX_MS).built());
+        assertEquals(60,restored.at(MAX_MS).height());
+    }
 }

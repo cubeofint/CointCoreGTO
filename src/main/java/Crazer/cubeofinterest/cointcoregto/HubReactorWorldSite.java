@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto;
 
+import Crazer.cubeofinterest.cointcoregto.HubReactorBlueprint.Part;
 import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView.Phase;
 
 import net.minecraft.core.BlockPos;
@@ -23,7 +24,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import static Crazer.cubeofinterest.cointcoregto.HubReactorBlueprint.*;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.*;
 
 /** Physical installation of a GUI run. Coordinates and ownership belong to this overworld, never to SQL. */
@@ -31,7 +31,7 @@ final class HubReactorWorldSite extends SavedData {
     private static final String FILE="coint_hub_reactor_site";
     private static final int BATCH=48, SCAN=512;
     private static final int FLAGS=Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
-    private HubReactorShell shell=HubReactorShell.CLASSIC;
+    private HubReactorShell shell=HubReactorShell.AURORA;
     private boolean paletteChecked;
 
     private UUID run;
@@ -67,12 +67,12 @@ final class HubReactorWorldSite extends SavedData {
 
     HubReactorFreight.Anchor dock(UUID current) {
         return current.equals(run) && !removing && !incompatible
-                ? HubReactorFreight.Anchor.front(center,turns,RADIUS) : null;
+                ? HubReactorFreight.Anchor.front(center,turns,shell.radius) : null;
     }
 
     BlockPos weldTarget(HubReactor service,int side,HubReactorFreight.Anchor anchor) {
         if (paused || removing || incompatible || !paletteChecked || occupied) return null;
-        return assembly.find(service,anchor,side,center.offset(-RADIUS,0,-RADIUS),center.offset(RADIUS,HEIGHT-1,RADIUS),
+        return assembly.find(service,anchor,side,min(center),max(center),
                 owned,i->{
                     var part=shell.parts.get(i);
                     return part.side()==side ? position(center,turns,part) : null;
@@ -147,13 +147,14 @@ final class HubReactorWorldSite extends SavedData {
     }
 
     boolean nearPiston(BlockPos pos) {
-        return run!=null && Math.abs(pos.getX()-center.getX())<=RADIUS+14
-                && Math.abs(pos.getZ()-center.getZ())<=RADIUS+14
-                && pos.getY()>=center.getY()-14 && pos.getY()<center.getY()+HEIGHT+14;
+        return contains(pos,14);
     }
 
-    static AABB boundsAt(BlockPos p) {
-        return new AABB(p.offset(-RADIUS,0,-RADIUS),p.offset(RADIUS+1,HEIGHT,RADIUS+1));
+    private BlockPos min(BlockPos p) { return p.offset(-shell.radius,0,-shell.radius); }
+    private BlockPos max(BlockPos p) { return p.offset(shell.radius,shell.height-1,shell.radius); }
+
+    private AABB boundsAt(BlockPos p) {
+        return new AABB(min(p),max(p).offset(1,1,1));
     }
 
     boolean overlaps(AABB box) {
@@ -161,49 +162,68 @@ final class HubReactorWorldSite extends SavedData {
     }
 
     boolean contains(BlockPos p) {
-        return run!=null && Math.abs((long)p.getX()-center.getX())<=RADIUS
-                && Math.abs((long)p.getZ()-center.getZ())<=RADIUS
-                && p.getY()>=center.getY() && p.getY()<center.getY()+HEIGHT;
+        return contains(p,0);
     }
 
-    private static String bounds(ServerLevel level,BlockPos p) {
-        if (p.getY()<level.getMinBuildHeight() || p.getY()>level.getMaxBuildHeight()-HEIGHT)
-            return "Проверь высоту. От основания нужно 40 блоков вверх.";
-        if (Math.abs((long)p.getX())>=30000000-RADIUS || Math.abs((long)p.getZ())>=30000000-RADIUS
-                || !level.getWorldBorder().isWithinBounds(p.offset(-RADIUS,0,-RADIUS))
-                || !level.getWorldBorder().isWithinBounds(p.offset(RADIUS,0,RADIUS)))
+    private boolean contains(BlockPos p,int margin) {
+        return run!=null && Math.abs((long)p.getX()-center.getX())<=shell.radius+margin
+                && Math.abs((long)p.getZ()-center.getZ())<=shell.radius+margin
+                && p.getY()>=center.getY()-margin && p.getY()<center.getY()+shell.height+margin;
+    }
+
+    private String bounds(ServerLevel level,BlockPos p,boolean inspect) {
+        if (p.getY()<level.getMinBuildHeight() || p.getY()>level.getMaxBuildHeight()-shell.height)
+            return "Проверь высоту. От основания нужно "+shell.height+" блоков вверх.";
+        if (Math.abs((long)p.getX())>=30000000-shell.radius || Math.abs((long)p.getZ())>=30000000-shell.radius)
             return "Площадка выходит за границу мира.";
-        for (int x=(p.getX()-RADIUS)>>4; x<=(p.getX()+RADIUS)>>4; x++)
-            for (int z=(p.getZ()-RADIUS)>>4; z<=(p.getZ()+RADIUS)>>4; z++)
-                if (level.getChunkSource().getChunkNow(x,z)==null) return "Не все чанки загружены. Подойди ближе.";
+        var lo=min(p);
+        var hi=max(p);
+        if (!level.getWorldBorder().isWithinBounds(lo) || !level.getWorldBorder().isWithinBounds(hi))
+            return "Площадка выходит за границу мира.";
+        for (int x=lo.getX()>>4; x<=(hi.getX()>>4); x++) {
+            for (int z=lo.getZ()>>4; z<=(hi.getZ()>>4); z++) {
+                var chunk=level.getChunkSource().getChunkNow(x,z);
+                if (chunk==null) return "Не все чанки загружены. Подойди ближе.";
+                // Only CHECK and BIND inspect the volume. Never load a chunk or instantiate a pending block entity.
+                if (!inspect) continue;
+                for (var pos:chunk.getBlockEntitiesPos()) {
+                    if (pos.getX()>=lo.getX() && pos.getX()<=hi.getX() && pos.getY()>=lo.getY()
+                            && pos.getY()<=hi.getY() && pos.getZ()>=lo.getZ() && pos.getZ()<=hi.getZ())
+                        return blocked(pos);
+                }
+                for (var pos:BlockPos.betweenClosed(Math.max(lo.getX(),x*16),lo.getY(),Math.max(lo.getZ(),z*16),
+                        Math.min(hi.getX(),x*16+15),hi.getY(),Math.min(hi.getZ(),z*16+15)))
+                    if (!chunk.getBlockState(pos).isAir()) return blocked(pos);
+            }
+        }
         return "";
     }
 
-    private static String check(ServerLevel level,BlockPos p) {
-        String error=bounds(level,p);
+    private String blocked(BlockPos pos) {
+        return "Занято на "+pos.toShortString()+". Нужен воздух "+shell.dimensions()+".";
+    }
+
+    private String check(ServerLevel level,BlockPos p) {
+        String error=bounds(level,p,true);
         if (!error.isEmpty()) return error;
         var service=HubReactor.get(level.getServer());
         if (service!=null && service.architect!=null && service.architect.library.overlaps(boundsAt(p)))
             return "Площадка пересекает другую стройку.";
         BlockPos spawn=level.getSharedSpawnPos();
-        if (Math.abs(spawn.getX()-p.getX())<=RADIUS && Math.abs(spawn.getZ()-p.getZ())<=RADIUS
-                && spawn.getY()+1>=p.getY() && spawn.getY()<p.getY()+HEIGHT)
+        if (Math.abs(spawn.getX()-p.getX())<=shell.radius && Math.abs(spawn.getZ()-p.getZ())<=shell.radius
+                && spawn.getY()+1>=p.getY() && spawn.getY()<p.getY()+shell.height)
             return "Здесь точка появления игроков. Выбери другое место.";
-        for (var pos:BlockPos.betweenClosed(p.offset(-RADIUS,0,-RADIUS),p.offset(RADIUS,HEIGHT-1,RADIUS))) {
-            if (!level.isEmptyBlock(pos) || level.getBlockEntity(pos)!=null)
-                return "Занято на "+pos.toShortString()+". Нужен воздух 31×31×40.";
-        }
         return "";
     }
 
     private void reply(ServerPlayer player,UUID token,String text) {
-        send(player,new Reply(run!=null,paused,center,turns,token,text));
+        send(player,new Reply(run!=null,paused,center,turns,token,text,shell.layout));
     }
 
     private void permit(ServerPlayer player,UUID id,BlockPos p,int rotation,long tick,String text) {
         UUID token=UUID.randomUUID();
         permits.put(player,new Permit(token,id,p,rotation,run!=null,tick+2400));
-        send(player,new Reply(run!=null,paused,p,rotation,token,text));
+        send(player,new Reply(run!=null,paused,p,rotation,token,text,shell.layout));
     }
 
     void handle(HubReactor service,ServerPlayer player,Request req) {
@@ -259,8 +279,10 @@ final class HubReactorWorldSite extends SavedData {
             reply(player,null,"Сначала запусти проект в GUI и дождись ответа базы.");
             return;
         }
+        // Only new sites choose the current hull. Saved installations keep their layout and palette.
+        shell=HubReactorShell.choose(HubReactorWorldSite::available);
         if (req.action()==Action.STATUS) {
-            reply(player,null,"Укажи центр нижнего слоя. Нужен воздух 31×31 и 40 вверх.");
+            reply(player,null,shell.title+" · Укажи центр нижнего слоя. Нужен воздух "+shell.dimensions()+".");
             return;
         }
         if (req.action()!=Action.CHECK && (req.action()!=Action.BIND || proof==null
@@ -274,12 +296,10 @@ final class HubReactorWorldSite extends SavedData {
             reply(player,null,problem);
             return;
         }
-        var selected=HubReactorShell.choose(HubReactorWorldSite::available);
         if (req.action()==Action.CHECK) {
-            permit(player,plan.run,req.center(),req.turns(),tick,selected.title+" · Место свободно. Подтверди монтаж за 2 минуты.");
+            permit(player,plan.run,req.center(),req.turns(),tick,shell.title+" · Место свободно. Подтверди монтаж за 2 минуты.");
             return;
         }
-        shell=selected;
         run=plan.run;
         center=req.center().immutable();
         turns=req.turns();
@@ -309,7 +329,7 @@ final class HubReactorWorldSite extends SavedData {
         result=null;
         palette.clear();
         paletteChecked=false;
-        shell=HubReactorShell.CLASSIC;
+        shell=HubReactorShell.AURORA;
         setDirty();
     }
 
@@ -437,7 +457,7 @@ final class HubReactorWorldSite extends SavedData {
             occupied=false;
             issue=scheduled?service.shift.status():!online?"Ждём базу":project==null?"Другой сезон":current.site.paused()?"Сбор на паузе":"";
         } else if (tick>=nextWork && (removing || normal+expert>0)) {
-            String boundary=bounds(level,center);
+            String boundary=bounds(level,center,false);
             if (boundary.isEmpty()) advance(service,level,tick);
             else {
                 if (builders!=null) builders.suspend();
@@ -465,7 +485,7 @@ final class HubReactorWorldSite extends SavedData {
                 || normal!=last.normal() || expert!=last.expert() || (at>=0)!=(last.launch()>=0)
                 || (at==HubReactorLaunch.DURATION)!=(last.launch()==HubReactorLaunch.DURATION)) {
             if (!active && !last.active()) return;
-            last=active ? new State(true,center,turns,normal,expert,ready,at,halted,occupied) : State.HIDDEN;
+            last=active ? new State(true,center,turns,normal,expert,ready,at,halted,occupied,shell.layout) : State.HIDDEN;
             for (var player:level.players()) send(player,last);
             if (active && !ready && (halted || occupied || builders==null || !builders.flying()))
                 HubReactorConstructionNetwork.send(level,new HubReactorConstructionNetwork.Frame(

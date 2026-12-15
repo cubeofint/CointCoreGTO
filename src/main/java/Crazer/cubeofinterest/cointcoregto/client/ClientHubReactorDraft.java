@@ -65,11 +65,14 @@ final class ClientHubReactorDraft {
     HubReactorRules candidate;
     String invalid="";
     private final HubReactorRules saved;
+    boolean phased;
 
     ClientHubReactorDraft(HubReactorRules saved) {
         this.saved=saved;
+        phased=saved.phased();
         for (int i=POWER;i<draft.length;i++) if (visibleField(i)) draft[i]=saved.values().get(i).toString();
         int sections=HubReactorExpedition.enabled()?saved.bills().size():HubReactorChain.ALL.size();
+        if (HubReactorChain.reactorOnly()) sections=1;
         for (int i=0;i<sections;i++) lists.add(copy(saved.bills().get(i)));
     }
     private boolean visibleField(int i) { return (i-POWER)%6<3*settingsColumns; }
@@ -81,7 +84,11 @@ final class ClientHubReactorDraft {
     void reset(int page,boolean demo) {
         if (page<SETTINGS_PAGE) {
             if (page>=lists.size()) return;
-            var rules = demo ? defaults(true) : defaults(false).forNewSeason(true);
+            var rules = defaults(demo);
+            if (page==0 && HubReactorChain.reactorOnly()) {
+                rules=rules.aurora(demo);
+                phased=true;
+            }
             lists.set(page,copy(rules.bills().get(page)));
         } else {
             int start=POWER+(page-SETTINGS_PAGE)*6;
@@ -97,6 +104,7 @@ final class ClientHubReactorDraft {
 
     void validate() {
         changed.clear();
+        if (phased!=saved.phased()) changed.add(new Change("Реактор «Аврора»", "9 этапов · LuV — MAX", false));
         candidate=null;
         invalid="";
         var numbers=new ArrayList<>(saved.values());
@@ -144,7 +152,7 @@ final class ClientHubReactorDraft {
             bills.set(section,proposed);
         }
         if (!invalid.isEmpty()) return;
-        try { candidate=new HubReactorRules(numbers,bills); }
+        try { candidate=new HubReactorRules(numbers,bills,phased); }
         catch (IllegalArgumentException ex) { invalid=ex.getMessage(); }
     }
 }

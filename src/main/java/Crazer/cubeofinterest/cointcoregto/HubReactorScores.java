@@ -40,7 +40,7 @@ public final class HubReactorScores {
         final int[][] amounts = new int[rules.bill(project).size()][2];
         void add(int side, int mat, int amount, int goal) {
             var row = amounts[mat];
-            int weight=HubReactorMaterial.weight(mat,amounts.length);
+            int weight=rules.points(project,mat);
             // Round once per material, independently of the size and number of deliveries.
             points[side] -= (int)((long)row[side]*weight/goal);
             row[side] += amount;

@@ -142,12 +142,15 @@ public final class HubReactorPlan {
     }
 
     boolean canAdvance(HubReactorChain next) {
-        return site.gui() && !site.paused() && complete() && !launching() && next != null && next == project.next();
+        return !phased() && site.gui() && !site.paused() && complete() && !launching() && next != null && next == project.next();
     }
 
     boolean canResetDemo() {
         if (!site.gui() || !site.demo() || !site.paused() || showScheduled()) return false;
-        if (previous != null) return true;
+        return previous != null || hasDeliveries();
+    }
+
+    boolean hasDeliveries() {
         // A small delivery can still display as 0% for custom quotas.
         for (int[] side : amounts) for (int count : side) if (count > 0) return true;
         return false;
@@ -178,6 +181,10 @@ public final class HubReactorPlan {
     int total(int side, Material mat) { return total(side,index(mat.ids.get(0))); }
     int goal(Material mat) { return goal(0,mat); }
     int goal(int side, Material mat) { return rules.goal(project,mat,side); }
+    boolean phased() { return project == HubReactorChain.REACTOR && rules.phased(); }
+    int phase() { return phased() ? HubReactorPhase.active(rows, this::total) : -1; }
+    boolean open(int i) { return !phased() || HubReactorPhase.of(rows.get(i).id()).ordinal() == phase(); }
+    int acceptable(int side, int i) { return open(i) ? remaining(side,i) : 0; }
     int remaining(int side, int i) { return rows.get(i).goal(side)-total(side,i); }
     int remaining(int side, Material mat) { return remaining(side,index(mat.ids.get(0))); }
 
@@ -195,7 +202,7 @@ public final class HubReactorPlan {
     int accept(Delivery delivery,int allowance) {
         if (!site.id().equals(delivery.project())) throw new IllegalArgumentException("Different project");
         int i=delivery.index(rows);
-        if (site.paused() || i<0) return 0;
+        if (site.paused() || i<0 || !open(i)) return 0;
         int take=Math.min(allowance,Math.min(delivery.amount(),remaining(side(delivery.node()),i)));
         credit(delivery.node(),i,take);
         return take;
@@ -203,6 +210,7 @@ public final class HubReactorPlan {
 
     // Equal weight per material. Never round a partly paid half to completion.
     int progress(int side) {
+        if (phased()) return HubReactorPhase.progress(rows, side, this::total);
         int sum=0;
         for (int i=0;i<rows.size();i++) sum+=(int)(10000L*total(side,i)/rows.get(i).goal(side));
         return sum/rows.size();

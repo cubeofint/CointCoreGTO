@@ -38,7 +38,7 @@ public final class ClientHubConstruction {
     private static final Map<BlockPos,Scene> sites=new HashMap<>();
     private static MultiBufferSource.BufferSource buffers;
     private record Scene(ClientLevel level,long start,Frame frame,Drone[] drones) {}
-    private record Drone(Pass pass,BlockState cargo,Vec3 from,Vec3 to) {}
+    private record Drone(Pass pass,BlockState cargo,Vec3 from,Vec3 to,AABB bounds) {}
 
     public static void receive(Connection connection,Frame frame) {
         var level=Minecraft.getInstance().level;
@@ -51,7 +51,10 @@ public final class ClientHubConstruction {
             Vec3 to=hover(frame,pass);
             Vec3 from=old==null?to.add(0,4,0):old.to;
             var cargo=BuiltInRegistries.BLOCK.get(pass.material()).defaultBlockState();
-            drones[pass.lane()]=new Drone(pass,cargo,from,to);
+            // A pass can span several welds, including across a gap in the hull.
+            AABB bounds=new AABB(from,to).inflate(5,6,5);
+            for (var point:pass.targets()) bounds=bounds.minmax(new AABB(point).inflate(1));
+            drones[pass.lane()]=new Drone(pass,cargo,from,to,bounds);
         }
         sites.put(frame.center(),new Scene(level,now,frame,drones));
     }
@@ -90,9 +93,9 @@ public final class ClientHubConstruction {
             float phase=min(1,age/(scene.frame.ticks()*50f));
             for (var drone:scene.drones) {
                 if (drone==null || !scene.level.hasChunkAt(drone.pass.targets().get(0))) continue;
-                var area=new AABB(drone.from,drone.to).inflate(5,6,5);
-                if (area.distanceToSqr(eye)>112*112 || !event.getFrustum().isVisible(area)) continue;
-                draw(event.getPoseStack(),drone,eye,phase,(now%60_000)*.001f,scene.frame.turns(),area.distanceToSqr(eye)<64*64);
+                double distance=drone.bounds.distanceToSqr(eye);
+                if (distance>112*112 || !event.getFrustum().isVisible(drone.bounds)) continue;
+                draw(event.getPoseStack(),drone,eye,phase,(now%60_000)*.001f,scene.frame.turns(),distance<64*64);
             }
         }
     }

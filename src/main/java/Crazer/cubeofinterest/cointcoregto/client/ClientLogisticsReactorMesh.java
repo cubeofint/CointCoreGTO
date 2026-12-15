@@ -1,25 +1,52 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubReactorBlueprint.Part;
+
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
-import static Crazer.cubeofinterest.cointcoregto.HubReactorBlueprint.*;
-
 /** Visible voxel surfaces of a built-in hub blueprint. No world, model bakery or block registry access. */
 final class ClientLogisticsReactorMesh {
-    private static final int WIDTH=RADIUS*2+3, PLANE=WIDTH*WIDTH, MID=RADIUS*2+HEIGHT/2;
     static final int X=1, Y=2, Z=4, GHOST=8, LAMP=16;
-    private final int[] cell=new int[PLANE*(HEIGHT+2)], counts=new int[2*MID+2];
+    private final int width,plane,mid;
+    private final int[] cell,counts;
     private final BitSet installed=new BitSet();
     private final int[] address, mask;
     final List<Part> parts;
+    final int radius,height,coreY;
+    final float centerY,frameWidth,frameHeight;
     final int[] order, tint;
     int size, center;
     private int quadrant=-1;
 
     ClientLogisticsReactorMesh(List<Part> parts) {
+        this(parts,0,0,-1);
+    }
+
+    ClientLogisticsReactorMesh(List<Part> parts,int radius,int height,int coreY) {
         this.parts=parts;
+        // Standalone previews can supply a raw blueprint. The live view and replay
+        // pass the bounds of the saved layout, never the subset already installed.
+        int reach=0;
+        for (Part p:parts) {
+            int x=Math.abs(p.x()),z=Math.abs(p.z());
+            radius=Math.max(radius,Math.max(x,z));
+            height=Math.max(height,p.y()+1);
+            reach=Math.max(reach,(2*x+1)*(2*x+1)+(2*z+1)*(2*z+1));
+        }
+        this.radius=radius;
+        this.height=height;
+        centerY=(height-1)*.5f;
+        this.coreY=coreY<0?(int)centerY:coreY;
+        width=2*radius+3;
+        plane=width*width;
+        mid=2*radius+height/2;
+        cell=new int[plane*(height+2)];
+        counts=new int[mid*2+2];
+        // A fixed orbit envelope avoids zoom pumping while the model rotates.
+        frameWidth=Math.max(2*radius+11,(float)Math.sqrt(reach)+4);
+        frameHeight=Math.max(height*1.35f,(float)Math.sqrt(reach+height*height)+2);
         int n=parts.size();
         order=new int[n];
         address=new int[n];
@@ -27,7 +54,7 @@ final class ClientLogisticsReactorMesh {
         mask=new int[n];
         for (int i=0;i<n;i++) {
             Part part=parts.get(i);
-            int index=part.x()+RADIUS+1+WIDTH*(part.z()+RADIUS+1)+PLANE*(part.y()+1);
+            int index=part.x()+radius+1+width*(part.z()+radius+1)+plane*(part.y()+1);
             address[i]=index;
             cell[index]=i+1;
             tint[i]=color(part.block());
@@ -39,8 +66,8 @@ final class ClientLogisticsReactorMesh {
         return id==0 || solid && !installed.get(id-1);
     }
 
-    private static int layer(Part p,int sx,int sy,int sz) {
-        return MID+sx*p.x()+sy*(p.y()-HEIGHT/2)+sz*p.z();
+    private int layer(Part p,int sx,int sy,int sz) {
+        return mid+sx*p.x()+sy*(p.y()-height/2)+sz*p.z();
     }
 
     // Along a camera ray all three signed voxel indices are monotone. Their sum gives a
@@ -55,8 +82,8 @@ final class ClientLogisticsReactorMesh {
         for (int i=0;i<address.length;i++) {
             int at=address[i];
             boolean solid=owned.get(i);
-            int faces=(exposed(at+sx,solid)?X:0)|(exposed(at+sy*PLANE,solid)?Y:0)
-                    |(exposed(at+sz*WIDTH,solid)?Z:0);
+            int faces=(exposed(at+sx,solid)?X:0)|(exposed(at+sy*plane,solid)?Y:0)
+                    |(exposed(at+sz*width,solid)?Z:0);
             mask[i]=faces;
             if (faces==0) continue;
             if (!solid) mask[i]|=GHOST;
@@ -69,7 +96,7 @@ final class ClientLogisticsReactorMesh {
             counts[j]=size;
             size+=n;
         }
-        center=counts[MID];
+        center=counts[mid+sy*(coreY-height/2)];
         for (int i=0;i<address.length;i++) if (mask[i]!=0) {
             order[counts[layer(parts.get(i),sx,sy,sz)]++]=(i<<5)|mask[i];
         }

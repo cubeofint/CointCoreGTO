@@ -140,8 +140,8 @@ final class ClientLogisticsBuild {
         if (rotate) yaw=(yaw+Math.min(100,Math.max(0,now-lastFrame))*.009f)%360;
         lastFrame=now;
         box(g,x-1,y-1,canvas+2,h-23,EDGE);
-        model.draw(g,x,y,canvas,h-25,view.parts(),installed,active?drones:IDLE,yaw,pitch,zoom,now-opened,
-                live && view.phase()==Phase.ONLINE);
+        model.draw(g,x,y,canvas,h-25,view,installed,active?drones:IDLE,yaw,pitch,zoom,now-opened,
+                live && view.phase()==Phase.ONLINE,0,null);
         String state=!live?"Последние данные":view.phase().title;
         int ink=!live || view.phase()==Phase.BLOCKED || view.phase()==Phase.OCCUPIED
                 || view.phase()==Phase.PAUSED?GOLD:view.complete()?GREEN:CYAN;

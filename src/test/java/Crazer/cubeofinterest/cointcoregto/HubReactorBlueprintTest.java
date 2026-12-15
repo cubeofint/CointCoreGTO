@@ -79,14 +79,14 @@ class HubReactorBlueprintTest {
         assertSame(HubReactorShell.CLASSIC,HubReactorShell.saved(674325325));
         assertSame(HubReactorShell.CERAMIC,HubReactorShell.saved(2103283797));
         assertSame(HubReactorShell.INDUSTRIAL,HubReactorShell.saved(-161090098));
+        assertSame(HubReactorShell.AURORA,HubReactorShell.saved(1333510281));
+        assertSame(HubReactorShell.AURORA_INDUSTRIAL,HubReactorShell.saved(1784114410));
     }
 
     @Test void polarisPalettesKeepEveryStageConnectedAndUseTheSameGeometry(){
         var panels=HubReactorShell.INDUSTRIAL.parts;
         var ceramic=HubReactorShell.CERAMIC.parts;
         assertSame(HubReactorShell.CLASSIC,HubReactorShell.saved(PARTS.hashCode()));
-        assertSame(HubReactorShell.INDUSTRIAL,HubReactorShell.choose(id->true));
-        assertSame(HubReactorShell.CERAMIC,HubReactorShell.choose(id->!id.endsWith("tank_block_7")));
         assertEquals(ceramic.size(),panels.size());
         assertTrue(panels.stream().anyMatch(p->p.block().startsWith("xtonesreworked:")));
         int prev=-1;
@@ -105,6 +105,23 @@ class HubReactorBlueprintTest {
             connected(panels,0,level);
             connected(panels,10000,level);
             connected(panels,level,10000);
+        }
+    }
+
+    @Test void newSitesUseAuroraAndOnlyApplyCompletePanelSets() {
+        var vanilla=HubReactorShell.AURORA;
+        var industrial=HubReactorShell.AURORA_INDUSTRIAL;
+        assertSame(industrial,HubReactorShell.choose(id->true));
+        assertSame(vanilla,HubReactorShell.choose(id->id.startsWith("minecraft:")));
+        assertTrue(industrial.materials.stream().anyMatch(id->id.startsWith("xtonesreworked:")));
+        for (String id:industrial.materials) if (id.startsWith("xtonesreworked:"))
+            assertSame(vanilla,HubReactorShell.choose(block->!block.equals(id)));
+        assertEquals(vanilla.parts.size(),industrial.parts.size());
+        for (int i=0;i<vanilla.parts.size();i++) {
+            var a=vanilla.parts.get(i);
+            var b=industrial.parts.get(i);
+            assertTrue(a.block().startsWith("minecraft:"));
+            assertEquals(a,new Part(b.x(),b.y(),b.z(),a.block(),b.side(),b.threshold()));
         }
     }
 

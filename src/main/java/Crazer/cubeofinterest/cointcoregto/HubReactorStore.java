@@ -150,7 +150,7 @@ final class HubReactorStore {
             var old = read(db, true);
             if (old != null && (!old.site.paused() || !old.site.demo() || old.showScheduled() || (demo && old.site.gui())))
                 throw new SQLException("Cannot replace active project");
-            if (!demo) rules.startFull(db);
+            rules.start(db,demo);
             try (PreparedStatement p = db.prepareStatement("""
                     INSERT INTO coint_gto_reactor_gui (hub_id,project_id,normal_id,expert_id,demo)
                     VALUES (?,?,?,?,?)
@@ -256,6 +256,7 @@ final class HubReactorStore {
     // The original GUI row owns the run and its pause switch. Lock it just like a hand-in,
     // recheck both servers' quotas and require the exact successor requested by the operator.
     HubReactorPlan advance(UUID expected, HubReactorChain target) throws SQLException {
+        if (HubReactorChain.reactorOnly()) throw new SQLException("Reactor-only season");
         return transaction(db -> {
             var active = read(db, true);
             if (active == null || !active.site.id().equals(expected) || !active.canAdvance(target))

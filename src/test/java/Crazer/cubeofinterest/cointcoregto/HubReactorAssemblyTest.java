@@ -22,15 +22,16 @@ class HubReactorAssemblyTest {
 
     @Test void bothLanesReachTheFrontOfEveryRotatedHull() {
         for (var shell:HubReactorShell.values()) for (int turns=0;turns<4;turns++) {
-            var anchor=Anchor.front(base,turns,15);
+            var anchor=Anchor.front(base,turns,shell.radius);
             int rotation=turns;
             for (int side=0;side<2;side++) {
-                var target=assembly.select(0,anchor,side,base.offset(-15,0,-15),base.offset(15,39,15),
+                var target=assembly.select(0,anchor,side,base.offset(-shell.radius,0,-shell.radius),
+                        base.offset(shell.radius,shell.height-1,shell.radius),
                         mask(shell.parts.size()),i->HubReactorWorldSite.position(base,rotation,shell.parts.get(i)),f->true);
                 assertNotNull(target);
                 assertTrue(target.getY()>=base.getY()+30);
                 int lane=side;
-                assertTrue(shell.parts.stream().anyMatch(part->part.side()==lane && part.z()>=3 &&
+                assertTrue(shell.parts.stream().anyMatch(part->part.side()==lane && part.z()>=shell.radius-12 &&
                         target.equals(HubReactorWorldSite.position(base,rotation,part))));
             }
         }

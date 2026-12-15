@@ -1,6 +1,5 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
-import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
 import Crazer.cubeofinterest.cointcoregto.HubReactorLaunch;
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork.Broadcast;
 import net.minecraft.Util;
@@ -19,7 +18,7 @@ final class ClientHubReactorLaunch {
     private static final int CYAN = 0xff54e5ff, AMBER = 0xffffb85d, ICE = 0xffe6f6ff, MUTED = 0xff93adce;
     private static final int[] MARKS = {0, 4_000, 8_000, 13_000, 18_000, DURATION};
     private static final String[] PHASES = {"Питание контуров","Разгон колец","Накопление энергии",
-            "Ядро запущено","Орбитальные врата"};
+            "Ядро запущено","Общая энергосистема"};
     private final String credit;
     private long start, localStart;
     private boolean watching, replay;
@@ -104,7 +103,7 @@ final class ClientHubReactorLaunch {
         space(g,x,y,size,clock,t);
         int color = n == 4 ? 0xff8abfff : n == 3 ? 0xff7cffe1 : CYAN;
         String mode = replay ? "ПОВТОР" : n == -1 ? "ДО ЗАПУСКА" : "В ЭФИРЕ";
-        if (ms == DURATION) mode = "СЛЕДУЮЩИЙ ПРОЕКТ";
+        if (ms == DURATION) mode = "РЕАКТОР В СЕТИ";
         center(g,font,mode,x,compact?14:19,color,width-90,1);
         center(g,font,n < 0 ? "Реактор   " + HubReactorLaunch.timer(ms) : PHASES[n],
                 x,compact?33:43,ICE,width-56,compact?1.52f:2.1f);
@@ -120,8 +119,8 @@ final class ClientHubReactorLaunch {
                 case 0 -> "Normal и Expert подают энергию в ядро";
                 case 1 -> "Три магнитных кольца выходят на рабочую скорость";
                 case 2 -> "Заряд ядра    " + (ms-8000)/50 + "%";
-                case 3 -> "Энергия поступает на орбиту";
-                default -> "Этап 02   /   Путь к орбитальной станции";
+                case 3 -> "Подключаем Normal и Expert";
+                default -> "Оба сервера получают энергию реактора";
             };
             center(g,font,hint,x,base-13,ICE,span,1);
             for (int i=0;i<PHASES.length;i++) {
@@ -177,18 +176,17 @@ final class ClientHubReactorLaunch {
             art.glow(x,mid,10+size*f*.34f,size*1.5f,alpha(CYAN,1-f));
         }
         g.flush();
-        if (turn < 1) {
-            int energy = (int)(10000*smooth(t/4));
-            ClientHubReactorModel.draw(g,x,mid,(int)(size*(.94f+.09f*charge)*(1-turn)),
-                    energy,energy,clock,t);
-        }
         if (turn > 0) {
             var sky = new ClientHubReactorAtlas(g,CYAN,t,false);
             sky.glow(x,mid,size*turn,size*.61f*turn,alpha(0xff469bfe,.62f*turn));
+            for (int i=0;i<2;i++)
+                sky.ring(x,mid,size*.68f,size*.18f,1.4f,i==0?.36f:-.36f,
+                        alpha(i==0?CYAN:AMBER,turn*.7f),0,1);
             g.flush();
-            int preview = (int)(10000*smooth((t-18)/4));
-            ClientHubReactorAtlas.model(g,HubReactorChain.GATE,x,mid,(int)(size*turn),preview,preview,t,-1);
         }
+        int energy = (int)(10000*smooth(t/4));
+        ClientHubReactorModel.draw(g,x,mid,(int)(size*(.94f+.09f*charge-.15f*turn)),
+                energy,energy,clock,t);
         if (flare > 0 || (turn > 0 && turn < 1)) {
             var light = new ClientHubReactorAtlas(g,CYAN,t,false);
             float power = flare+turn*(1-turn)*3.1f;

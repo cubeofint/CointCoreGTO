@@ -90,7 +90,7 @@ final class HubReactorAdmin {
         } else if (p.site.demo()==demo && p.site.gui()) {
             actions.add(p.site.paused()?Action.RESUME:Action.PAUSE);
             labels.add(p.site.paused()?"Возобновить сбор":"Приостановить сбор");
-            if (p.canAdvance(p.project.next())) {
+            if (!HubReactorChain.reactorOnly() && p.canAdvance(p.project.next())) {
                 actions.add(Action.ADVANCE);
                 labels.add("Начать этап «"+p.project.next().title+"»");
             }

@@ -168,7 +168,7 @@ final class ClientLogisticsReplay {
         yaw=(float)(-33+360*t-13*sin(2*sweep));
         pitch=(float)(22+11*cos(2*sweep)-7*t);
         zoom=(float)(.97+.39*approach);
-        elevation=(float)(16*approach*(height-.5));
+        elevation=(float)(clip.at(elapsed).height()*.4*approach*(height-.5));
     }
 
     boolean click(double mx,double my) {
@@ -328,7 +328,7 @@ final class ClientLogisticsReplay {
             if (drones[i]>=0) workers++;
         }
         int sceneH=h-42;
-        model.draw(g,x,y,w,sceneH,view.parts(),view.owned(),drones,yaw,pitch,zoom,elapsed,
+        model.draw(g,x,y,w,sceneH,view,view.owned(),drones,yaw,pitch,zoom,elapsed,
                 view.phase()==HubReactorBuildView.Phase.ONLINE,elevation,clip);
         var stamp=Instant.ofEpochMilli(s.start());
         String name=season()?"Сезон за минуту":DATE.format(stamp)+" · "+TIME.format(stamp)+" МСК";

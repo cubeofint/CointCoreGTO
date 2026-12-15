@@ -40,7 +40,11 @@ class HubReactorBuildViewTest {
             assertEquals(List.of(1,3,-1,7),restored.targets());
             assertEquals((hull.parts.size()+1)/2,restored.built());
             assertSame(hull.parts,restored.parts());
-            assertTrue(raw.length<1800);
+            assertEquals(hull.radius,restored.radius());
+            assertEquals(hull.height,restored.height());
+            assertEquals(hull.coreY,restored.coreY());
+            assertEquals(HEADER_BYTES+restored.owned().toByteArray().length,raw.length);
+            assertTrue(raw.length<=MAX_BYTES);
         }
     }
 
@@ -71,6 +75,9 @@ class HubReactorBuildViewTest {
         var demo=new HubReactorBuildView(0,Phase.NO_SITE,true,OPEN,0,0,0,new BitSet(),IDLE,NORMAL,EXPERT);
         assertTrue(demo.inShift(300000));
         assertTrue(demo.parts().isEmpty());
+        assertEquals(24,demo.radius());
+        assertEquals(60,demo.height());
+        assertEquals(29,demo.coreY());
     }
 
     @Test void updatesAndRequestsRetainWindowAndHubFlagAndRejectStaleOrTrailingBytes() {

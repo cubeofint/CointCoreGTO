@@ -64,11 +64,34 @@ class HubReactorShiftTest {
     }
 
     private static HubReactorConstruction.Route hull(BitSet placed,int normal,int expert) {
-        var parts=HubReactorShell.INDUSTRIAL.parts;
+        return hull(HubReactorShell.INDUSTRIAL,placed,normal,expert);
+    }
+
+    private static HubReactorConstruction.Route hull(HubReactorShell shell,BitSet placed,int normal,int expert) {
+        var parts=shell.parts;
         var route=new HubReactorConstruction.Route(parts.size(),new BitSet(),BlockPos.ZERO,0,
                 i->HubReactorWorldSite.position(BlockPos.ZERO,0,parts.get(i)),false);
         route.refresh(placed,i->parts.get(i).earned(normal,expert));
         return route;
+    }
+
+    @Test void newHullsKeepTheWholeFiveMinuteWindowAndOnlyBuildFundedBlocks() {
+        for (var shell:new HubReactorShell[]{HubReactorShell.AURORA,HubReactorShell.AURORA_INDUSTRIAL}) {
+            for (int progress:new int[]{1000,10000}) {
+                var placed=new BitSet();
+                var route=hull(shell,placed,progress,progress);
+                var funded=new BitSet();
+                for (int i=0;i<shell.parts.size();i++)
+                    if (shell.parts.get(i).earned(progress,progress)) funded.set(i);
+                int tick=0;
+                while (route.hasWork()) {
+                    tick=flight(route,placed,tick);
+                    assertEquals((double)funded.cardinality()*tick/6000,placed.cardinality(),48);
+                }
+                assertTrue(tick>=5980);
+                assertEquals(funded,placed);
+            }
+        }
     }
 
     @Test void tenPercentKeepsDronesFlyingForFiveMinutesEvenWithAsymmetricFunding() {

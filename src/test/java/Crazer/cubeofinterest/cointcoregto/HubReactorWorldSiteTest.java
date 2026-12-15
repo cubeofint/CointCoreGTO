@@ -5,6 +5,7 @@ import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.phys.AABB;
 import org.junit.jupiter.api.Test;
 
 import java.util.BitSet;
@@ -84,7 +85,58 @@ class HubReactorWorldSiteTest {
             var saved=HubReactorWorldSite.load(tag);
             assertEquals(tag,saved.save(new CompoundTag()));
             assertTrue(saved.status().contains(shell.title));
+            boolean modern=shell==HubReactorShell.AURORA || shell==HubReactorShell.AURORA_INDUSTRIAL;
+            int r=modern?24:15, h=modern?60:40;
+            assertEquals(r,shell.radius);
+            assertEquals(h,shell.height);
+            assertEquals(modern?29:19,shell.coreY);
+            assertEquals(base.west(r+15),saved.dock(id).center());
+            assertNull(saved.dock(UUID.randomUUID()));
+            for (var corner:new BlockPos[]{base.offset(-r,0,r),base.offset(r,h-1,-r)}) {
+                assertTrue(saved.contains(corner));
+                assertTrue(saved.overlaps(new AABB(corner)));
+            }
+            assertFalse(saved.overlaps(new AABB(base.east(r+1))));
+            assertFalse(saved.contains(base.above(h)));
+            assertFalse(saved.contains(base.west(r+1)));
+            assertTrue(saved.nearPiston(base.offset(r+14,h+13,-r-14)));
+            assertFalse(saved.nearPiston(base.offset(r+15,h+13,-r-14)));
+            tag.putBoolean("Removing",true);
+            var removing=HubReactorWorldSite.load(tag);
+            assertTrue(removing.contains(base.offset(r,h-1,-r)));
+            assertNull(removing.dock(id));
+            assertEquals(tag,removing.save(new CompoundTag()));
         }
+    }
+
+    @Test void siteAndAdminPreviewAgreeOnSavedGeometryAndRejectUnknownLayouts() {
+        var b=new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            for (var hull:HubReactorShell.values()) {
+                b.clear();
+                var data=new State(true,base,2,10000,8300,false,-1,false,false,hull.layout);
+                data.encode(b);
+                var state=State.decode(b);
+                assertEquals(data,state);
+                assertEquals(hull.radius,state.radius());
+                assertEquals(hull.height,state.height());
+                assertEquals(hull.coreY,state.coreY());
+                b.clear();
+                var check=new Reply(false,false,base,2,id,hull.title,hull.layout);
+                check.encode(b);
+                var reply=Reply.decode(b);
+                assertEquals(check,reply);
+                assertEquals(state.radius(),reply.radius());
+                assertEquals(state.height(),reply.height());
+                assertEquals(state.coreY(),reply.coreY());
+            }
+            b.clear();
+            new Reply(true,false,base,0,id,"",0).encode(b);
+            assertThrows(DecoderException.class,()->Reply.decode(b));
+            b.clear();
+            new State(true,base,1,0,0,false,-1,false,true,0).encode(b);
+            assertThrows(DecoderException.class,()->State.decode(b));
+        } finally { b.release(); }
     }
 
     @Test void siteProtocolRetainsSignedCoordinatesAndRejectsBadProgressAndTrailingData() {

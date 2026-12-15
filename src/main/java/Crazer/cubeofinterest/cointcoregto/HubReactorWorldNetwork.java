@@ -27,10 +27,10 @@ import java.util.function.Supplier;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubReactorWorldNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_site"),()->"1",
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_site_v2"),()->"2",
             HubReactorWorldNetwork::compatible,HubReactorWorldNetwork::compatible);
 
-    private static boolean compatible(String v) { return "1".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
+    private static boolean compatible(String v) { return "2".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
     public static boolean supported(Connection c) { return c!=null && CHANNEL.isRemotePresent(c); }
 
     @SubscribeEvent
@@ -52,6 +52,11 @@ public final class HubReactorWorldNetwork {
         }
         private static BlockPos read(FriendlyByteBuf b) { return new BlockPos(b.readInt(),b.readInt(),b.readInt()); }
         private static UUID token(FriendlyByteBuf b) { return b.readBoolean()?b.readUUID():null; }
+        private static int layout(FriendlyByteBuf b) {
+            int layout=b.readInt();
+            if (HubReactorShell.saved(layout)==null) throw new DecoderException("Unknown hub reactor layout");
+            return layout;
+        }
         private static void finish(FriendlyByteBuf b,int turns) {
             if (b.isReadable() || turns>3) throw new DecoderException("Invalid hub site packet");
         }
@@ -73,33 +78,42 @@ public final class HubReactorWorldNetwork {
         }
     }
 
-    public record Reply(boolean bound, boolean paused, BlockPos center, int turns, UUID token, String message) {
+    public record Reply(boolean bound, boolean paused, BlockPos center, int turns, UUID token, String message,
+                        int layout) implements HubReactorShell.Sized {
+        public Reply(boolean bound, boolean paused, BlockPos center, int turns, UUID token, String message) {
+            this(bound,paused,center,turns,token,message,bound?HubReactorShell.CLASSIC.layout:HubReactorShell.AURORA.layout);
+        }
         void encode(FriendlyByteBuf b) {
             b.writeBoolean(bound).writeBoolean(paused);
             Wire.write(b,center,turns);
             b.writeBoolean(token!=null);
             if (token!=null) b.writeUUID(token);
-            b.writeUtf(message,320);
+            b.writeUtf(message,320).writeInt(layout);
         }
         static Reply decode(FriendlyByteBuf b) {
             var reply=new Reply(b.readBoolean(),b.readBoolean(),Wire.read(b),b.readUnsignedByte(),
-                    Wire.token(b),b.readUtf(320));
+                    Wire.token(b),b.readUtf(320),Wire.layout(b));
             Wire.finish(b,reply.turns);
             return reply;
         }
     }
 
     public record State(boolean active, BlockPos center, int turns, int normal, int expert,
-                        boolean built, int launch, boolean paused, boolean occupied) {
+                        boolean built, int launch, boolean paused, boolean occupied, int layout) implements HubReactorShell.Sized {
+        public State(boolean active, BlockPos center, int turns, int normal, int expert,
+                     boolean built, int launch, boolean paused, boolean occupied) {
+            this(active,center,turns,normal,expert,built,launch,paused,occupied,HubReactorShell.CLASSIC.layout);
+        }
         static final State HIDDEN=new State(false,BlockPos.ZERO,0,0,0,false,-1,false,false);
         void encode(FriendlyByteBuf b) {
             b.writeBoolean(active);
             Wire.write(b,center,turns);
-            b.writeShort(normal).writeShort(expert).writeBoolean(built).writeInt(launch).writeBoolean(paused).writeBoolean(occupied);
+            b.writeShort(normal).writeShort(expert).writeBoolean(built).writeInt(launch).writeBoolean(paused).writeBoolean(occupied)
+                    .writeInt(layout);
         }
         static State decode(FriendlyByteBuf b) {
             var state=new State(b.readBoolean(),Wire.read(b),b.readUnsignedByte(),b.readUnsignedShort(),
-                    b.readUnsignedShort(),b.readBoolean(),b.readInt(),b.readBoolean(),b.readBoolean());
+                    b.readUnsignedShort(),b.readBoolean(),b.readInt(),b.readBoolean(),b.readBoolean(),Wire.layout(b));
             Wire.finish(b,state.turns);
             if (state.normal>10000 || state.expert>10000 || state.launch < -1 || state.launch>HubReactorLaunch.DURATION)
                 throw new DecoderException("Invalid hub reactor progress");

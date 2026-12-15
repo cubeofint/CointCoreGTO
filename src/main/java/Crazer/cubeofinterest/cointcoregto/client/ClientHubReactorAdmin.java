@@ -127,7 +127,9 @@ public final class ClientHubReactorAdmin extends Screen {
             var material=pair?rows().get(index):null;
             int mid=top+31+i*row+row/2;
             if (pair) {
-                var edit=button(left,mid-row/2,materialX(0)-left-4,row-2,material.name,()->pick(index),4);
+                String prefix=page==0 && draft.phased
+                        ? Crazer.cubeofinterest.cointcoregto.HubReactorPhase.of(material.id).tier+" · " : "";
+                var edit=button(left,mid-row/2,materialX(0)-left-4,row-2,prefix+material.name,()->pick(index),4);
                 edit.active=!frozen();
                 edit.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
                         material.info()+(frozen()?"":"\nЗаменить, выбрать тег или удалить"))));
@@ -405,6 +407,8 @@ public final class ClientHubReactorAdmin extends Screen {
     /** Independent of the unsaved rules draft and of the collection pause. */
     private final class Site {
         private final String[] coords={"","",""};
+        private int radius=Crazer.cubeofinterest.cointcoregto.HubReactorAurora.RADIUS;
+        private int height=Crazer.cubeofinterest.cointcoregto.HubReactorAurora.HEIGHT;
         private int turns;
         private HubReactorWorldNetwork.Request pending;
         private HubReactorWorldNetwork.Reply state;
@@ -455,6 +459,8 @@ public final class ClientHubReactorAdmin extends Screen {
                     && data.center().equals(pending.center()) && data.turns()==pending.turns();
             removing=false;
             state=data;
+            radius=data.radius();
+            height=data.height();
             message=data.message();
             pending=null;
             waitUntil=0;
@@ -531,27 +537,29 @@ public final class ClientHubReactorAdmin extends Screen {
 
         private void render(GuiGraphics g) {
             int l=x+10,span=end-l;
+            int width=2*radius+1;
+            String dimensions=width+" × "+height+" × "+width;
             if (!bound() && !checked) {
-                label(g,"Центр нижнего слоя   ·   Объём 31 × 40 × 31",l,line(0)+5,span,CYAN,true);
+                label(g,"Центр нижнего слоя   ·   Объём "+dimensions,l,line(0)+5,span,CYAN,true);
                 for (int i=0;i<3;i++) {
                     var field=fields.get(i);
-                    int xx=column(i),width=column(i+1)-xx-4;
-                    box(g,xx,line(1),width,21,field.isFocused()?CYAN:BORDER);
-                    box(g,xx+1,line(1)+1,width-2,19,0xff081628);
+                    int xx=column(i),size=column(i+1)-xx-4;
+                    box(g,xx,line(1),size,21,field.isFocused()?CYAN:BORDER);
+                    box(g,xx+1,line(1)+1,size-2,19,0xff081628);
                     label(g,"XYZ".substring(i,i+1),xx+5,line(1)+6,10,CYAN,true);
                 }
-                label(g,"X и Z ±15   ·   Y … Y+39",l,line(3)+6,span-126,MUTED,false);
+                label(g,"X и Z ±"+radius+"   ·   Y … Y+"+(height-1),l,line(3)+6,span-126,MUTED,false);
             } else {
                 var p=state.center();
                 String title=checked?"Начать монтаж реактора?":removing?"Разобрать реактор?":
                         state.paused()?"Монтаж приостановлен":"Площадка привязана";
-                label(g,title,l,line(0)+5,span,removing?ERR:state.paused()?GOLD:CYAN,true);
+                label(g,title+"   ·   "+dimensions,l,line(0)+5,span,removing?ERR:state.paused()?GOLD:CYAN,true);
                 box(g,l,line(1),span,21,0xff102039);
                 label(g,"Центр   "+p.getX()+"   "+p.getY()+"   "+p.getZ()+"      /      Фасад · "+facing(state.turns()),
                         l+6,line(1)+6,span-12,TEXT,true);
                 if (checked || removing) {
-                    label(g,"X  "+(p.getX()-15)+" … "+(p.getX()+15)+"     Y  "+p.getY()+" … "+(p.getY()+39)
-                            +"     Z  "+(p.getZ()-15)+" … "+(p.getZ()+15),l,line(2)+6,span,MUTED,false);
+                    label(g,"X  "+(p.getX()-radius)+" … "+(p.getX()+radius)+"     Y  "+p.getY()+" … "+(p.getY()+height-1)
+                            +"     Z  "+(p.getZ()-radius)+" … "+(p.getZ()+radius),l,line(2)+6,span,MUTED,false);
                     label(g,removing?"Будут сняты только блоки проекта. Вклады сохранятся.":
                             "В хабе появятся блоки по прогрессу текущего проекта.",l,line(3)+6,span,GOLD,false);
                 } else if (state.token()==null) {
@@ -681,7 +689,7 @@ public final class ClientHubReactorAdmin extends Screen {
             return;
         }
         buildInputs();
-        button(x+8,y+h-30,rail-5,21,"По умолчанию",()->{
+        button(x+8,y+h-30,rail-5,21,page==0?"Аврора · 9 этапов":"По умолчанию",()->{
             draft.reset(page,source.demo());
             first=0;
             validateDraft();
@@ -809,8 +817,8 @@ public final class ClientHubReactorAdmin extends Screen {
                 ClientHubReactorCatalog.draw(g,mat.id,mat.icon,getX()+3,getY()+height/2-8);
                 boolean marker=active && (width>=112 || !mat.tag.isEmpty());
                 int room=width-(marker?38:27);
-                var name=Component.literal(mat.name).withStyle(ClientHubTabFonts.body());
-                String title=font.width(name)>room*5/4?font.substrByWidth(name,Math.max(0,room-8)).getString()+"…":mat.name;
+                var name=getMessage().copy().withStyle(ClientHubTabFonts.body());
+                String title=font.width(name)>room*5/4?font.substrByWidth(name,Math.max(0,room-8)).getString()+"…":name.getString();
                 label(g,title,getX()+23,getY()+height/2-4,room,active?TEXT:MUTED,false);
                 if (marker) label(g,mat.tag.isEmpty()?"›":"#",getX()+width-11,getY()+height/2-4,9,CYAN,false);
                 return;

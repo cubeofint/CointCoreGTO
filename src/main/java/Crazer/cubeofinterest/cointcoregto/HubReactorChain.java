@@ -9,7 +9,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Material;
  * Bills define factory defaults. Live requirements are stored per hub and mode.
  */
 public enum HubReactorChain {
-    REACTOR("reactor", "Реактор", "Энергия для орбитальных врат",
+    REACTOR("reactor", "Реактор", "Общая энергосистема Normal и Expert",
             "Два силовых контура питают единое ядро. Каждый сервер собирает свою половину реактора.",
             0xff5fe2fa, null, null),
     GATE("gate", "Орбитальные врата", "Путь с поверхности на орбиту",
@@ -29,6 +29,8 @@ public enum HubReactorChain {
             0xffeb98eb, new Bill(10,10,10,8,8), new Bill(5000,5000,5000,2500,1000));
 
     public static final List<HubReactorChain> ALL = List.of(values());
+    // Keep ordinals and archived runs readable even when progression beyond the reactor is disabled.
+    public static boolean reactorOnly() { return true; }
     public final String key, title, purpose, description;
     public final int tint;
     private final Bill demo, full;

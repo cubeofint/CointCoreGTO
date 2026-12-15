@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubReactorAurora;
 import Crazer.cubeofinterest.cointcoregto.HubReactorLaunch;
 import Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.State;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -57,7 +58,7 @@ public final class ClientHubReactorWorld {
         long now = Util.getMillis(), start = now - state.launch();
         // Keep turning smoothly after the server clock saturates at the end of the show.
         if (state.launch() >= 0 && scene != null && scene.connection == connection && scene.level == level
-                && scene.state.center().equals(state.center()) && scene.state.launch() >= 0
+                && scene.state.center().equals(state.center()) && scene.state.layout()==state.layout() && scene.state.launch() >= 0
                 && (abs(start-scene.ignition) < 200 || state.launch() >= HubReactorLaunch.DURATION
                     && now-scene.ignition >= HubReactorLaunch.DURATION-200)) start = scene.ignition;
         scene = new Scene(connection, level, state, now, start);
@@ -86,11 +87,14 @@ public final class ClientHubReactorWorld {
         State s = scene.state;
         var center = s.center();
         var eye = event.getCamera().getPosition();
-        double x = center.getX()+.5, y = center.getY()+19.5, z = center.getZ()+.5;
+        double x = center.getX()+.5, y = center.getY()+s.coreY()+.5, z = center.getZ()+.5;
+        double distance=eye.distanceToSqr(x,y,z);
         boolean ceremony=s.built() && s.launch()>=0 && now-scene.ignition<HubReactorLaunch.DURATION;
-        if (eye.distanceToSqr(x,y,z) > 160*160 || !mc.level.hasChunkAt(center)
-                || !event.getFrustum().isVisible(ceremony ? new AABB(x-32,y-20,z-32,x+32,y+86,z+32)
-                : new AABB(x-17,y-20,z-17,x+17,y+21,z+17))) return;
+        int reach=ceremony?max(36,s.radius()+3):s.radius()+2;
+        double roof=center.getY()+s.height();
+        if (distance > 160*160 || !mc.level.hasChunkAt(center)
+                || !event.getFrustum().isVisible(new AABB(x-reach,center.getY()-1,z-reach,
+                    x+reach,roof+(ceremony?66:1),z+reach))) return;
 
         if (buffers == null) buffers = MultiBufferSource.immediate(new BufferBuilder(65536));
         var pose = event.getPoseStack();
@@ -100,10 +104,10 @@ public final class ClientHubReactorWorld {
             pose.mulPose(Axis.YP.rotationDegrees(-90*s.turns()));
             float seconds = !s.built() || s.launch() < 0 ? 0 : (now-scene.ignition)/1000f;
             float clock = (now % 60000) * (float)(PI/30000);
-            var model = new ClientHubReactorWorld(pose, buffers.getBuffer(RenderType.debugQuads()));
+            var model = new ClientHubReactorWorld(pose, buffers.getBuffer(RenderType.debugQuads()),s);
             if (!s.built()) model.blueprint(s,clock);
             int total = s.normal()+s.expert();
-            if (s.built() && total >= 18000) model.core(seconds,clock,.53f+.47f*smooth((total-18000)/2000f),eye.distanceToSqr(x,y,z) < 70*70);
+            if (s.built() && total >= 18000) model.core(seconds,clock,.53f+.47f*smooth((total-18000)/2000f),distance < 70*70);
             if (ceremony) model.ignition(seconds);
             double front = switch (s.turns()) {
                 case 1 -> x-eye.x;
@@ -111,7 +115,7 @@ public final class ClientHubReactorWorld {
                 case 3 -> eye.x-x;
                 default -> eye.z-z;
             };
-            if (abs(front) > 16.65 && eye.distanceToSqr(x,y,z) < 84*84) {
+            if (abs(front) > s.radius()+1.65 && distance < 96*96) {
                 if (front < 0) pose.mulPose(Axis.YP.rotationDegrees(180));
                 model.plate(s,seconds,mc.font);
             }
@@ -123,10 +127,16 @@ public final class ClientHubReactorWorld {
 
     private final PoseStack pose;
     private final VertexConsumer mesh;
+    private final boolean aurora;
+    private final float top,foot,outer;
 
-    private ClientHubReactorWorld(PoseStack pose, VertexConsumer mesh) {
+    private ClientHubReactorWorld(PoseStack pose, VertexConsumer mesh,State state) {
         this.pose = pose;
         this.mesh = mesh;
+        aurora=state.height()==HubReactorAurora.HEIGHT;
+        top=state.height()-state.coreY()-.5f;
+        foot=-state.coreY();
+        outer=state.radius();
     }
 
     private static float smooth(float k) {
@@ -155,6 +165,11 @@ public final class ClientHubReactorWorld {
             if ((outline >>> 24) == 0) continue;
             pose.pushPose();
             pose.scale(side,1,1);
+            if (aurora) {
+                auroraOutline(clock,outline,alpha(color,.78f*(1-k)));
+                pose.popPose();
+                continue;
+            }
             frame(-19,15.55f,outline);
             frame(-17,13.55f,outline);
             frame(-15,14.55f,outline);
@@ -170,6 +185,34 @@ public final class ClientHubReactorWorld {
             frame(scan,min(14,2+(20-scan)*2.4f),alpha(color,.78f*(1-k)));
             pose.popPose();
         }
+    }
+
+    // Trace the two independent solenoids and four swept load paths. Leave
+    // the north/south gallery clear so spectators can see the assembly drones.
+    private void auroraOutline(float clock,int outline,int beam) {
+        frame(foot,outer+.55f,outline);
+        frame(foot+2,22.55f,outline);
+        frame(-21,19.5f,outline);
+        frame(-14,18.55f,outline);
+        frame(13,18.55f,outline);
+        frame(19,19.5f,outline);
+        frame(27,12.5f,outline);
+        frame(top-.5f,1.3f,outline);
+        for (int dir=-1;dir<=1;dir+=2) {
+            for (int y=-16;y<16;y+=4) {
+                float a=y*y/32f,b=(y+4)*(y+4)/32f;
+                line(22.5f-a,y,dir*(11+a/3),22.5f-b,y+4,dir*(11+b/3),outline);
+            }
+            line(14,19,dir*6,10,27,dir*4,outline);
+            line(10,27,dir*4,1,top-.5f,dir,outline);
+        }
+        for (int i=0;i<N;i+=2) {
+            for (int x=16;x<=22;x+=6)
+                line(x,9.5f*X[i],9.5f*Y[i],x,9.5f*X[i+2],9.5f*Y[i+2],outline);
+            if (i%6==0) line(16,9.5f*X[i],9.5f*Y[i],22,9.5f*X[i],9.5f*Y[i],outline);
+        }
+        float scan=foot+(top-.5f-foot)*(clock*6/(float)(2*PI)%1);
+        frame(scan,scan<=19?min(outer,19.5f+max(0,5-abs(scan)*.42f)):max(1.3f,19.5f-(scan-19)*1.71f),beam);
     }
 
     private void frame(float y, float r, int color) {
@@ -199,14 +242,14 @@ public final class ClientHubReactorWorld {
         pose.pushPose();
         pose.mulPose(Axis.XP.rotationDegrees(-90));
         float rise=smooth(t/9.6f), power=smooth(t/1.5f)*smooth((12-t)/2.8f);
-        float y=-18+39*rise;
+        float y=foot+1+(top-foot-.5f)*rise;
         if (power>0) {
-            halo(16.6f,y,.23f,power,0xffb3fff4);
-            halo(16.6f,y-1.25f,.095f,.58f*power,ICE);
+            halo(outer+1.6f,y,.23f,power,0xffb3fff4);
+            halo(outer+1.6f,y-1.25f,.095f,.58f*power,ICE);
             // Travelling charge along the eight external bus bars.
             for (int i=0;i<N;i+=6) {
-                float a=16.78f*X[i], b=16.78f*Y[i];
-                float tail=max(-18,y-8);
+                float a=(outer+1.78f)*X[i], b=(outer+1.78f)*Y[i];
+                float tail=max(foot+1,y-8);
                 for(int sign=-1;sign<=1;sign+=2) {
                     float dx=-Y[i]*.48f*sign,dy=X[i]*.48f*sign;
                     vertex(a,b,y,alpha(ICE,power)); vertex(a+dx,b+dy,y,0x009bfff2);
@@ -220,7 +263,7 @@ public final class ClientHubReactorWorld {
             for(int j=0;j<3;j++) {
                 pose.pushPose();
                 pose.mulPose(Axis.ZP.rotation((j==1?-1:1)*(.18f*t+gather*1.7f)));
-                float r=2.3f+(14-j*2.7f)*(1-gather), h=21+j*1.2f;
+                float r=2.3f+(outer-1-j*2.7f)*(1-gather), h=top+.5f+j*1.2f;
                 halo(r,h,.12f,charge*.7f,ICE);
                 for(int i=0;i<N;i+=4)
                     band(i,2,r+.15f,h,r+.84f,h,alpha(0xff9af5ed,charge));
@@ -231,19 +274,19 @@ public final class ClientHubReactorWorld {
         if (beam>0) {
             float peak=1-smooth((t-13.25f)/1.8f);
             float radius=(.59f+.86f*peak+.07f*Mth.sin(t*5))*beam;
-            float top=20.48f+65*smooth((t-12.88f)/1.2f);
+            float peakY=top+65*smooth((t-12.88f)/1.2f);
             for (int i=0;i<N;i+=3) {
-                band(i,3,radius,20.44f,radius*.48f,top,alpha(ICE,.96f*beam));
+                band(i,3,radius,top-.06f,radius*.48f,peakY,alpha(ICE,.96f*beam));
                 for (int j=1;j<=4;j++) {
                     float r=radius*(1+j*.68f);
-                    band(i,3,r,20.44f,r*.54f,top,alpha(0xff82f8ff,beam*.32f/j));
+                    band(i,3,r,top-.06f,r*.54f,peakY,alpha(0xff82f8ff,beam*.32f/j));
                 }
             }
             for (int j=0;j<3;j++) {
                 float p=(t-12.95f-j*1.08f)/4.1f;
                 if (p>0 && p<1) {
-                    halo(2+29*p,21.1f+7*p,.26f,beam*(1-p*p),j==1?ICE:0xff9efff7);
-                    halo(3+6*p,21+45*p,.18f,beam*(1-p),ICE);
+                    halo(2+29*p,top+.6f+7*p,.26f,beam*(1-p*p),j==1?ICE:0xff9efff7);
+                    halo(3+6*p,top+.5f+45*p,.18f,beam*(1-p),ICE);
                 }
             }
             // A fan of bright fragments follows ballistic arcs and fades above the roof.
@@ -251,8 +294,8 @@ public final class ClientHubReactorWorld {
                 float age=t-13.1f-(i%4)*1.13f;
                 if (age<=0 || age>=4.2f) continue;
                 float v=10.4f+(i*7%11)*.72f, speed=2.5f+(i*5%7)*.53f;
-                float r=age*speed, h=21+age*(v-2.55f*age);
-                float tail=max(0,age-.16f), back=tail*speed, low=21+tail*(v-2.55f*tail);
+                float r=age*speed, h=top+.5f+age*(v-2.55f*age);
+                float tail=max(0,age-.16f), back=tail*speed, low=top+.5f+tail*(v-2.55f*tail);
                 float w=.095f;
                 int c=alpha(i%3==0?0xffffeabe:ICE,beam*smooth((4.2f-age)/2));
                 vertex(r*X[i]-w*Y[i],r*Y[i]+w*X[i],h,c);
@@ -286,8 +329,11 @@ public final class ClientHubReactorWorld {
         // Integral of a ramp to constant speed, so a late join needs no animation simulation.
         float angle = spin < 4 ? .19f*spin*spin : 1.52f*(spin-2);
         float radius = .88f+.42f*power+.77f*charge+.32f*surge+.045f*Mth.sin(clock*18);
+        // The largest clamp and its luminous wake terminate just inside R=10.
+        float scale=aurora?1.46f:1f;
+        if (aurora && power>0) transverse(clock,power,charge,surge,near);
         pose.pushPose();
-        pose.scale(size,size,size);
+        pose.scale(size*scale,size*scale,size*scale);
         pose.pushPose();
         pose.mulPose(Axis.YP.rotation(.23f*angle+clock));
         star(radius,clock,charge,surge,near);
@@ -300,7 +346,7 @@ public final class ClientHubReactorWorld {
             pose.mulPose(Axis.XP.rotation((tier-1)*.92f+.35f+.25f*(float)sin(clock*5+tier)));
             pose.mulPose(Axis.ZP.rotation(tier*.72f+angle*speed));
             float orbit = 3.42f+tier*1.51f;
-            winding(orbit,power,charge,clock*22+tier*2);
+            winding(orbit,power,charge,clock*22+tier*2,near);
             if (charge > 0) {
                 for (int side = 0; side < 2; side++) {
                     float phase = clock*(13+tier)+tier*2.7f+side*(float)PI;
@@ -316,23 +362,65 @@ public final class ClientHubReactorWorld {
         }
         if (power > 0) {
             pose.mulPose(Axis.XP.rotationDegrees(90));
-            float length = 8.48f*power;
+            // After the quarter turn local +Z points down. Aurora's top and
+            // bottom injector faces are one block asymmetric about the core.
+            float down=(aurora?11.5f/scale:8.48f)*power;
+            float up=(aurora?12.5f/scale:8.48f)*power;
             for (int i = 0; i < N; i += 3) {
                 int paint = X[i]+X[i+3] < 0 ? CYAN : AMBER;
                 float r = .11f+.17f*burn+.42f*surge;
-                band(i,3,r,-length,r,length,alpha(ICE,.88f*power));
-                band(i,3,r*2,-length,r*2,length,alpha(paint,.21f*power));
+                band(i,3,r,-up,r,down,alpha(ICE,.88f*power));
+                band(i,3,r*2,-up,r*2,down,alpha(paint,.21f*power));
                 if (t > 13 && t < 15) {
                     float wave = 2+5*(t-13)/2;
                     band(i,3,wave,0,wave+.3f,0,alpha(paint,flare));
                 }
             }
             for (int dir = -1; dir <= 1; dir += 2) {
-                helix(length*dir,clock*12,power,CYAN,near);
-                helix(length*dir,clock*12+(float)PI,power,AMBER,near);
+                float length=dir>0?down:-up;
+                helix(length,clock*12,power,CYAN,near);
+                helix(length,clock*12+(float)PI,power,AMBER,near);
             }
         }
         pose.popPose();
+    }
+
+    // Both side solenoids inject toward the star, each in its server's colour.
+    // The pulses follow the same absolute phase even when drawn at a lower LOD.
+    private void transverse(float clock,float power,float charge,float surge,boolean near) {
+        float nozzle=11.5f;
+        float end=nozzle-(nozzle-1.6f)*power;
+        float radius=.10f+.12f*charge+.19f*surge;
+        int step=near?3:6;
+        for (int dir=-1;dir<=1;dir+=2) {
+            int tint=dir<0?CYAN:AMBER;
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotationDegrees(90*dir));
+            pose.mulPose(Axis.ZP.rotation(clock*dir*13));
+            for (int i=0;i<N;i+=step) {
+                band(i,step,radius,nozzle,radius*.45f,end,alpha(ICE,power*.85f));
+                band(i,step,radius*2.7f,nozzle,radius*1.6f,end,alpha(tint,power*.4f));
+                if (i%12<6) band(i,step,1.58f,nozzle-.14f,1.8f,nozzle-.14f,alpha(tint,power));
+            }
+            if (near) {
+                for (int lane=0;lane<3;lane++) {
+                    float phase=clock*17+lane*(float)(2*PI/3);
+                    for (int i=0;i<16;i++) {
+                        float a=i/16f,b=(i+1)/16f;
+                        float z=nozzle+(end-nozzle)*a,w=nozzle+(end-nozzle)*b;
+                        float u=phase+dir*6*a,v=phase+dir*6*b;
+                        float r=1.55f-.99f*a,p=1.55f-.99f*b;
+                        float light=.48f+.5f*Mth.cos(clock*29-9*a);
+                        int hot=alpha(FastColor.ARGB32.lerp(light,tint,ICE),power*(.35f+.55f*light));
+                        vertex(r*Mth.cos(u),r*Mth.sin(u),z,hot);
+                        vertex(p*Mth.cos(v),p*Mth.sin(v),w,hot);
+                        vertex((p+.28f)*Mth.cos(v),(p+.28f)*Mth.sin(v),w,alpha(tint,0));
+                        vertex((r+.28f)*Mth.cos(u),(r+.28f)*Mth.sin(u),z,alpha(tint,0));
+                    }
+                }
+            }
+            pose.popPose();
+        }
     }
 
     // Render-thread scratch space for two consecutive latitude rows. Both poles share one
@@ -458,9 +546,9 @@ public final class ClientHubReactorWorld {
         }
     }
 
-    private void winding(float radius, float power, float charge, float phase) {
+    private void winding(float radius, float power, float charge, float phase,boolean near) {
         float inner = radius-.32f;
-        for (int i = 0; i < N; i++) {
+        for (int i = 0; i < N; i+=near?1:2) {
             boolean brace = i%6 == 0;
             float z = brace ? .28f : .155f;
             float outer = radius+(brace ? .22f : 0);
@@ -468,6 +556,14 @@ public final class ClientHubReactorWorld {
             int panel = brace ? 0xff9caeca : (i%6 == 1 ? 0xff1a2e47 : 0xff385070);
             float streak = smooth((Mth.cos(phase-i*(float)(4*PI/N))-.45f)/.55f);
             int light = FastColor.ARGB32.lerp(power,0xff647894,FastColor.ARGB32.lerp(.73f*streak,color,ICE));
+            if (!near) {
+                // Skip small end caps and transparent seams when the winding
+                // is seen from across the hub. Keep both faces and the rim.
+                band(i,2,inner,z,radius,z,brace?panel:light);
+                band(i,2,inner,-z,radius,-z,brace?panel:light);
+                band(i,2,radius,-z,radius,z,light);
+                continue;
+            }
             for (int face = -1; face <= 1; face += 2) {
                 float h = z*face;
                 band(i,1,inner,h,outer,h,panel);
@@ -501,8 +597,9 @@ public final class ClientHubReactorWorld {
     }
 
     private void plate(State s, float t, Font font) {
-        pose.translate(0,-13,16.58);
-        pose.scale(.067f,-.067f,.067f);
+        pose.translate(0,foot+(aurora?8:6),outer+1.58);
+        float scale=aurora?.084f:.067f;
+        pose.scale(scale,-scale,scale);
         rect(-96,-26,96,26,0,0xec09182d);
         rect(-96,-26,-95,26,.1f,CYAN);
         rect(95,-26,96,26,.1f,AMBER);

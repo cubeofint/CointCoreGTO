@@ -5,7 +5,8 @@ import java.util.List;
 
 /** A read-only replica of the active hub hull. Indices always refer to the layout saved in the world. */
 public record HubReactorBuildView(int layout, Phase phase, boolean demo, long now, int normal, int expert,
-                                  int funded, BitSet owned, List<Integer> targets, Supplies normalSupply, Supplies expertSupply) {
+                                  int funded, BitSet owned, List<Integer> targets, Supplies normalSupply, Supplies expertSupply)
+        implements HubReactorShell.Sized {
     public record Supplies(int items,int fluid) {
         public Supplies {
             long cap=(long)HubReactorMaterial.LIMIT*HubReactorRules.CAP;

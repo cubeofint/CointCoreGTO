@@ -157,7 +157,7 @@ final class ZenithDiagnostics {
             if (parcel.target().equals(plan.site.id())) {
                 int index=plan.rows.indexOf(parcel.requirement());
                 if (index<0) continue;
-                if (plan.remaining(side,index)<=0) { filled=true; continue; }
+                if (plan.acceptable(side,index)<=0) { filled=true; continue; }
                 if (!plan.site.demo()) {
                     var q=core.quota(player.getUUID(),author,index);
                     if (q==null) return new Advice(WAITING,"Обновляем дневные квоты. Подожди немного.");

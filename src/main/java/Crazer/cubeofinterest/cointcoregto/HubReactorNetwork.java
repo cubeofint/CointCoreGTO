@@ -29,11 +29,11 @@ import java.util.function.Supplier;
 
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class HubReactorNetwork {
-    private static final String VERSION = "1";
+    private static final String VERSION = "2";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":world_project"), () -> VERSION,
             HubReactorNetwork::compatible, HubReactorNetwork::compatible);
-    // Keep v1 hand-ins usable for profiles which have not yet received the rankings UI.
+    // Rules v4 include the stage gate. A client reading an older manifest must update before joining.
     private static final SimpleChannel SCORES = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":project_scores"), () -> VERSION,
             HubReactorNetwork::compatible, HubReactorNetwork::compatible);
@@ -44,7 +44,7 @@ public final class HubReactorNetwork {
     private static final SimpleChannel LAUNCH = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":project_launch"), () -> VERSION,
             HubReactorNetwork::compatible, HubReactorNetwork::compatible);
-    // Older clients keep the v1 layouts. The SQL limit applies to every version.
+    // The SQL limit applies even when the daily quota panel is unavailable.
     private static final SimpleChannel DAILY = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":project_daily"), () -> VERSION,
             HubReactorNetwork::compatible, HubReactorNetwork::compatible);
@@ -119,7 +119,17 @@ public final class HubReactorNetwork {
             }
         }
 
+        public boolean phased() { return project == HubReactorChain.REACTOR && rules.phased(); }
+        private int total(int side, int index) { return rows.get(index).amount(side); }
+        public int phase() { return phased() ? HubReactorPhase.active(rules.bill(project), this::total) : -1; }
+        public int phaseProgress(int index, int node) {
+            return HubReactorPhase.ALL.get(index).fraction(rules.bill(project), node, this::total);
+        }
+        public boolean accepting(int i) {
+            return !phased() || HubReactorPhase.of(rules.bill(project).get(i).id()).ordinal() == phase();
+        }
         public int progress(int node) {
+            if (phased()) return HubReactorPhase.progress(rules.bill(project), node, this::total);
             int sum = 0;
             for (int i=0;i<rows.size();i++)
                 sum+=(int)(10000L*rows.get(i).amount(node)/rules.bill(project).get(i).goal(node));
@@ -129,7 +139,7 @@ public final class HubReactorNetwork {
         public int overall() { return (progress(0) + progress(1)) / 2; }
 
         public int limit(int index) {
-            if (side < 0 || paused || !online) return 0;
+            if (side < 0 || paused || !online || !accepting(index)) return 0;
             Row r = rows.get(index);
             return Math.min(r.quota==null?64:Math.min(64,r.quota.left()),
                     Math.min(r.stock, rules.bill(project).get(index).goal(side) - r.amount(side)));

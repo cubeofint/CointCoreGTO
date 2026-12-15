@@ -65,10 +65,14 @@ final class HubReactorEscrow {
     }
 
     static String validate(HubReactorRules before, HubReactorRules after, boolean lobby) {
+        // The lite hub has no item registry for project parts. Only the exact built-in
+        // untagged preset is known here. Additional materials still need a game node.
+        var standard = lobby && after.phased() ? HubReactorPhase.manifest(false) : java.util.List.<HubReactorMaterial>of();
         for (int section=0;section<after.bills().size();section++) {
             var old=before.bills().get(section);
             for (var row:after.bills().get(section)) {
                 if (old.stream().anyMatch(row::sameItem)) continue;
+                if (section==HubReactorChain.REACTOR.ordinal() && standard.stream().anyMatch(row::sameItem)) continue;
                 if (row.liquid()) {
                     var fluid=ForgeRegistries.FLUIDS.getValue(net.minecraft.resources.ResourceLocation.tryParse(
                             HubReactorMaterial.registryId(row.id())));

@@ -9,7 +9,16 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Route;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorGrid.Bonus;
 
 /** Stable v1 ordering: stage/material pairs, route cargo pairs, strengths and seconds. */
-public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial>> bills) {
+public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial>> bills, boolean phased) {
+    public HubReactorRules(List<Integer> values, List<List<HubReactorMaterial>> bills) {
+        this(values, bills, false);
+    }
+
+    public HubReactorRules aurora(boolean demo) {
+        var next = new ArrayList<>(bills);
+        next.set(HubReactorChain.REACTOR.ordinal(), HubReactorPhase.manifest(demo));
+        return new HubReactorRules(values, next, true);
+    }
     public static final int CAP = 50_000_000;
     static final int MAX_BYTES = 31_000;
     public static final int CARGO = 60, POWER = 78, TIMES = 84;
@@ -86,7 +95,7 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
             }
             next.set(stage.ordinal(), rows);
         }
-        return new HubReactorRules(values, next);
+        return new HubReactorRules(values, next, phased);
     }
 
     boolean includesReactorCapsule() {
@@ -137,8 +146,22 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
             flat.addAll(values.subList(POWER,values.size()));
             values=List.copyOf(flat);
         }
+        if (phased) HubReactorPhase.validate(bills.get(HubReactorChain.REACTOR.ordinal()));
     }
     public List<HubReactorMaterial> bill(HubReactorChain stage) { return bills.get(stage.ordinal()); }
+    public int points(HubReactorChain stage, int index) {
+        var rows = bill(stage);
+        if (!phased || stage != HubReactorChain.REACTOR) return HubReactorMaterial.weight(index,rows.size());
+        var phase = HubReactorPhase.of(rows.get(index).id());
+        int budget = HubReactorMaterial.weight(phase.ordinal(), HubReactorPhase.ALL.size());
+        int rank = 0, count = 0;
+        for (int i=0; i<rows.size(); i++) {
+            if (HubReactorPhase.of(rows.get(i).id()) != phase) continue;
+            if (i<index) rank++;
+            count++;
+        }
+        return (rank+1)*budget/count - rank*budget/count;
+    }
     public List<HubReactorMaterial> bill(Route route) { return bills.get(6+route.ordinal()); }
     public int goal(HubReactorChain stage, Material mat, int side) {
         var rows=bill(stage);
@@ -167,12 +190,12 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
         for (int i=CARGO;i<POWER;i++) copy.set(i,latest.values.get(i));
         var next=new ArrayList<>(bills);
         for (int i=6;i<9;i++) next.set(i,latest.bills.get(i));
-        return new HubReactorRules(copy,next);
+        return new HubReactorRules(copy,next,phased);
     }
 
     String serialize() {
         boolean v1=bills.equals(legacy(values));
-        var out=new StringJoiner(",",v1?"v1:":"v3:","");
+        var out=new StringJoiner(",",v1?"v1:":phased?"v4:":"v3:","");
         for (int i=v1?0:POWER;i<values.size();i++) out.add(values.get(i).toString());
         if (v1) return out.toString();
         var text=new StringBuilder(out.toString());
@@ -186,7 +209,8 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
     }
     static HubReactorRules parse(String data) {
         boolean v1=data.startsWith("v1:");
-        boolean weighted=data.startsWith("v3:");
+        boolean phased=data.startsWith("v4:");
+        boolean weighted=phased || data.startsWith("v3:");
         if ((!v1 && !weighted && !data.startsWith("v2:")) || data.length()>MAX_BYTES) throw new IllegalArgumentException("Project rules version");
         String[] parts=data.substring(3).split("\\|",11);
         if (parts.length!=(v1?1:10)) throw new IllegalArgumentException("Project sections");
@@ -205,10 +229,23 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
             }
             bills.add(rows);
         }
-        return new HubReactorRules(list,bills);
+        return new HubReactorRules(list,bills,phased);
     }
 
     String validate(HubReactorPlan active) {
+        if (phased != active.rules.phased && !(phased && active.site.gui() && active.site.demo() && active.site.paused()
+                && active.previous == null && !active.hasDeliveries() && active.launch == null))
+            return "Сменить схему можно до старта или в пустом демо на паузе";
+        if (active.phased()) {
+            int current = active.phase();
+            var next = bill(active.project);
+            for (var phase : HubReactorPhase.ALL) {
+                if (phase.ordinal() >= current) break;
+                var previous = active.rows.stream().filter(r -> HubReactorPhase.of(r.id()) == phase).toList();
+                if (!previous.equals(next.stream().filter(r -> HubReactorPhase.of(r.id()) == phase).toList()))
+                    return phase.label() + " · этап уже завершён";
+            }
+        }
         for (var p=active;p!=null;p=p.previous) {
             var rows=bill(p.project);
             if (p.complete()) {

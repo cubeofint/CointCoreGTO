@@ -78,6 +78,10 @@ class ProjectPartsTest {
         assertEquals(new HashSet<>(tiers), production);
         assertEquals(0, firstAvailable.get("cointcoregto:project/reactor_nucleus"));
         assertEquals(8, firstAvailable.get("cointcoregto:project/portal_nucleus"));
+        for (var phase : HubReactorPhase.ALL) {
+            assertEquals(phase.ordinal(),firstAvailable.get(phase.component),phase.label());
+            assertEquals(phase.itemName,registered.get(phase.component).name());
+        }
         assertEquals(2013265920, max);
         var reactor = HubReactorRules.defaults(false).forNewSeason(true).bill(HubReactorChain.REACTOR);
         reactor.forEach(row -> used.add(row.id()));

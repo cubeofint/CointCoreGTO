@@ -30,9 +30,9 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorReplay.Summary;
 public final class HubReactorReplayNetwork {
     public static final int PAGE=16;
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_replay"),()->"1",
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_replay_v2"),()->"2",
             HubReactorReplayNetwork::compatible,HubReactorReplayNetwork::compatible);
-    private static boolean compatible(String v) { return "1".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
+    private static boolean compatible(String v) { return "2".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
     public static boolean supported(Connection connection) { return CHANNEL.isRemotePresent(connection); }
 
     @SubscribeEvent

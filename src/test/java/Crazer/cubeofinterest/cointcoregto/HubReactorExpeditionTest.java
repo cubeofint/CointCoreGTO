@@ -57,7 +57,10 @@ class HubReactorExpeditionTest {
         var prior=new HubReactorRules(numbers);
         var saved=HubReactorRulesStore.seasonEdit(prior,draft);
         var retained=HubReactorExpedition.enabled()?draft:prior;
-        for (var stage:HubReactorChain.ALL) assertEquals(draft.bill(stage),saved.bill(stage));
+        for (var stage:HubReactorChain.ALL) {
+            var source=HubReactorChain.reactorOnly() && stage!=HubReactorChain.REACTOR ? prior : draft;
+            assertEquals(source.bill(stage),saved.bill(stage));
+        }
         for (var bonus:HubReactorGrid.OPTIONS) assertEquals(draft.percent(bonus),saved.percent(bonus));
         assertEquals(draft.grid(),saved.grid());
         for (var route:ROUTES) {

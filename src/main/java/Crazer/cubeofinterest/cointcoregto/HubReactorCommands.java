@@ -125,7 +125,7 @@ public final class HubReactorCommands {
                 return 1;
             }));
         }
-        root.then(next);
+        if (!HubReactorChain.reactorOnly()) root.then(next);
         root.then(Commands.literal("dismantle").requires(HubReactorCommands::admin)
                 .then(Commands.argument("center", BlockPosArgument.blockPos()).executes(ctx -> {
                     var source = ctx.getSource();
@@ -196,12 +196,15 @@ public final class HubReactorCommands {
         var site = plan.site;
         if (reactor.installation != null && !site.demo())
             reply(source, "Дроны · " + reactor.shift.status() + " · каждые 6 часов на 5 минут");
-        reply(source, "§b" + plan.project.title + " §7· §f" + (site.gui() ? "Этап " + (plan.project.ordinal()+1) + "/" +
-                HubReactorChain.ALL.size() + " · " : "") + (site.demo() ? "Демо" : "Полный") + " · собрано " + plan.overall() / 100
+        String title=plan.phased() ? "Реактор «Аврора»" : plan.project.title;
+        if (plan.phased() && !plan.complete())
+            title+=" · Этап "+(plan.phase()+1)+"/9 · "+HubReactorPhase.ALL.get(plan.phase()).label();
+        reply(source, "§b" + title + " §7· §f" + (site.demo() ? "Демо" : "Полный") + " · собрано " + plan.overall() / 100
                 + "%" + (site.paused() ? " §c· Пауза" : ""));
         reply(source, "§bNormal " + meter(plan.progress(0), "§b") + "  §6Expert " + meter(plan.progress(1), "§6"));
         for (int i=0;i<plan.rows.size();i++) {
             var mat=plan.rows.get(i);
+            if (plan.phased() && !plan.open(i)) continue;
             reply(source, mat.label()+"  §b"+plan.total(0,i)+"/"+mat.normal()+"  §6"+plan.total(1,i)+"/"+mat.expert());
         }
         if (plan.reactorBuilt()) {
@@ -219,6 +222,7 @@ public final class HubReactorCommands {
             if (site.gui()) {
                 if (site.paused()) return reply(source, "Сбор приостановлен.");
                 if (!plan.complete()) return reply(source, "Поставки принимают Normal и Expert.");
+                if (HubReactorChain.reactorOnly()) return reply(source, "Все материалы собраны.");
                 var next = plan.project.next();
                 if (next == null) return reply(source, "Все мировые проекты завершены.");
                 return reply(source, "Следующий проект · " + next.title + (admin(source) ? " · /project next " + next.key : ""));
