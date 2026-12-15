@@ -19,7 +19,10 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
@@ -39,7 +42,7 @@ import java.util.*;
 
 import static Crazer.cubeofinterest.cointcoregto.ProjectReceiverNetwork.*;
 
-/** Game nodes only. No inventory, passive export, chunk ticket or block tick. */
+/** The port is the network endpoint. Only an explicitly armed order schedules a further tick. */
 public final class ProjectReceiver extends Block implements EntityBlock {
     ProjectReceiver() { super(Properties.of().strength(4,8).sound(SoundType.METAL).lightLevel(s->6)); }
     @Override public BlockEntity newBlockEntity(BlockPos pos,BlockState state) { return new Device(pos,state); }
@@ -57,6 +60,10 @@ public final class ProjectReceiver extends Block implements EntityBlock {
         return InteractionResult.sidedSuccess(level.isClientSide);
     }
 
+    @Override public void tick(BlockState state,ServerLevel world,BlockPos pos,RandomSource random) {
+        if (world.getBlockEntity(pos) instanceof Device device) device.continueOrder(world);
+    }
+
     public static void openZenith(ServerPlayer player, ZenithMachine machine) {
         var level = player.serverLevel();
         var port = machine.receiverPos();
@@ -68,20 +75,43 @@ public final class ProjectReceiver extends Block implements EntityBlock {
         device.interact(player,null);
     }
 
-    public static int flightTicks(ZenithMachine machine) {
+    private static Device port(ZenithMachine machine) {
         var level=machine.getLevel();
-        var port=machine.receiverPos();
-        return level!=null && level.hasChunkAt(port) && level.getBlockEntity(port) instanceof Device device
-                ? device.flightTicks() : 0;
+        var pos=machine.receiverPos();
+        return level!=null && level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof Device d ? d : null;
+    }
+
+    public static int flightTicks(ZenithMachine machine) {
+        var device=port(machine);
+        return device==null ? 0 : device.flightTicks();
+    }
+
+    public static ZenithTier flightTier(ZenithMachine machine) {
+        var device=port(machine);
+        if (device!=null && device.flightTicks()>0) return device.airborne;
+        return Objects.requireNonNullElse(ZenithTier.at(machine.tierIndex()),ZenithTier.LUV);
+    }
+
+    public static int flightLoads(ZenithMachine machine) {
+        var device=port(machine);
+        return device==null || device.flightTicks()==0 ? 1 : device.inFlight;
     }
 
     private record Line(HubReactorMaterial requirement,String actual,UUID target,int left,long stock) {}
     private record Session(UUID token,long expires,IGrid grid,List<Line> lines,HubReactorEscrow.Refund refund,
-                           ZenithMachine zenith) {}
+                           ZenithMachine zenith,ZenithTier tier) {}
+
+    private record Parcel(Line line,int left,int rate) {}
+    private record Transfer(AEKey key, HubReactorPlan.Delivery op) {}
+    // Deliberately transient. Unloading the port or disconnecting the author revokes unattended access.
+    private record Order(int playerId, IGrid grid, ZenithMachine machine, ZenithTier tier, List<Parcel> parcels) {}
 
     static final class Device extends BlockEntity implements IInWorldGridNodeHost, IActionHost {
         private UUID owner;
         private long flightEnd;
+        private ZenithTier airborne=ZenithTier.LUV;
+        private int inFlight=1;
+        private Order order;
         private final Map<UUID,Session> sessions=new HashMap<>();
         private final IManagedGridNode node=GridHelper.createManagedNode(this,new IGridNodeListener<Device>() {
             @Override public void onSaveChanges(Device device,IGridNode gridNode) { device.setChanged(); }
@@ -100,23 +130,35 @@ public final class ProjectReceiver extends Block implements EntityBlock {
         }
 
         int flightTicks() {
-            return level==null ? 0 : (int)Math.max(0,Math.min(FLIGHT_TICKS,flightEnd-level.getGameTime()));
+            return level==null ? 0 : (int)Math.max(0,Math.min(airborne.ticks(),flightEnd-level.getGameTime()));
         }
 
         // This is a visual and launch cooldown only. The existing receipt is the sole source
         // of credit and refunds, even when the structure unloads or breaks during the ascent.
-        private void launch() {
-            flightEnd=level.getGameTime()+FLIGHT_TICKS;
+        private void launch(ZenithTier tier,int loads) {
+            airborne=tier;
+            inFlight=loads;
+            flightEnd=level.getGameTime()+tier.ticks();
             setChanged();
             level.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),Block.UPDATE_CLIENTS);
         }
 
+        private void writeFlight(CompoundTag tag) {
+            if (flightTicks()==0) return;
+            tag.putLong("ZenithEnd",flightEnd);
+            tag.putByte("ZenithTier",(byte)airborne.ordinal());
+            tag.putByte("ZenithLoads",(byte)inFlight);
+        }
         @Override public CompoundTag getUpdateTag() {
             var tag=new CompoundTag();
-            tag.putLong("ZenithEnd",flightEnd);
+            writeFlight(tag);
             return tag;
         }
-        @Override public void handleUpdateTag(CompoundTag tag) { flightEnd=tag.getLong("ZenithEnd"); }
+        @Override public void handleUpdateTag(CompoundTag tag) {
+            flightEnd=tag.getLong("ZenithEnd");
+            airborne=Objects.requireNonNullElse(ZenithTier.at(tag.getByte("ZenithTier")),ZenithTier.LUV);
+            inFlight=Math.max(1,Math.min(airborne.slots(),tag.getByte("ZenithLoads")));
+        }
         @Override public ClientboundBlockEntityDataPacket getUpdatePacket() {
             return ClientboundBlockEntityDataPacket.create(this);
         }
@@ -129,6 +171,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             if (level!=null && !level.isClientSide && !node.isReady()) node.create(level,worldPosition);
         }
         private void detach() {
+            order=null;
             sessions.clear();
             if (node.isReady()) node.destroy();
         }
@@ -140,13 +183,13 @@ public final class ProjectReceiver extends Block implements EntityBlock {
         @Override protected void saveAdditional(CompoundTag tag) {
             super.saveAdditional(tag);
             if (owner!=null) tag.putUUID("Owner",owner);
-            if (flightEnd>0) tag.putLong("ZenithEnd",flightEnd);
+            writeFlight(tag);
             node.saveToNBT(tag);
         }
         @Override public void load(CompoundTag tag) {
             super.load(tag);
             owner=tag.hasUUID("Owner")?tag.getUUID("Owner"):null;
-            flightEnd=tag.getLong("ZenithEnd");
+            handleUpdateTag(tag);
             node.loadFromNBT(tag);
         }
 
@@ -211,14 +254,28 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                 return;
             }
             if (!permitted(player)) { tell(player,"Приёмник доступен владельцу и его команде FTB.");return; }
+            var zenith=zenith();
+            var parts=zenith!=null && zenith.isFormed() ? zenith.inspectModules() : null;
+            var tier=parts==null ? null : ZenithTier.at(parts.tierIndex());
+            boolean isOwner=owner.equals(player.getUUID());
+            var refund=HubReactorEscrow.refund(player);
+            if (tier==null) {
+                order=null;
+                // Old receipts, and refunds after demolition, must remain recoverable.
+                if (refund==null || !owner.equals(refund.owner())) {
+                    sessions.remove(player.getUUID());
+                    tell(player,"МЭ-приёмник работает только в собранном «Зените». Проверь схему в EMI.");
+                    return;
+                }
+            }
             var grid=node.getGrid();
             if (grid==null || !node.isOnline()) {
                 sessions.remove(player.getUUID());
+                order=null;
                 tell(player,"Нет связи с МЭ-сетью. Проверь кабель, питание и свободный канал.");
                 return;
             }
             long now=core.clock();
-            var zenith=zenith();
             sessions.entrySet().removeIf(e->e.getValue().expires()<now);
             String message="";
             if (request!=null) {
@@ -227,32 +284,37 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                     tell(player,"Открой приёмник заново.");return;
                 }
                 sessions.remove(player.getUUID());
-                if (session.grid!=grid) message="Сеть изменилась. Проверь остатки.";
-                else if (request.index()>=0 && session.zenith!=zenith) message="Площадка изменилась. Проверь груз.";
-                else if (request.index()>=0 && zenith!=null && !zenith.isFormed()) message="Зенит · Конструкция не собрана.";
-                else if (request.index()>=0 && flightTicks()>0) message="Зенит · Дождись возвращения платформы.";
-                else if (request.index()!=REFRESH) {
-                    try {
-                        message=transact(player,core,session,request);
-                    } catch (RuntimeException | LinkageError error) {
-                        org.apache.logging.log4j.LogManager.getLogger("CointCoreGTO:ProjectME")
-                                .error("ME transaction failed at {}",worldPosition,error);
-                        message="Ошибка поставки. Проверь состояние приёмника.";
+                try {
+                    if (request.action()==STOP && isOwner) {
+                        order=null;
+                        message="Автоотправка остановлена.";
+                    } else if (session.grid!=grid) message="Сеть изменилась. Проверь остатки.";
+                    else if (request.action()==RETURN) message=restore(player,session);
+                    else if (request.action()==DISPATCH) {
+                        if (tier==null || zenith!=session.zenith || tier!=session.tier)
+                            message="Конструкция изменилась. Проверь груз.";
+                        else if (flightTicks()>0 || order!=null) message="Зенит · Дождись возвращения платформы.";
+                        else message=dispatch(player,core,session,request);
                     }
+                } catch (RuntimeException | LinkageError error) {
+                    report(error);
+                    message="Ошибка поставки. Проверь состояние приёмника.";
                 }
             }
             var plan=core.progress();
             var rows=new ArrayList<Row>();
             var lines=new ArrayList<Line>();
             int side=plan==null?-1:plan.side(core.settings.node());
-            var refund=HubReactorEscrow.refund(player);
+            refund=HubReactorEscrow.refund(player);
             String blocked=core.blocked(player);
             int remaining=flightTicks();
-            if (remaining>0) blocked="Зенит · Рейс выполняется.";
-            else if (zenith!=null && !zenith.isFormed()) blocked="Зенит · Конструкция не собрана.";
+            if (tier==null) blocked="Доступен только возврат. Собери «Зенит».";
+            else if (order!=null) blocked="Активна автоотправка.";
+            else if (remaining>0) blocked="Зенит · Рейс выполняется.";
+            else if (plan==null || !plan.site.gui() || side<0) blocked="Нет активного проекта.";
             if (refund!=null) blocked=owner.equals(refund.owner())?"Сначала верни остаток в МЭ-сеть.":"Остаток ждёт в приёмнике прежнего владельца.";
             String title="Нет активного проекта";
-            if (plan!=null && plan.site.gui()) {
+            if (tier!=null && plan!=null && plan.site.gui() && side>=0) {
                 title=plan.project.title;
                 for (int i=0;i<plan.rows.size();i++) {
                     var m=plan.rows.get(i);
@@ -270,55 +332,163 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                     }
                 }
             }
-            UUID token=UUID.randomUUID();
-            sessions.put(player.getUUID(),new Session(token,now+1200,grid,List.copyOf(lines),refund,zenith));
+            var token=UUID.randomUUID();
+            sessions.put(player.getUUID(),new Session(token,now+1200,grid,List.copyOf(lines),refund,zenith,tier));
+            String hint="";
+            if (tier!=null && tier!=ZenithTier.MAX && parts.missingPos()!=null) {
+                var id=ForgeRegistries.BLOCKS.getKey(parts.missingBlock());
+                hint=ZenithTier.at(tier.ordinal()+1).label()+"  ·  "+id+"  ·  "+parts.missingPos().toShortString();
+            }
             send(player,new Panel(worldPosition,token,title,side,rows,message.isEmpty()?blocked:message,blocked.isEmpty(),
                     refund!=null && owner.equals(refund.owner())?refund.resource():"",refund==null?0:refund.units(),
-                    zenith==null && remaining==0 ? -1 : remaining));
+                    tier==null?ZenithTier.LUV:tier,remaining,isOwner,order==null?0:order.parcels.size(),hint));
         }
 
-        private String transact(ServerPlayer player,HubReactor core,Session session,Request request) {
+        private void report(Throwable error) {
+            org.apache.logging.log4j.LogManager.getLogger("CointCoreGTO:ProjectME")
+                    .error("ME transaction failed at {}",worldPosition,error);
+        }
+
+        private String restore(ServerPlayer player,Session session) {
             var source=IActionSource.ofPlayer(player,this);
-            var grid=session.grid;
-            var storage=grid.getStorageService().getInventory();
-            var energy=grid.getEnergyService();
-            if (request.index()==RETURN) {
-                var refund=session.refund;
-                if (refund==null || !owner.equals(refund.owner()) || !refund.equals(HubReactorEscrow.refund(player))
-                        || !HubReactor.canUseInventory(player) || player.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL) return "Возврат сейчас недоступен.";
-                var key=key(refund.resource());
-                if (key==null) return "Неизвестный ресурс для возврата.";
-                int restored=HubReactorEscrow.restore(player,refund,()->Math.toIntExact(
-                        StorageHelper.poweredInsert(energy,storage,key,refund.units(),source,Actionable.MODULATE)));
-                return restored==0?"Проверь свободное место и питание МЭ-сети.":"Возвращено в МЭ-сеть · "+restored;
-            }
+            var storage=session.grid.getStorageService().getInventory();
+            var energy=session.grid.getEnergyService();
+            var refund=session.refund;
+            if (refund==null || !owner.equals(refund.owner()) || !refund.equals(HubReactorEscrow.refund(player))
+                    || !HubReactor.canUseInventory(player) || player.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL) return "Возврат сейчас недоступен.";
+            var key=key(refund.resource());
+            if (key==null) return "Неизвестный ресурс для возврата.";
+            int restored=HubReactorEscrow.restore(player,refund,()->Math.toIntExact(
+                    StorageHelper.poweredInsert(energy,storage,key,refund.units(),source,Actionable.MODULATE)));
+            return restored==0?"Проверь свободное место и питание МЭ-сети.":"Возвращено в МЭ-сеть · "+restored;
+        }
+
+        private String dispatch(ServerPlayer player,HubReactor core,Session session,Request request) {
             var denied=core.blocked(player);
             if (!denied.isEmpty()) return denied;
             if (session.refund!=null || HubReactorEscrow.refund(player)!=null) return "Сначала верни остаток.";
-            if (request.index()<0 || request.index()>=session.lines.size()) return "Проверь строку.";
-            var l=session.lines.get(request.index());
-            var plan=core.progress();
-            int side=plan.side(core.settings.node());
-            int n=request.amount();
-            int index=plan.rows.indexOf(l.requirement);
-            int left=l.target.equals(plan.site.id()) ?
-                    (index>=0 ? plan.remaining(side,index) : 0) : core.expeditions.limitBulk(player,l.target,l.requirement,side,n);
-            if (!plan.site.gui() || n<1 || n>left || n>l.left || n>l.stock) return "Квота изменилась. Проверь количество.";
-            var key=key(l.actual);
-            if (key==null || key instanceof AEItemKey item && !HubReactorEscrow.matches(l.requirement,l.actual,item.toStack()))
-                return "Ресурс изменился.";
-            var author=HubReactorTeams.capture(player);
-            var op=new HubReactorPlan.Delivery(UUID.randomUUID(),l.target,player.getUUID(),core.settings.node(),
-                    l.actual,n,author,l.requirement.id(),l.requirement.tag(),true);
-            if (StorageHelper.poweredExtraction(energy,storage,key,n,source,Actionable.SIMULATE)!=n)
-                return "Не хватает доступных ресурсов или энергии МЭ-сети.";
-            int taken=HubReactorEscrow.takeNetwork(player,op,owner,()->Math.toIntExact(
-                    StorageHelper.poweredExtraction(energy,storage,key,n,source,Actionable.MODULATE)));
-            if (taken==0) return "Сеть не выдала ресурс.";
-            core.submit(player);
-            if (session.zenith!=null) launch();
-            return "На проверке · "+taken+(l.requirement.liquid()?" мБ":" шт.");
+            if (request.automatic() && (!session.tier.automatic() || !owner.equals(player.getUUID())))
+                return "Автоотправку настраивает владелец, начиная с UEV.";
+            if (request.loads().size()>session.tier.slots()) return "Слишком много грузов для этого яруса.";
+            var parcels=new ArrayList<Parcel>();
+            var seen=new HashSet<String>();
+            for (var load:request.loads()) {
+                if (load.index()>=session.lines.size()) return "Проверь строку.";
+                var line=session.lines.get(load.index());
+                if (!seen.add(line.actual)) return "Один ресурс можно выбрать только один раз за рейс.";
+                if (load.perFlight()>session.tier.capacity(line.actual)) return "Превышена вместимость секции.";
+                if (load.amount()>line.left || load.perFlight()>line.stock) return "Проверь квоту и наличие груза.";
+                parcels.add(new Parcel(line,load.amount(),load.perFlight()));
+            }
+            return fly(player,core,new Order(player.getId(),session.grid,session.zenith,session.tier,List.copyOf(parcels)),
+                    request.automatic(),false);
         }
+
+        // A series pins the dimension, network, player session, project IDs, exact resource
+        // IDs and total budget from the first quote. No persistent or offline extraction.
+        private void continueOrder(ServerLevel world) {
+            var current=order;
+            if (current==null) return;
+            order=null;
+            var player=world.getServer().getPlayerList().getPlayer(owner);
+            if (player==null || player.getId()!=current.playerId || player.hasDisconnected()
+                    || player.level()!=world || !player.isAlive() || player.isRemoved()
+                    || player.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL) return;
+            try {
+                var core=HubReactor.get(player.server);
+                if (core==null || !supported(player) || !node.isOnline() || current.grid!=node.getGrid()
+                        || current.machine!=zenith() || !current.machine.isFormed()
+                        || current.machine.tierIndex()!=current.tier.ordinal() || HubReactorEscrow.refund(player)!=null) {
+                    tell(player,"Зенит · Автоотправка остановлена. Проверь конструкцию, сеть и возвраты.");
+                    return;
+                }
+                if (flightTicks()>0 || core.cooling(owner) || HubReactorEscrow.pending(player) || !HubReactor.canUseInventory(player)) {
+                    schedule(current,Math.max(20,flightTicks()));
+                    return;
+                }
+                var denied=core.blocked(player);
+                if (!denied.isEmpty()) {
+                    tell(player,"Зенит · Автоотправка остановлена. "+denied);
+                    return;
+                }
+                String result=fly(player,core,current,true,true);
+                if (order==null) tell(player,"Зенит · Автоотправка завершена. "+result);
+            } catch (RuntimeException | LinkageError failure) {
+                report(failure);
+                tell(player,"Зенит · Автоотправка остановлена. Проверь груз.");
+            }
+        }
+
+        private void schedule(Order next,int delay) {
+            order=next;
+            level.scheduleTick(worldPosition,getBlockState().getBlock(),delay);
+        }
+
+        private String fly(ServerPlayer player,HubReactor core,Order trip,boolean automatic,boolean repeat) {
+            var plan=core.progress();
+            if (plan==null || !plan.site.gui()) return "Нет активного проекта.";
+            int side=plan.side(core.settings.node());
+            if (side<0) return "Проверь сервер.";
+            var source=IActionSource.ofPlayer(player,this);
+            var grid=trip.grid;
+            var storage=grid.getStorageService().getInventory();
+            var energy=grid.getEnergyService();
+            var author=HubReactorTeams.capture(player);
+            var transfers=new ArrayList<Transfer>();
+            var next=new ArrayList<Parcel>();
+            for (var parcel:trip.parcels) {
+                var l=parcel.line;
+                int index=plan.rows.indexOf(l.requirement);
+                int left=l.target.equals(plan.site.id()) ?
+                        (index>=0 ? plan.remaining(side,index) : 0)
+                        : core.expeditions.limitBulk(player,l.target,l.requirement,side,HubReactorRules.CAP);
+                if (left==0 && repeat) continue;
+                if (left<parcel.left && !repeat) return "Квота изменилась. Проверь количество.";
+                var key=key(l.actual);
+                if (key==null || key instanceof AEItemKey item && !HubReactorEscrow.matches(l.requirement,l.actual,item.toStack()))
+                    return "Ресурс изменился.";
+                int budget=Math.min(left,parcel.left);
+                int n=Math.min(parcel.rate,budget);
+                long available=StorageHelper.poweredExtraction(energy,storage,key,n,source,Actionable.SIMULATE);
+                if (available!=n) {
+                    if (!repeat) return "Не хватает доступных ресурсов или энергии МЭ-сети.";
+                    n=(int)Math.max(0,Math.min(available,n));
+                }
+                if (n>0) {
+                    var op=new HubReactorPlan.Delivery(UUID.randomUUID(),l.target,player.getUUID(),core.settings.node(),
+                            l.actual,n,author,l.requirement.id(),l.requirement.tag(),true);
+                    transfers.add(new Transfer(key,op));
+                }
+                if (automatic && budget>n) next.add(new Parcel(l,budget-n,parcel.rate));
+            }
+            if (transfers.isEmpty()) {
+                if (!next.isEmpty()) schedule(new Order(trip.playerId,grid,trip.machine,trip.tier,List.copyOf(next)),60);
+                return next.isEmpty()?"Квоты закрыты.":"Ожидание груза.";
+            }
+            int loads=0;
+            boolean partial=false;
+            try {
+                for (var transfer:transfers) {
+                    var op=transfer.op;
+                    int taken=HubReactorEscrow.takeNetwork(player,op,owner,()->Math.toIntExact(
+                            StorageHelper.poweredExtraction(energy,storage,transfer.key,op.amount(),source,Actionable.MODULATE)),loads==0);
+                    if (taken>0) loads++;
+                    // Stored energy or stock may change between simulation and extraction.
+                    // Preserve earlier debits and never repeat a partially filled order automatically.
+                    if (taken!=op.amount()) { partial=true;break; }
+                }
+            } finally {
+                if (loads>0) {
+                    launch(trip.tier,loads);
+                    core.submit(player);
+                }
+            }
+            if (loads==0) return "Сеть не выдала ресурс.";
+            if (partial) return "Груз принят частично. Проверь остатки.";
+            if (!next.isEmpty()) schedule(new Order(trip.playerId,grid,trip.machine,trip.tier,List.copyOf(next)),trip.tier.ticks());
+            return "На проверке · "+loads+" поз. · "+trip.tier.label();
+        }
+
         private static void tell(ServerPlayer player,String text) { player.sendSystemMessage(Component.literal(text)); }
     }
 }

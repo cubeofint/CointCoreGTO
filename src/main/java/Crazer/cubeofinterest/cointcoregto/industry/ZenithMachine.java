@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.industry;
 
 import Crazer.cubeofinterest.cointcoregto.ProjectReceiver;
+import Crazer.cubeofinterest.cointcoregto.ZenithTier;
 import com.gregtechceu.gtceu.api.block.MetaMachineBlock;
 import com.gregtechceu.gtceu.api.blockentity.MetaMachineBlockEntity;
 import com.gregtechceu.gtceu.api.data.RotationState;
@@ -8,6 +9,7 @@ import com.gregtechceu.gtceu.api.item.MetaMachineItem;
 import com.gregtechceu.gtceu.api.machine.MultiblockMachineDefinition;
 import com.gregtechceu.gtceu.api.machine.feature.IInteractedMachine;
 import com.gregtechceu.gtceu.api.machine.multiblock.MultiblockControllerMachine;
+import com.gregtechceu.gtceu.api.pattern.BlockPattern;
 import com.gregtechceu.gtceu.api.pattern.FactoryBlockPattern;
 import com.gregtechceu.gtceu.api.pattern.MultiblockShapeInfo;
 import com.gregtechceu.gtceu.api.pattern.Predicates;
@@ -27,21 +29,47 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.registries.ForgeRegistries;
+
+import java.util.List;
 
 /** GT checks the structure. Its adjacent AE2 receiver owns the network, quote and flight. */
 public final class ZenithMachine extends MultiblockControllerMachine implements IInteractedMachine {
     private static final ProjectWorksLayout LAYOUT = ZenithLayout.build();
+    private static final ProjectWorksLayout UPGRADED = ZenithLayout.upgraded(LAYOUT,
+            stage -> "cointcoregto:" + ZenithUpgrade.path(ZenithTier.at(stage)));
     private static MultiblockMachineDefinition definition;
+    private Inspection clientInspection;
+    private long clientCheckedAt;
 
     public static MultiblockMachineDefinition machine() { return definition; }
     static ProjectWorksLayout layout() { return LAYOUT; }
+    static ProjectWorksLayout upgradedLayout() { return UPGRADED; }
 
     private static Block material(String id) {
         Block block = ForgeRegistries.BLOCKS.getValue(new ResourceLocation(id));
         if (block == null || block == Blocks.AIR) throw new IllegalStateException("Missing Zenith block " + id);
         return block;
+    }
+
+    private static MultiblockShapeInfo preview(MultiblockMachineDefinition def, ProjectWorksLayout layout) {
+        var shape = MultiblockShapeInfo.builder();
+        for (String[] row : layout.aisles()) shape.aisle(row);
+        layout.panels().forEach((key, id) -> shape.where(key, material(id)));
+        return shape.where('X', def, Direction.SOUTH)
+                .where('R', material("cointcoregto:project_receiver"))
+                .where(' ', Blocks.AIR).where('#', Blocks.AIR).build(def);
+    }
+
+    private static BlockPattern pattern(MultiblockMachineDefinition def, ProjectWorksLayout layout) {
+        var pattern = FactoryBlockPattern.start();
+        for (String[] row : layout.aisles()) pattern.aisle(row);
+        layout.panels().forEach((key, id) -> pattern.where(key, Predicates.blocks(material(id))));
+        return pattern.where('X', Predicates.controller(def))
+                .where('R', Predicates.blocks(material("cointcoregto:project_receiver")))
+                .where(' ', Predicates.any()).where('#', Predicates.air()).build();
     }
 
     static void register(GTRegistrate registry) {
@@ -51,26 +79,17 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
                 .langValue("Орбитальный грузовой комплекс «Зенит»")
                 .rotationState(RotationState.NON_Y_AXIS).recipeType(GTRecipeTypes.DUMMY_RECIPES)
                 .appearanceBlock(() -> GTBlocks.CASING_TITANIUM_STABLE.get())
-                .pattern(def -> {
-                    var pattern = FactoryBlockPattern.start();
-                    for (String[] row : LAYOUT.aisles()) pattern.aisle(row);
-                    LAYOUT.panels().forEach((key, id) -> pattern.where(key, Predicates.blocks(material(id))));
-                    return pattern.where('X', Predicates.controller(def))
-                            .where('R', Predicates.blocks(material("cointcoregto:project_receiver")))
-                            .where(' ', Predicates.any()).where('#', Predicates.air()).build();
-                })
-                .shapeInfo(def -> {
-                    var shape = MultiblockShapeInfo.builder();
-                    for (String[] row : LAYOUT.aisles()) shape.aisle(row);
-                    LAYOUT.panels().forEach((key, id) -> shape.where(key, material(id)));
-                    return shape.where('X', def, Direction.SOUTH)
-                            .where('R', material("cointcoregto:project_receiver"))
-                            .where(' ', Blocks.AIR).where('#', Blocks.AIR).build(def);
-                })
+                // GTO builds its EMI pages from the pattern factories. The base pattern
+                // stays first so every partial upgrade still forms a working elevator.
+                .pattern(def -> pattern(def, LAYOUT))
+                .addAlternativePattern(def -> pattern(def, UPGRADED))
+                .shapeInfos(def -> List.of(preview(def, LAYOUT), preview(def, UPGRADED)))
                 .renderer(() -> new WorkableCasingMachineRenderer(
                         new ResourceLocation("cointcoregto", "block/workshop/project_zenith"),
                         new ResourceLocation("cointcoregto", "block/machines/project_zenith"), false))
-                .tooltips(Component.translatable("project.works.project_zenith"))
+                .tooltips(Component.translatable("project.works.project_zenith"),
+                        Component.translatable("project.zenith.upgrade.position"),
+                        Component.translatable("project.zenith.upgrade.preview"))
                 .register();
     }
 
@@ -78,6 +97,53 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
 
     @Override public boolean allowFlip() { return false; }
     public BlockPos receiverPos() { return getPos().relative(getFrontFacing().getCounterClockWise()); }
+
+    public record Inspection(int tierIndex, BlockPos missingPos, Block missingBlock) {}
+
+    public int tierIndex() { return inspectModules().tierIndex(); }
+    public BlockPos missingPos() { return inspectModules().missingPos(); }
+    public Block missingBlock() { return inspectModules().missingBlock(); }
+
+    /** Server requests always see the current build. Only the purely visual client scan is cached. */
+    public Inspection inspectModules() {
+        Level level = getLevel();
+        if (level == null || holder.isRemoved()) return new Inspection(-1, null, null);
+        if (!level.isClientSide) return scan(level);
+        long now = level.getGameTime();
+        if (clientInspection == null || now < clientCheckedAt || now - clientCheckedAt >= 40) {
+            clientInspection = scan(level);
+            clientCheckedAt = now;
+        }
+        return clientInspection;
+    }
+
+    // Resolve only after Forge has populated the registry. Never cache a world or actual block states.
+    private static final class ModuleBlocks {
+        static final Block[] REQUIRED = new Block[128];
+        static { UPGRADED.panels().forEach((key, id) -> REQUIRED[key] = material(id)); }
+    }
+
+    private Inspection scan(Level level) {
+        var front = getFrontFacing();
+        var right = front.getCounterClockWise();
+        var origin = getPos().relative(front, -ZenithLayout.EDGE);
+        var pos = new BlockPos.MutableBlockPos();
+        LevelChunk chunk = null;
+        for (var part : ZenithLayout.MODULES) {
+            pos.set(origin.getX() + right.getStepX() * part.x() + front.getStepX() * part.z(),
+                    origin.getY() + part.y(),
+                    origin.getZ() + right.getStepZ() * part.x() + front.getStepZ() * part.z());
+            int cx = pos.getX() >> 4, cz = pos.getZ() >> 4;
+            if (chunk == null || chunk.getPos().x != cx || chunk.getPos().z != cz) {
+                chunk = level.getChunkSource().getChunkNow(cx, cz);
+            }
+            Block expected = ModuleBlocks.REQUIRED[part.code()];
+            if (chunk == null || !chunk.getBlockState(pos).is(expected)) {
+                return new Inspection(part.stage() - 1, pos.immutable(), expected);
+            }
+        }
+        return new Inspection(ZenithLayout.STAGES, null, null);
+    }
 
     @Override public InteractionResult onUse(BlockState state, Level level, BlockPos pos, Player player,
                                              InteractionHand hand, BlockHitResult hit) {
@@ -92,6 +158,7 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
     }
 
     @Override public void onUnload() {
+        clientInspection = null;
         if (isRemote()) ZenithVisuals.untrack(this);
         super.onUnload();
     }

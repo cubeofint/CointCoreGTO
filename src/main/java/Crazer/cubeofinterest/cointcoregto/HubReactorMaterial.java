@@ -27,6 +27,8 @@ public record HubReactorMaterial(String id, String tag, int normal, int expert) 
     public static String fluid(String id) { return FLUID + id; }
     public static String registryId(String key) { return liquid(key) ? key.substring(FLUID.length()) : key; }
     public boolean liquid() { return liquid(id); }
+    public boolean requiresZenith() { return liquid() || projectComponent(id); }
+    static boolean projectComponent(String item) { return item.startsWith("cointcoregto:project/"); }
     public static boolean resource(String key) {
         return key.length()<=128 && valid(registryId(key)) && !key.equals("minecraft:air")
                 && !key.equals(fluid("minecraft:empty"));

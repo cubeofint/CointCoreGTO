@@ -1,6 +1,8 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -91,13 +93,13 @@ final class HubReactorEscrow {
     }
 
     static Stock stock(ServerPlayer player, HubReactorMaterial material) {
-        if (material.liquid()) return new Stock("",0);
+        if (material.requiresZenith()) return new Stock("",0);
         Stock best=new Stock("",0);
         var counts=new java.util.LinkedHashMap<String,Integer>();
         for (var stack:player.getInventory().items) {
             if (stack.isEmpty()) continue;
             String id=item(stack);
-            if (!matches(material,id,stack)) continue;
+            if (HubReactorMaterial.projectComponent(id) || !matches(material,id,stack)) continue;
             int n=counts.merge(id,stack.getCount(),Integer::sum);
             if (stack.getMaxStackSize()<64) n=Math.min(n,stack.getMaxStackSize());
             if (n>best.count() || n==best.count() && id.equals(material.id())) best=new Stock(id,n);
@@ -106,7 +108,9 @@ final class HubReactorEscrow {
     }
 
     static void take(ServerPlayer player, Delivery delivery, boolean inventory) {
-        if (pending(player) || !delivery.player().equals(player.getUUID())) throw new IllegalStateException("Inventory changed");
+        if (pending(player) || !delivery.player().equals(player.getUUID()) || delivery.network()
+                || HubReactorMaterial.projectComponent(delivery.item()) || HubReactorMaterial.projectComponent(delivery.requirement()))
+            throw new IllegalStateException("Inventory changed");
         var sources = new ArrayList<ItemStack>();
         int available = 0;
         List<ItemStack> slots = inventory ? player.getInventory().items : List.of(player.getMainHandItem());
@@ -152,8 +156,32 @@ final class HubReactorEscrow {
 
     // Never squeeze a bulk amount into ItemStack's byte Count. Replays use this same receipt
     // even if the player logs out, the block is unloaded or the network is now offline.
-    static int takeNetwork(ServerPlayer player, Delivery delivery, UUID owner, IntSupplier extract) {
-        if (!delivery.network() || !delivery.player().equals(player.getUUID()) || pending(player)
+    // Keep the original NBT head for old single-line receipts. Advance only after a checked
+    // SQL result, and preserve the original order when more than one line needs a refund.
+    private static final String FOLLOWING = "Following";
+    static void append(CompoundTag data, String key, CompoundTag line) {
+        if (!data.contains(key)) {
+            data.put(key,line);
+            return;
+        }
+        var head=data.getCompound(key);
+        if (!head.contains(FOLLOWING)) head.put(FOLLOWING,new ListTag());
+        head.getList(FOLLOWING,Tag.TAG_COMPOUND).add(line);
+    }
+
+    static void advance(CompoundTag data, String key) {
+        var queue=data.getCompound(key).getList(FOLLOWING,Tag.TAG_COMPOUND);
+        if (queue.isEmpty()) data.remove(key);
+        else {
+            var next=queue.getCompound(0);
+            queue.remove(0);
+            if (!queue.isEmpty()) next.put(FOLLOWING,queue);
+            data.put(key,next);
+        }
+    }
+
+    static int takeNetwork(ServerPlayer player, Delivery delivery, UUID owner, IntSupplier extract, boolean first) {
+        if (!delivery.network() || !delivery.player().equals(player.getUUID()) || pending(player)==first
                 || refund(player)!=null || storage(player)==null) throw new IllegalStateException("ME receipt not ready");
         var receipt=header(delivery);
         receipt.putString("NetworkResource",delivery.item());
@@ -163,7 +191,7 @@ final class HubReactorEscrow {
         if (taken<0 || taken>delivery.amount()) throw new IllegalStateException("Invalid AE2 extraction");
         receipt.putInt("Units",taken);
         var data=persisted(player);
-        data.put(KEY,receipt);
+        append(data,KEY,receipt);
         player.getPersistentData().put(Player.PERSISTED_NBT_TAG,data);
         return taken;
     }
@@ -182,7 +210,7 @@ final class HubReactorEscrow {
         if (restored<0 || restored>expected.units()) throw new IllegalStateException("Invalid AE2 insertion");
         if (restored==0) return 0;
         var data=persisted(player);
-        if (restored==expected.units()) data.remove(RETURN);
+        if (restored==expected.units()) advance(data,RETURN);
         else data.getCompound(RETURN).putInt("Units",expected.units()-restored);
         storage(player).save(player);
         return restored;
@@ -213,12 +241,12 @@ final class HubReactorEscrow {
         if (remainder < 0 || accepted < 0) throw new IllegalArgumentException("Invalid refund");
         if (ticket.delivery().network()) {
             if (remainder>0) {
-                if (data.contains(RETURN)) throw new IllegalStateException("Outstanding ME refund");
                 var refund=ticket.saved().copy();
+                refund.remove(FOLLOWING);
                 refund.putInt("Units",remainder);
-                data.put(RETURN,refund);
+                append(data,RETURN,refund);
             }
-            data.remove(KEY);
+            advance(data,KEY);
             storage(player).save(player);
             return true;
         }

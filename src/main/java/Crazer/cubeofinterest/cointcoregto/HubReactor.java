@@ -376,6 +376,8 @@ public final class HubReactor {
                 && !ClusterTransferGuard.isLocked(player);
     }
 
+    boolean cooling(UUID player) { return busy.contains(player) || cooldown.getOrDefault(player,0L)>tick; }
+
     String blocked(ServerPlayer player) {
         if (settings.lobby()) return "Материалы принимают на Normal и Expert.";
         if (!fresh()) return "Нет свежего ответа от базы. Инвентарь не изменён.";
@@ -397,6 +399,8 @@ public final class HubReactor {
     }
 
     String give(ServerPlayer player, int requested, HubReactorMaterial selected, UUID mission) {
+        if (mission != null || selected != null && selected.requiresZenith())
+            return "Для этого груза нужен орбитальный комплекс «Зенит».";
         String denied = blocked(player);
         if (!denied.isEmpty()) return denied;
         String item;
@@ -417,16 +421,17 @@ public final class HubReactor {
             item = stock.id();
             count = stock.count();
         }
+        if (mat.requiresZenith() || HubReactorMaterial.projectComponent(item))
+            return "Для этого груза нужен орбитальный комплекс «Зенит».";
         int side = progress.side(settings.node());
         int index=progress.rows.indexOf(mat);
-        if (mission==null && index<0) return "Состав изменился. Обнови проект.";
-        int remaining = mission == null ? progress.remaining(side,index)
-                : expeditions.limit(player,mission,mat,side,count);
+        if (index<0) return "Состав изменился. Обнови проект.";
+        int remaining = progress.remaining(side,index);
         if (remaining == 0) return "На этом сервере материал уже собран.";
         int amount = Math.min(64, Math.min(remaining, count));
         if (requested > 0) amount = Math.min(amount, requested);
         try {
-            var delivery = new Delivery(UUID.randomUUID(), mission==null ? progress.site.id() : mission, player.getUUID(), settings.node(),
+            var delivery = new Delivery(UUID.randomUUID(), progress.site.id(), player.getUUID(), settings.node(),
                     item, amount, HubReactorTeams.capture(player),mat.id(),mat.tag());
             HubReactorEscrow.take(player, delivery, selected != null);
         } catch (RuntimeException | LinkageError failure) {
@@ -463,6 +468,8 @@ public final class HubReactor {
                 return;
             }
             cooldown.put(id, tick + 40);
+            // Each line of a flight is independently replayable under its original UUID.
+            if (HubReactorEscrow.pending(current)) submit(current);
             int refund = ticket.delivery().amount() - result.accepted();
             var resource=ticket.delivery().item();
             String unit=HubReactorMaterial.liquid(resource)?" мБ":" шт.";

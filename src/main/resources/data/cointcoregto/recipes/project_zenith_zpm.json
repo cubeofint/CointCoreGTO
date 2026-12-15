@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["PMP", "AHA", "BCB"],
+  "key": {
+    "P": {"item": "ae2:engineering_processor"},
+    "M": {"item": "gtceu:zpm_electric_motor"},
+    "A": {"item": "cointcoregto:project/gyroscope"},
+    "H": {"item": "gtceu:zpm_machine_hull"},
+    "B": {"item": "cointcoregto:project/gate_rail"},
+    "C": {"item": "gtceu:zpm_robot_arm"}
+  },
+  "result": {"item": "cointcoregto:project_zenith_zpm", "count": 4}
+}

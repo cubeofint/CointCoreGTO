@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["PMP", "AHA", "BCB"],
+  "key": {
+    "P": {"item": "ae2:engineering_processor"},
+    "M": {"item": "gtceu:opv_electric_motor"},
+    "A": {"item": "cointcoregto:project/dyson_emitter"},
+    "H": {"item": "gtceu:opv_machine_hull"},
+    "B": {"item": "cointcoregto:project/dyson_chamber"},
+    "C": {"item": "gtceu:opv_robot_arm"}
+  },
+  "result": {"item": "cointcoregto:project_zenith_opv", "count": 4}
+}

@@ -21,6 +21,7 @@ class ZenithLayoutTest {
         assertEquals(64, LAYOUT.height());
         assertEquals(49, LAYOUT.depth());
         assertEquals(49, LAYOUT.aisles().length);
+        assertEquals('U', at(-1, 0, 24));
         assertEquals('X', at(0, 0, 24));
         assertEquals('R', at(1, 0, 24));
         var solids = new HashSet<Pos>();
@@ -39,6 +40,8 @@ class ZenithLayoutTest {
                 }
             }
         }
+        assertEquals(2, ports.size());
+        assertEquals("gtocore:strengthen_the_base_block", LAYOUT.panels().get('U'));
         assertEquals(panels, LAYOUT.materials());
         assertEquals(panels, LAYOUT.panels().keySet());
         assertTrue(LAYOUT.panels().containsValue("gtocore:integral_framework_luv"));
@@ -65,6 +68,54 @@ class ZenithLayoutTest {
             }
         }
         assertTrue(solids.isEmpty(), () -> "Disconnected panels: " + solids);
+    }
+
+    @Test
+    void buildFourConnectedModulesPerStageWithoutChangingTheBase() {
+        var max = ZenithLayout.upgraded(LAYOUT, stage -> "core_" + stage);
+        var additions = new HashSet<Pos>();
+        var grounded = new ArrayDeque<Pos>();
+        var cores = new HashSet<Pos>();
+        int previous = 1;
+        for (var part : ZenithLayout.MODULES) {
+            assertTrue(part.stage() >= previous && part.stage() <= previous + 1);
+            previous = part.stage();
+            int x = part.x(), y = part.y(), z = part.z();
+            assertEquals(1 + (y - 1) / 7, part.stage());
+            assertTrue(Math.abs(Math.abs(x) - 20) <= 2 && Math.abs(Math.abs(z) - 20) <= 2);
+            assertEquals(' ', at(x, y, z));
+            assertEquals(part.code(), max.aisles()[z + 24][y].charAt(x + 24));
+            var pos = new Pos(x, y, z);
+            assertTrue(additions.add(pos));
+            if (y == 1 && LAYOUT.materials().contains(at(x, 0, z))) grounded.add(pos);
+            if (Character.isDigit(part.code())) {
+                assertEquals("core_" + part.stage(), max.panels().get(part.code()));
+                cores.add(pos);
+            } else assertTrue(LAYOUT.materials().contains(part.code()));
+        }
+        assertEquals(8, previous);
+        assertTrue(additions.size() <= 2_000);
+        assertEquals(32, cores.size());
+        for (int x : new int[]{-20, 20}) for (int z : new int[]{-20, 20}) {
+            for (int y = 4; y <= 53; y += 7) {
+                assertTrue(cores.contains(new Pos(x, y, z)));
+                for (int d : new int[]{-2, -1, 1, 2}) {
+                    assertEquals(' ', max.aisles()[z + 24][y].charAt(x + d + 24));
+                    assertEquals(' ', max.aisles()[z + d + 24][y].charAt(x + 24));
+                }
+            }
+        }
+        // Every partial build must stand on its own, without support from higher tiers.
+        while (!grounded.isEmpty()) {
+            var p = grounded.removeFirst();
+            if (!additions.remove(p)) continue;
+            grounded.add(new Pos(p.x + 1, p.y, p.z));
+            grounded.add(new Pos(p.x - 1, p.y, p.z));
+            grounded.add(new Pos(p.x, p.y, p.z + 1));
+            grounded.add(new Pos(p.x, p.y, p.z - 1));
+            grounded.add(new Pos(p.x, p.y + 1, p.z));
+        }
+        assertTrue(additions.isEmpty(), () -> "Unsupported modules: " + additions);
     }
 
     @Test

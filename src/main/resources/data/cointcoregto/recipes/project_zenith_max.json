@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["PMP", "AHA", "BCB"],
+  "key": {
+    "P": {"item": "ae2:engineering_processor"},
+    "M": {"item": "gtocore:max_electric_motor"},
+    "A": {"item": "cointcoregto:project/anchor"},
+    "H": {"item": "gtceu:max_machine_hull"},
+    "B": {"item": "cointcoregto:project/portal_halo"},
+    "C": {"item": "gtocore:max_robot_arm"}
+  },
+  "result": {"item": "cointcoregto:project_zenith_max", "count": 4}
+}

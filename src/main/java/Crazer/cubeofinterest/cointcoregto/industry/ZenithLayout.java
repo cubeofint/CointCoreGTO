@@ -1,13 +1,21 @@
 package Crazer.cubeofinterest.cointcoregto.industry;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 
 import static java.util.Map.entry;
 
 /** Zenith launch pad. The controller and ME receiver sit together on the south apron. */
 final class ZenithLayout {
-    private static final int EDGE = 24;
+    static final int EDGE = 24;
     private static final int HEIGHT = 64;
+    static final int TOWER = 20;
+    static final int STAGE_HEIGHT = 7;
+    static final int FIRST_CORE = 4;
+    static final int STAGES = 8;
     private static final Map<Character, String> PANELS = Map.ofEntries(
             entry('D', "ad_astra:steel_plating"),
             entry('L', "ad_astra:glowing_iron_pillar"),
@@ -22,6 +30,9 @@ final class ZenithLayout {
             entry('H', "gtocore:integral_framework_luv"),
             entry('U', "gtocore:strengthen_the_base_block"),
             entry('T', "gtceu:orange_lamp"));
+
+    record Part(int stage, int x, int y, int z, char code) {}
+    static final List<Part> MODULES = modules();
 
     private ZenithLayout() {}
 
@@ -39,6 +50,70 @@ final class ZenithLayout {
             }
         }
         return new ProjectWorksLayout(side, HEIGHT, side, aisles, PANELS.keySet(), PANELS);
+    }
+
+    // Both the MAX preview and the runtime check consume this exact ordered list. No
+    // additional GT air predicates: missing or partial towers never disable the base.
+    static ProjectWorksLayout upgraded(ProjectWorksLayout base, IntFunction<String> coreId) {
+        var panels = new HashMap<>(PANELS);
+        for (int stage = 1; stage <= STAGES; stage++) panels.put((char) ('0' + stage), coreId.apply(stage));
+        String[][] aisles = base.aisles().clone();
+        for (int z = 0; z < aisles.length; z++) aisles[z] = aisles[z].clone();
+        for (var part : MODULES) {
+            var aisle = aisles[part.z + EDGE];
+            var row = new StringBuilder(aisle[part.y]);
+            int x = part.x + EDGE;
+            if (row.charAt(x) != ' ') throw new IllegalStateException("Zenith module collision " + part);
+            row.setCharAt(x, part.code);
+            aisle[part.y] = row.toString();
+        }
+        var frozen = Map.copyOf(panels);
+        return new ProjectWorksLayout(base.width(), base.height(), base.depth(), aisles, frozen.keySet(), frozen);
+    }
+
+    private static List<Part> modules() {
+        var parts = new ArrayList<Part>();
+        // Front left, front right, back right, back left in the controller's local frame.
+        for (int stage = 1; stage <= STAGES; stage++) {
+            for (int corner = 0; corner < 4; corner++) {
+                int sx = corner == 0 || corner == 3 ? -1 : 1, sz = corner < 2 ? 1 : -1;
+                for (int h = 0; h < STAGE_HEIGHT; h++) {
+                    int y = 1 + (stage - 1) * STAGE_HEIGHT + h;
+                    for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) {
+                        char code = module(stage, h, Math.abs(dx), Math.abs(dz));
+                        if (code != ' ') parts.add(new Part(stage, sx * (TOWER + dx), y, sz * (TOWER + dz), code));
+                    }
+                }
+            }
+        }
+        return List.copyOf(parts);
+    }
+
+    // Four glowing corner rails frame a core visible from all four sides. The bottom
+    // flange overhangs the diagonal footing, the top interlocks with the next stage.
+    private static char module(int stage, int h, int dx, int dz) {
+        int a = Math.max(dx, dz), b = Math.min(dx, dz);
+        int distance = Math.abs(h + 1 - FIRST_CORE);
+        if (a == 0) return switch (distance) {
+            case 0 -> (char) ('0' + stage);
+            case 1 -> 'L';
+            case 2 -> 'M';
+            default -> 'F';
+        };
+        if (a == 1 && b == 1) return switch (distance) {
+            case 0 -> 'L';
+            case 1 -> 'A';
+            case 2 -> 'W';
+            default -> 'K';
+        };
+        if (b == 0 && distance == 3) {
+            if (a == 1) return h == 0 ? 'D' : 'M';
+            if (h == 0 && stage == 1) return 'W';
+            return h == STAGE_HEIGHT - 1 && stage == STAGES ? 'L' : ' ';
+        }
+        if (distance == 2 && b == 0 && a == 1) return 'V';
+        if (a == 2 && b == 1 && h == 1 && (dx == 2) == (stage % 2 == 0)) return 'W';
+        return ' ';
     }
 
     private static char block(int x, int y, int z) {

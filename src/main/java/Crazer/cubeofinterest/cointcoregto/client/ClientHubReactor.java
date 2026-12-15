@@ -46,7 +46,6 @@ public final class ClientHubReactor extends Screen {
     private static final int TEXT = 0xfff0f6ff, MUTED = 0xffa3b8d5, BLUE = 0xff55def8, GOLD = 0xffffbc60;
     private static final int GREEN = 0xff61edc6, BORDER = 0xff29405c;
     private int first, cargoFirst, billFirst;
-    private List<Integer> cargoStock=List.of();
     private final Connection connection;
     private final java.util.Map<String,ItemStack> icons=new java.util.HashMap<>();
     private final long started = Util.getMillis();
@@ -71,7 +70,7 @@ public final class ClientHubReactor extends Screen {
     private boolean expedition;
     private Panel mission;
     private long missionReceived;
-    private int cargoIndex, cargoQty, flightWait;
+    private int cargoIndex, flightWait;
     private final Control[] flightRows = new Control[3];
     private HubReactorGrid.Panel grid;
     private long gridReceived;
@@ -236,7 +235,6 @@ public final class ClientHubReactor extends Screen {
                 || !s.directory.current().window().equals(data.window())) return;
         var old=s.mission;
         s.mission=data.panel();
-        s.cargoStock=data.stock();
         s.missionReceived=Util.getMillis();
         boolean change=old==null ? s.mission!=null : s.mission==null || !old.mission().equals(s.mission.mission())
                 || old.phase()!=s.mission.phase() || !java.util.Objects.equals(old.rules(),s.mission.rules());
@@ -344,13 +342,14 @@ public final class ClientHubReactor extends Screen {
         if (give == null) return;
         int limit = view.limit(selected);
         amount = Math.min(limit, Math.max(amount, 1));
-        boolean available = !waiting && !stale() && view.blocked().isEmpty() && limit > 0;
-        minus.visible = plus.visible = max.visible = !readOnly();
+        boolean zenith=materials().get(selected).requiresZenith();
+        boolean available = !zenith && !waiting && !stale() && view.blocked().isEmpty() && limit > 0;
+        minus.visible = plus.visible = max.visible = !readOnly() && !zenith;
         give.active = readOnly() || available;
         minus.active = available && amount > 1;
         plus.active = max.active = available && amount < limit;
         give.setMessage(Component.literal(readOnly() ? (directory == null ? "Закрыть" : "К проектам") : waiting ? "Ожидание"
-                : view.paused() ? "Пауза" : "Сдать" + (amount > 0 ? " × " + amount : "")));
+                : view.paused() ? "Пауза" : zenith ? "Через «Зенит»" : "Сдать" + (amount > 0 ? " × " + amount : "")));
     }
 
     private void submit() {
@@ -398,7 +397,7 @@ public final class ClientHubReactor extends Screen {
         if (view.progress(view.side()) == 10000) return "Все цели твоего сервера выполнены.";
         if (view.rows().get(selected).amount(view.side()) == materials().get(selected).goal(view.side()))
             return "Для твоего сервера этот материал уже собран.";
-        if (materials().get(selected).liquid()) return "Жидкости сдаются через МЭ-приёмник проектов. 1 000 мБ = 1 ведро.";
+        if (materials().get(selected).requiresZenith()) return "Отправь груз из МЭ-сети через собранный «Зенит».";
         if (amount == 0) return "В инвентаре нет подходящих предметов.";
         return "Выбранные предметы будут списаны из инвентаря.";
     }
@@ -470,8 +469,8 @@ public final class ClientHubReactor extends Screen {
         } else {
             int stock = view.rows().get(selected).stock();
             label(g,compact ? "В наличии" : name(materials().get(selected)),x+12,y+h-33,TEXT,len,false);
-            label(g,materials().get(selected).liquid()?"Через МЭ":compact ? stock+" шт." : "В наличии  "+stock,x+12,y+h-20,BLUE,len,false);
-            g.drawCenteredString(font, Integer.toString(amount),minus.getX()+39,y+h-26,TEXT);
+            label(g,materials().get(selected).requiresZenith()?"Орбитальная поставка":compact ? stock+" шт." : "В наличии  "+stock,x+12,y+h-20,BLUE,len,false);
+            if (minus.visible) g.drawCenteredString(font, Integer.toString(amount),minus.getX()+39,y+h-26,TEXT);
         }
         super.render(g,mouseX,mouseY,delta);
     }
@@ -508,7 +507,6 @@ public final class ClientHubReactor extends Screen {
         if (expedition && loading() && mission.size()>3) {
             cargoFirst=shift(cargoFirst,3,mission.size(),direction);
             cargoIndex=cargoFirst;
-            cargoQty=64;
         } else if (overview && bill && view.rules().bill(focus).size()>5)
             billFirst=shift(billFirst,5,view.rules().bill(focus).size(),direction);
         else if (!overview && !energy && !expedition && (query==null || query.tab()==Tab.MINE) && materials().size()>5) {
@@ -768,9 +766,8 @@ public final class ClientHubReactor extends Screen {
         expedition=true;
         bill=energy=false;
         cargoIndex=flightWait=until=0;
-        cargoQty=64;
         if (loading() && view.side()>=0)
-            for (int i=0;i<mission.size();i++) if (capacity(i)>0) { cargoIndex=i; break; }
+            for (int i=0;i<mission.size();i++) if (mission.remaining(view.demo(),view.side(),i)>0) { cargoIndex=i; break; }
         cargoFirst=cargoIndex/3*3;
         rebuildWidgets();
     }
@@ -779,14 +776,6 @@ public final class ClientHubReactor extends Screen {
     private int flightLeft() {
         return mission==null ? 0 : (int)Math.max(0,mission.left()-(Util.getMillis()-missionReceived));
     }
-    private int stock(int i) {
-        if (i<0 || i>=mission.size()) return 0;
-        if (!cargoStock.isEmpty()) return cargoStock.get(i);
-        var supply=routeRules().bill(mission.route()).get(i);
-        for (int j=0;j<materials().size();j++) if (materials().get(j).sameItem(supply)) return view.rows().get(j).stock();
-        return 0;
-    }
-    private int capacity(int i) { return mission.limit(view.demo(),view.side(),i,stock(i)); }
 
     private void initFlight() {
         w=Math.min(570,width-12);
@@ -812,13 +801,6 @@ public final class ClientHubReactor extends Screen {
                         .map(m->name(m)+"  "+num(m.normal())+" / "+num(m.expert())).collect(java.util.stream.Collectors.joining("\n")))));
             }
         }
-        if (loading() && view.side()>=0) {
-            int by=y+h-34, edge=x+w-10;
-            minus=button(edge-214,by,22,22,"−",()->{cargoQty--;updateFlight();},-1);
-            plus=button(edge-162,by,22,22,"+",()->{cargoQty++;updateFlight();},-1);
-            max=button(edge-136,by,43,22,"Макс.",()->{cargoQty=64;updateFlight();},-1);
-            give=button(edge-89,by,89,22,"Сдать",()->chooseFlight(-1),-2);
-        }
         updateFlight();
     }
 
@@ -826,26 +808,18 @@ public final class ClientHubReactor extends Screen {
         boolean ready=mission!=null && !stale() && ticks>=flightWait;
         for (int i=0;i<3;i++) if (flightRows[i]!=null) flightRows[i].active=loading() || ready && mission.route()==null && flightLeft()>0
                 && mission.mine()!=HubReactorExpedition.ROUTES.get(i) && routeRules().percent(HubReactorExpedition.ROUTES.get(i))>0;
-        if (give==null || !loading()) return;
-        int limit=capacity(cargoIndex);
-        cargoQty=Math.min(limit,Math.max(1,cargoQty));
-        give.active=ready && view.blocked().isEmpty() && cargoQty>0;
-        minus.active=cargoQty>1;
-        max.active=plus.active=cargoQty<limit;
-        give.setMessage(Component.literal("Сдать × "+cargoQty));
     }
 
     private void chooseFlight(int i) {
         if (mission==null) return;
         if (loading() && i>=0) {
             cargoIndex=i;
-            cargoQty=64;
             until=0;
         } else {
-            if (stale() || ticks<flightWait || (i<0 ? give==null || !give.active : !flightRows[i].active)) return;
+            if (i<0 || stale() || ticks<flightWait || !flightRows[i].active) return;
             flightWait=ticks+12;
             HubReactorExpeditionNetwork.request(new HubReactorExpeditionNetwork.Request(
-                    view.window(),mission.mission(),view.sequence(),i<0?cargoIndex:i,i<0?cargoQty:0));
+                    view.window(),mission.mission(),view.sequence(),i,0));
         }
         updateFlight();
     }
@@ -861,7 +835,7 @@ public final class ClientHubReactor extends Screen {
             case LOAD -> view.side()<0 ? "Сдача груза доступна на Normal и Expert" :
                     !view.blocked().isBlank() ? view.blocked() :
                     mission.remaining(view.demo(),view.side(),cargoIndex)==0 ? "Квота закрыта" :
-                    routeRules().bill(mission.route()).get(cargoIndex).liquid()?"Сдай жидкость через МЭ-приёмник проектов":"В наличии  "+stock(cargoIndex);
+                    "Груз экспедиции отправляется через «Зенит»";
             case OUTBOUND, RETURN -> "После возвращения   /   "+routeRules().effect(route);
             case REWARD -> "Normal + Expert   /   "+routeRules().effect(route);
         };
@@ -897,8 +871,7 @@ public final class ClientHubReactor extends Screen {
         if (!loading() || mission.size()<=3) label(g,heading,left,y+47,stale()?MUTED:TEXT,wide-60,false);
         String stat=mission==null?"":loading()? "Ещё "+mission.missing(view.demo()) : HubReactorGrid.timer(remain);
         label(g,stat,left+wide-60,y+47,reward?GREEN:color,60,true);
-        if (give!=null) g.drawCenteredString(font,Integer.toString(cargoQty),minus.getX()+37,y+h-27,TEXT);
-        label(g,flightNote(route),x+12,y+h-27,ticks<until?GREEN:TEXT,w-(give==null?24:232),false);
+        label(g,flightNote(route),x+12,y+h-27,ticks<until?GREEN:TEXT,w-24,false);
     }
 
     private void flightRow(GuiGraphics g,int i,int l,int top,int wide,int high,boolean over) {

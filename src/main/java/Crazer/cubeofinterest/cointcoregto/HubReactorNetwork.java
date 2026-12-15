@@ -626,8 +626,7 @@ public final class HubReactorNetwork {
             boolean current=HubReactorAdminNetwork.supported(player.connection.connection);
             if (panel!=null && !current && !panel.rules().equals(HubReactorRules.defaults(service.progress().site.demo()))) return;
             if (current && panel!=null && panel.phase()==HubReactorExpedition.Phase.LOAD)
-                stocks=panel.rules().bill(panel.route()).stream()
-                        .map(m->service.settings.lobby()?0:HubReactorEscrow.stock(player,m).count()).toList();
+                stocks=java.util.Collections.nCopies(panel.size(),0);
             HubReactorExpeditionNetwork.send(player,new HubReactorExpeditionNetwork.Update(w.token,open,panel,stocks));
         }
     }

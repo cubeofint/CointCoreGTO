@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["PMP", "AHA", "BCB"],
+  "key": {
+    "P": {"item": "ae2:engineering_processor"},
+    "M": {"item": "gtceu:uev_electric_motor"},
+    "A": {"item": "cointcoregto:project/shipyard_rotor"},
+    "H": {"item": "gtceu:uev_machine_hull"},
+    "B": {"item": "cointcoregto:project/shipyard_rail"},
+    "C": {"item": "gtceu:uev_robot_arm"}
+  },
+  "result": {"item": "cointcoregto:project_zenith_uev", "count": 4}
+}

@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.industry;
 
+import Crazer.cubeofinterest.cointcoregto.ZenithTier;
 import Crazer.cubeofinterest.cointcoregto.industry.ProjectWorksRenderer.Scene;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -9,29 +10,47 @@ import org.joml.Matrix4f;
 
 import static Crazer.cubeofinterest.cointcoregto.industry.ProjectWorksRenderer.Scene.*;
 
-/** A deterministic 30-second trip. Every pose can be reconstructed when the chunk comes into view. */
+/** A flight normalized to 30 seconds. Every pose can be reconstructed when the chunk comes into view. */
 final class ZenithAnimation {
-    private static final int IVORY = 0xe9f3ff, ICE = 0x9fffff, CYAN = 0x13dfff, BLUE = 0x267dff;
+    private static final int IVORY = 0xe9f3ff;
+    private static final int[] SPECTRUM = {0xff4067, 0xff853b, 0xffec6a, 0x4effb9, 0x22dcff, 0x527aff, 0xb77bff, 0xff50bd};
     private static final int GOLD = 0xffc044, ORANGE = 0xfa731b, OXIDE = 0x973b15, NAVY = 0x193b60;
     private static final float GUIDE = 4.42f, PARK = 12.75f, SKY = 135.25f;
     private static final int SEGMENTS = 48;
     private static final float[] X = new float[SEGMENTS + 1], Z = new float[SEGMENTS + 1];
+    private static final ZenithAnimation[] ANIMATIONS;
     static {
+        ZenithTier[] tiers = ZenithTier.values();
+        ANIMATIONS = new ZenithAnimation[tiers.length];
+        for (ZenithTier tier : tiers) ANIMATIONS[tier.ordinal()] = new ZenithAnimation(tier);
         for (int i = 0; i <= SEGMENTS; i++) {
             X[i] = cos(TAU * i / SEGMENTS);
             Z[i] = sin(TAU * i / SEGMENTS);
         }
     }
 
-    private ZenithAnimation() {}
+    private final int rank, tint, ice, bloom;
+    private final float rate;
 
-    static void render(Scene s, float elapsed) {
+    private ZenithAnimation(ZenithTier tier) {
+        rank = tier.ordinal();
+        tint = tier.color();
+        ice = rank == 0 ? 0x9fffff : 0x7f7f7f + ((tint & 0xfefefe) >>> 1);
+        bloom = rank == 0 ? 0x267dff : rank == 8 ? 0x755cff : tint;
+        rate = tier.ticks() / 600f;
+    }
+
+    static void render(Scene s, float elapsed, ZenithTier tier, int loads) {
+        ANIMATIONS[tier.ordinal()].render(s, elapsed, loads);
+    }
+
+    private void render(Scene s, float elapsed, int loads) {
         float t = elapsed >= 0 && elapsed < 30 ? elapsed : -1;
         float charge = smooth(10, 14, t) * (1 - smooth(22, 25, t));
         float travel = height(t);
         float pickup = smooth(3, 6.7f, t);
         float clamps = smooth(7, 9.5f, t) * (1 - smooth(23, 26, t));
-        int lamp = t < 0 ? CYAN : t < 10 ? (sin(t * TAU) > 0 ? GOLD : ORANGE) : ICE;
+        int lamp = t < 0 ? tint : t < 10 ? (sin(t * rate * TAU) > 0 ? GOLD : ORANGE) : rank == 0 ? ice : tint;
         cables(s, t, travel, lamp);
         for (int side : SIDES) {
             s.pose().pushPose();
@@ -39,13 +58,14 @@ final class ZenithAnimation {
             loader(s, pickup * (1 - smooth(7.5f, 10, t)), smooth(21, 23, t) - smooth(27, 29, t), lamp);
             // After delivery the next cassette slides out through the hangar shutter.
             if (t < 23) cargo(s, PARK - (PARK - 2) * pickup, travel, lamp);
-            else if (t > 24) cargo(s, PARK + 5 * (1 - smooth(24, 27, t)), 0, CYAN);
+            else if (t > 24) cargo(s, PARK + 5 * (1 - smooth(24, 27, t)), 0, tint);
             s.pose().popPose();
         }
         if (t < 23 || t >= 27) {
             s.pose().pushPose();
             s.pose().translate(0, travel, 0);
             carriage(s, clamps, charge * smooth(0, 7, travel), lamp);
+            if (rank >= 3 && t > 6.7f && t < 23) cargoTrain(s, t, travel, loads);
             s.pose().popPose();
         }
         collar(s, 16, 12, 10, t, travel);
@@ -55,6 +75,7 @@ final class ZenithAnimation {
         if (t >= 23 && t < 27) arrival(s, (t - 23) / 4);
         if (t >= 10 && t < 27) {
             var light = new Light(s.pose().last().pose(), ZenithLightLayer.vertices());
+            if (rank != 0) light.upgrades(s, t, travel);
             light.accelerator(t - 10, 16, 12, travel);
             light.accelerator(t - 11, 37, 10, travel);
             light.accelerator(t - 12, 55, 9, travel);
@@ -80,7 +101,7 @@ final class ZenithAnimation {
         return 14.25f * (30 - t) * (30 - t);
     }
 
-    private static void cables(Scene s, float t, float travel, int lamp) {
+    private void cables(Scene s, float t, float travel, int lamp) {
         for (int a : SIDES) for (int b : SIDES) {
             float x = GUIDE * a, z = GUIDE * b;
             s.box(x, 109.5f, z, .29f, 213, .29f, DARK);
@@ -88,11 +109,11 @@ final class ZenithAnimation {
             s.box(x, 229, z, .28f, 26, .28f, STEEL, 110);
             s.box(x, 255, z, .27f, 26, .27f, STEEL, 43);
             if (t >= 0) {
-                float phase = (t * (t < 23 ? 8 : -8) + 256) % 16;
+                float phase = (t * rate * (t < 23 ? 8 : -8) + 256) % 16;
                 for (int i = 0; i < 7; i++) {
                     float y = 5 + phase + 16 * i;
                     s.box(x, y, z, .38f, 1.4f, .38f, lamp);
-                    if (s.detail()) s.box(x, y, z, .6f, 2.4f, .6f, CYAN, 63);
+                    if (s.detail()) s.box(x, y, z, .6f, 2.4f, .6f, tint, 63);
                 }
             }
         }
@@ -129,12 +150,12 @@ final class ZenithAnimation {
         s.box(ram, y, 0, .62f, .31f, 5.96f, lamp);
     }
 
-    private static void cargo(Scene s, float x, float lift, int lamp) {
+    private void cargo(Scene s, float x, float lift, int lamp) {
         cargoBox(s, x, lift + 7, 0, 3.7f, 4.24f, 6.27f, ORANGE);
         for (int side : SIDES) {
             float z = side * 3.16f;
             cargoBox(s, x, lift + 7, z, 3.92f, 4.36f, .34f, INK);
-            cargoBox(s, x, lift + 7, z + side * .17f, 3.41f, 3.93f, .21f, GOLD);
+            cargoBox(s, x, lift + 7, z + side * .17f, 3.41f, 3.93f, .21f, rank == 0 ? GOLD : tint);
             cargoBox(s, x, lift + 7, z + side * .29f, 2.72f, 2.41f, .17f, OXIDE);
             cargoBox(s, x, lift + 7, z + side * .36f, 2.44f, 2.14f, .2f, NAVY);
             cargoBox(s, x, lift + 7, z + side * .49f, .49f, 1.33f, .1f, IVORY);
@@ -153,7 +174,7 @@ final class ZenithAnimation {
         if (right > left) s.box((left + right) / 2, y, z, right - left, h, d, tint);
     }
 
-    private static void carriage(Scene s, float clamps, float charge, int lamp) {
+    private void carriage(Scene s, float clamps, float charge, int lamp) {
         s.box(0, 3.58f, 0, 7.72f, .98f, 7.68f, NAVY);
         s.box(0, 4.12f, 0, 9.17f, .81f, 9.04f, INK);
         s.box(0, 4.61f, 0, 8.67f, .38f, 8.32f, EDGE);
@@ -166,7 +187,7 @@ final class ZenithAnimation {
             float y = 10.08f - .62f * clamps;
             s.box(a * 2, y + .45f, 0, 1.13f, .9f, 4.94f, STEEL);
             s.box(a * 2, y, 0, 3.52f, .55f, 6.74f, INK);
-            s.box(a * 2, y, 0, 2.67f, .24f, 6.85f, clamps >= 1 ? CYAN : GOLD);
+            s.box(a * 2, y, 0, 2.67f, .24f, 6.85f, clamps >= 1 ? tint : GOLD);
             s.box(0, 4.12f, a * 4.54f, 7.58f, .31f, .14f, lamp);
             s.box(0, 10.74f, a * 4.57f, 6.69f, .35f, .12f, IVORY);
             for (int b : SIDES) {
@@ -183,37 +204,66 @@ final class ZenithAnimation {
                 }
                 if (charge > 0) {
                     float tail = (.94f + .12f * sin(s.t() * 15 + a + 2 * b)) * charge;
-                    s.box(x, 4.1f - 3 * tail, z, .59f, 6 * tail, .59f, ICE, 179);
-                    s.box(x, 4.1f - 2 * tail, z, 1.21f, 4 * tail, 1.21f, CYAN, 61);
+                    s.box(x, 4.1f - 3 * tail, z, .59f, 6 * tail, .59f, ice, 179);
+                    s.box(x, 4.1f - 2 * tail, z, 1.21f, 4 * tail, 1.21f, tint, 61);
                 }
             }
         }
         if (charge > 0) {
             float depth = charge * 4.35f;
-            band(s, 3.35f, 3.15f, (int) (204 * charge), 3.35f - depth, 1.16f, 0, ICE, 4);
-            band(s, 3.34f, 3.29f, (int) (104 * charge), 3.34f - depth * 1.4f, 2.41f, 0, CYAN, 0);
+            band(s, 3.35f, 3.15f, (int) (204 * charge), 3.35f - depth, 1.16f, 0, ice, 4);
+            band(s, 3.34f, 3.29f, (int) (104 * charge), 3.34f - depth * 1.4f, 2.41f, 0, tint, 0);
         }
     }
 
-    private static void collar(Scene s, float y, float radius, float ignition, float t, float lift) {
+    // Each telescoping upper deck carries up to four lines from this flight's manifest.
+    // The main pair of cassettes share the first line. UIV+ also has a retracting top plate.
+    private void cargoTrain(Scene s, float t, float travel, int loads) {
+        float base = 12.16f;
+        int decks = Math.max(rank >= 5 ? 1 : 0, (loads + 2) / 4);
+        for (int deck = 0; deck < decks; deck++) {
+            float rise = smooth(6.7f + deck, 9.5f + deck, t) * (1 - smooth(95, 125, travel));
+            if (rise < .001f) break;
+            int cells = Math.min(4, loads - 1 - 4 * deck);
+            float top = base + (cells == 0 ? 1.6f : 5.2f) * rise;
+            for (int a : SIDES) for (int b : SIDES) {
+                s.box(a * GUIDE, (base + top) / 2, b * GUIDE, .72f, top - base, .72f, STEEL);
+                s.box(a * GUIDE, top - .38f * rise, b * GUIDE, 1.17f, .52f * rise, 1.17f, tint);
+            }
+            s.box(0, top - .44f * rise, 0, 9.38f, .88f * rise, 8.86f, NAVY);
+            s.box(0, top - .34f * rise, 0, 8.14f, .33f * rise, 9.11f, ice);
+            if (cells == 0) s.box(0, base + .35f * rise, 0, 7.6f, .7f * rise, 7.6f, tint);
+            for (int j = 0; j < cells; j++) {
+                float x = 1.94f * (j - (cells - 1) * .5f), y = base + 2.16f * rise;
+                int stripe = rank == 8 ? SPECTRUM[(deck * 4 + j) % 8] : tint;
+                s.box(x, y, 0, 1.82f, 4.32f * rise, 7.48f, INK);
+                s.box(x, y, 0, 1.53f, 3.78f * rise, 7.74f, IVORY);
+                s.box(x, y, 0, 1.2f, 3.24f * rise, 7.92f, DARK);
+                s.box(x, y, 0, .62f, 2.74f * rise, 8.1f, stripe);
+            }
+            base = top;
+        }
+    }
+
+    private void collar(Scene s, float y, float radius, float ignition, float t, float lift) {
         float power = smooth(ignition, ignition + 1.65f, t) * (1 - smooth(23, 26, t));
         float approach = 1 - smooth(0, 9, Math.abs(lift + 7 - y));
         int light = (int) (95 + 130 * power + 18 * sin(s.t() * 2 - ignition));
-        int tint = t >= 0 && t < ignition ? GOLD : CYAN;
+        int lamp = t >= 0 && t < ignition ? GOLD : tint;
         var pose = s.pose();
         pose.pushPose();
         float spin = y == 37 ? -1 : 1;
         pose.mulPose(Axis.YP.rotation(spin * (.14f * s.t() + TAU * smooth(ignition, ignition + 12, t))));
-        band(s, y - .39f, radius, light, y + .39f, radius, light, tint, 6);
+        band(s, y - .39f, radius, light, y + .39f, radius, light, lamp, 6);
         if (power > 0 || approach > 0) {
-            band(s, y - .85f, radius + .26f, 0, y, radius - .11f, light / 2, BLUE, 0);
-            band(s, y + .85f, radius + .26f, 0, y, radius - .11f, light / 2, BLUE, 0);
-            pose.mulPose(Axis.YP.rotation(-spin * (2 * t)));
+            band(s, y - .85f, radius + .26f, 0, y, radius - .11f, light / 2, bloom, 0);
+            band(s, y + .85f, radius + .26f, 0, y, radius - .11f, light / 2, bloom, 0);
+            pose.mulPose(Axis.YP.rotation(-spin * (2 * t * rate)));
             float iris = radius - .36f - approach * (radius - 8.26f);
             float brightness = Math.max(power, approach);
-            band(s, y - .15f, iris, (int) (240 * brightness), y + .15f, iris, (int) (203 * brightness), ICE, 4);
+            band(s, y - .15f, iris, (int) (240 * brightness), y + .15f, iris, (int) (203 * brightness), ice, 4);
             if (approach > 0) {
-                band(s, y, radius, 0, y, iris, (int) (192 * approach), CYAN, 4);
+                band(s, y, radius, 0, y, iris, (int) (192 * approach), tint, 4);
                 band(s, y - .08f, 7.76f, (int) (245 * approach), y + .08f, 7.76f,
                         (int) (245 * approach), IVORY, 0);
             }
@@ -221,7 +271,7 @@ final class ZenithAnimation {
         pose.popPose();
     }
 
-    private static void steam(Scene s, float seconds) {
+    private void steam(Scene s, float seconds) {
         int count = s.detail() ? 64 : 28;
         for (int i = 0; i < count; i++) {
             float age = (seconds - (i * 13 % 61) * .044f) / 1.8f;
@@ -229,30 +279,162 @@ final class ZenithAnimation {
             float a = i * 2.4f, size = .22f + 1.45f * age;
             float x = ((i & 1) == 0 ? 1 : -1) * (3.4f + 1.6f * age) + .66f * sin(a);
             float z = ((i & 2) == 0 ? 1 : -1) * (4.87f + age) + .56f * cos(a);
-            s.box(x, 3.81f + age * (3.9f + 1.81f * cos(3 * a)), z, size, size, size, ICE,
+            s.box(x, 3.81f + age * (3.9f + 1.81f * cos(3 * a)), z, size, size, size, ice,
                     (int) (121 * (1 - age)));
         }
     }
 
-    private static void arrival(Scene s, float u) {
+    private void arrival(Scene s, float u) {
         float fade = 1 - u;
         int alpha = (int) (fade * 248);
         // Spreading shock front with a cool trailing skirt. Tall enough to see from the pad.
         float r = 6 + 45 * (1 - fade * fade);
-        band(s, SKY, r, alpha, SKY, r - 1.3f, alpha, ICE, 0);
-        band(s, SKY, r - 1.3f, alpha / 2, SKY - 1, r * .38f, 0, BLUE, 0);
-        band(s, SKY - 4, r * .71f, alpha / 2, SKY - 1, r * .73f, 0, CYAN, 4);
+        band(s, SKY, r, alpha, SKY, r - 1.3f, alpha, ice, 0);
+        band(s, SKY, r - 1.3f, alpha / 2, SKY - 1, r * .38f, 0, bloom, 0);
+        band(s, SKY - 4, r * .71f, alpha / 2, SKY - 1, r * .73f, 0, tint, 4);
         for (int i = 0; i < SEGMENTS; i++) {
             float distance = (6 + u * (i * 19 % 37)) * (1 + u);
             float v = SKY + sin(i * 5.2f) * u * 13 - u * u * 32;
             s.box(X[i] * distance, v, Z[i] * distance, .61f, 1 + u * 3, .61f,
-                    i % 4 == 0 ? GOLD : ICE, alpha);
+                    i % 4 == 0 ? GOLD : ice, alpha);
         }
     }
 
     // Radial gradients use the same local coordinates as the cabin. Keeping the glow on
     // a separate pass avoids dimming the sky, including when watching from below the pad.
-    private record Light(Matrix4f matrix, VertexConsumer out) {
+    private final class Light {
+        private final Matrix4f matrix;
+        private final VertexConsumer out;
+
+        Light(Matrix4f matrix, VertexConsumer out) {
+            this.matrix = matrix;
+            this.out = out;
+        }
+
+        // These effects have no idle cost. Motion inside the fields uses real seconds so that
+        // a MAX flight does not turn the indicator lights and spirals into a tenfold strobe.
+        void upgrades(Scene s, float t, float lift) {
+            float power = smooth(10, 13, t) * (1 - smooth(21, 25, t));
+            if (power <= 0) return;
+            float seconds = (t - 10) * rate;
+            towers(power, seconds, s.detail());
+            if (t < 14) {
+                float scan = smooth(10, 14, t);
+                float y = 3 + 10 * scan;
+                cone(y, 6.32f, power * (1 - scan), y - 1.24f, 6.32f, 0, tint);
+            }
+            if (rank >= 2 && t < 23) {
+                float y = 7 + lift;
+                cone(y, 6.72f, power, y - .37f, 6.62f, 0, ice);
+                cone(y, 6.72f, power * .7f, y + 1.7f, 6.82f, 0, tint);
+            }
+            if (rank >= 4 && t > 13 && t < 18) {
+                float u = smooth(13, 18, t), radius = 4 + 19 * u;
+                cone(3.21f, radius, 1 - u, 3.23f, radius - 3, 0, tint);
+                cone(3.21f, radius, 1 - u, 3.3f, radius + .5f, 0, IVORY);
+            }
+            if (rank >= 6) {
+                for (int sign : SIDES) helix(seconds * 2.4f, sign, power);
+            }
+            if (rank >= 7) crown(seconds, power);
+        }
+
+        // A quarter turn for each tower, sending an arc out through an open face of the core
+        // and around the diagonal support to the matching accelerator. Two crossed strips per
+        // step keep each stream visible from the ground and from above.
+        void towers(float power, float seconds, boolean detail) {
+            int steps = detail ? 12 : 6;
+            for (int stage = 0; stage < rank; stage++) {
+                float y = ZenithLayout.FIRST_CORE + ZenithLayout.STAGE_HEIGHT * stage;
+                float target = stage < 3 ? 16 : stage < 6 ? 37 : 55;
+                float radius = stage < 3 ? 15 : stage < 6 ? 13 : 12;
+                float side = (stage % 3 - 1) * 1.6f;
+                float phase = (seconds * .78f + stage * .31f) % 1;
+                float active = smooth(stage * .055f, 1, power);
+                if (active <= 0) break;
+                int color = ANIMATIONS[stage + 1].tint;
+                float cosPhase = cos(phase * TAU), sinPhase = sin(phase * TAU);
+                float intensity = active * (.75f + .25f * cosPhase);
+                for (int i = 0; i < SEGMENTS; i += SEGMENTS / 4) {
+                    float x = ZenithLayout.TOWER * (X[i] - Z[i]);
+                    float z = ZenithLayout.TOWER * (Z[i] + X[i]);
+                    float startX = x, startY = y, startZ = z;
+                    for (int j = 0; j < steps; j++) {
+                        float u = (float) (j + 1) / steps;
+                        float dx = ZenithLayout.TOWER + (radius - ZenithLayout.TOWER) * u * u;
+                        float dz = side + (ZenithLayout.TOWER - side) * (1 - u) * (1 - u);
+                        float nx = dx * X[i] - dz * Z[i], nz = dx * Z[i] + dz * X[i];
+                        float v = (float) j / (steps - 1);
+                        float ny = y + (target - y) * v + 11 * v * (1 - v);
+                        float pulse = Math.max(0, 1 - 4 * Math.abs(u - phase));
+                        float a = active * (.38f + .6f * pulse);
+                        float w = .13f + pulse * .18f;
+                        float h = w * X[i], d = w * Z[i];
+                        vertex(x - h, startY, z - d, color, a);
+                        vertex(x + h, startY, z + d, color, a);
+                        vertex(nx + h, ny, nz + d, color, a);
+                        vertex(nx - h, ny, nz - d, color, a);
+                        vertex(x, startY - w, z, color, a);
+                        vertex(x, startY + w, z, color, a);
+                        vertex(nx, ny + w, nz, color, a);
+                        vertex(nx, ny - w, nz, color, a);
+                        x = nx;
+                        z = nz;
+                        startY = ny;
+                    }
+                    // Orbiting marker on the tower casing, with a bright edge and a fading tail.
+                    for (int j = 0; j < SEGMENTS; j += 4) {
+                        float a = 1.6f * (Z[j] * cosPhase - X[j] * sinPhase);
+                        float b = 1.6f * (Z[j+4] * cosPhase - X[j+4] * sinPhase);
+                        float x0 = startX + X[j] * 3.7f, z0 = startZ + Z[j] * 3.7f;
+                        float x1 = startX + X[j+4] * 3.7f, z1 = startZ + Z[j+4] * 3.7f;
+                        vertex(x0, y + a, z0, color, intensity);
+                        vertex(x1, y + b, z1, color, intensity);
+                        vertex(x1, y + b - .78f, z1, color, 0);
+                        vertex(x0, y + a - .78f, z0, color, 0);
+                    }
+                }
+            }
+        }
+
+        void helix(float angle, int sign, float power) {
+            float c = cos(angle) * sign * 6.84f, h = sin(angle) * sign * 6.84f;
+            float x = c, z = h;
+            for (int i = 1; i <= SEGMENTS; i++) {
+                int index = 2 * i % SEGMENTS;
+                float nx = c * X[index] - h * Z[index], nz = h * X[index] + c * Z[index];
+                float y = 4 + 1.25f * i;
+                int color = rank == 8 ? SPECTRUM[(i - 1) / 6] : sign > 0 ? ice : tint;
+                vertex(x, y - 1.25f, z, color, 0);
+                vertex(nx, y, nz, color, 0);
+                vertex(nx, y + 1.8f, nz, color, power * .68f);
+                vertex(x, y + .55f, z, color, power * .68f);
+                x = nx;
+                z = nz;
+            }
+        }
+
+        // Eight overlapping curved vanes form an open iris above the pylon tips.
+        void crown(float seconds, float power) {
+            float radius = 9 + power * (rank == 8 ? 18 : 11);
+            float c = cos(seconds * 1.35f), h = sin(seconds * 1.35f);
+            cone(73, 8, power, 73, radius, 0, bloom);
+            cone(73, 8, power, 73.5f, 7.5f, 0, ice);
+            cone(73, radius, power * .9f, 72.5f, radius - 1, 0, tint);
+            for (int i = 0; i < SEGMENTS; i++) {
+                int blade = i / 6, color = rank == 8 ? SPECTRUM[blade] : GOLD;
+                float r0 = 8 + (radius - 8) * (i % 6) / 6f;
+                float r1 = 8 + (radius - 8) * (i % 6 + 1) / 6f;
+                float x = c * X[i] - h * Z[i], z = h * X[i] + c * Z[i];
+                float nx = c * X[i+1] - h * Z[i+1], nz = h * X[i+1] + c * Z[i+1];
+                float y = 72 - .8f * (i % 6);
+                vertex(x * r0, y, z * r0, color, power);
+                vertex(nx * r1, y - .8f, nz * r1, color, power);
+                vertex(nx * r1, y + 2, nz * r1, color, 0);
+                vertex(x * r0, y + 2.8f, z * r0, color, 0);
+            }
+        }
+
         void accelerator(float time, float y, float r, float lift) {
             if (time <= 0) return;
             float power = smooth(0, 1.4f, time) * (1 - smooth(11, 14, time));
@@ -262,8 +444,8 @@ final class ZenithAnimation {
             float outer = r + 3.14f;
             float width = .22f + near * .33f;
             for (int side : SIDES) {
-                cone(y, outer, brightness * .84f, y + side * width, outer, 0, ICE);
-                cone(y, outer, brightness * .29f, y + side * (1.3f + near), outer + .54f, 0, CYAN);
+                cone(y, outer, brightness * .84f, y + side * width, outer, 0, ice);
+                cone(y, outer, brightness * .29f, y + side * (1.3f + near), outer + .54f, 0, tint);
                 if (near > 0) cone(y, outer, near * .46f, y + side * .2f, outer + 4 * (1 - near), 0, GOLD);
             }
         }
@@ -272,14 +454,14 @@ final class ZenithAnimation {
             float power = smooth(0, 7, lift);
             float bottom = lift + 3.52f;
             float length = Math.min(lift, 6 + 25 * smooth(17, 22, t));
-            cone(bottom, 2.92f, power * .78f, bottom - length, .02f, 0, CYAN);
+            cone(bottom, 2.92f, power * .78f, bottom - length, .02f, 0, tint);
             cone(bottom, 2.34f, power, bottom - .7f * length, .02f, 0, IVORY);
-            cone(bottom, 3.41f, power * .46f, bottom - length, 4.4f, 0, BLUE);
+            cone(bottom, 3.41f, power * .46f, bottom - length, 4.4f, 0, bloom);
             for (int i = 0; i < SEGMENTS; i += 2) {
-                float drop = (t * 1.64f + i * .38197f) % 1;
+                float drop = (t * rate * 1.64f + i * .38197f) % 1;
                 float r = 3.7f + drop * (i % 5) * .64f;
                 float y = bottom - drop * length;
-                stripe(i, r, .14f, y, y - 4.5f * power, power * (1 - drop), i % 6 == 0 ? GOLD : ICE);
+                stripe(i, r, .14f, y, y - 4.5f * power, power * (1 - drop), i % 6 == 0 ? GOLD : ice);
             }
         }
 
@@ -289,16 +471,16 @@ final class ZenithAnimation {
             float hot = fade * fade;
             for (int side : SIDES) {
                 cone(SKY, 5 * hot, hot, SKY + side * 11 * hot, 0, 0, IVORY);
-                cone(SKY, 10 * hot, hot * .83f, SKY + side * 17 * hot, 0, 0, CYAN);
-                cone(SKY, 1.34f * hot, hot, SKY + side * 51, 0, 0, ICE);
-                cone(SKY, 2 * hot, hot, SKY + side * hot, 30, 0, ICE);
-                cone(SKY, front, fade * .9f, SKY + side * 1.1f, front - .97f, 0, ICE);
-                cone(SKY, front, fade * .45f, SKY + side * 2, front - 8, 0, BLUE);
+                cone(SKY, 10 * hot, hot * .83f, SKY + side * 17 * hot, 0, 0, tint);
+                cone(SKY, 1.34f * hot, hot, SKY + side * 51, 0, 0, ice);
+                cone(SKY, 2 * hot, hot, SKY + side * hot, 30, 0, ice);
+                cone(SKY, front, fade * .9f, SKY + side * 1.1f, front - .97f, 0, ice);
+                cone(SKY, front, fade * .45f, SKY + side * 2, front - 8, 0, bloom);
             }
             for (int i = 0; i < SEGMENTS; i++) {
                 float d = (6 + u * (i * 19 % 37)) * (1 + u);
                 float y = SKY + sin(i * 5.2f) * u * 13 - u * u * 32;
-                stripe(i, d, .41f, y, y + 2 + u * 8, fade, i % 4 == 0 ? GOLD : ICE);
+                stripe(i, d, .41f, y, y + 2 + u * 8, fade, i % 4 == 0 ? GOLD : ice);
             }
         }
 

@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto;
 
+import Crazer.cubeofinterest.cointcoregto.industry.ZenithUpgrade;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
@@ -39,6 +40,13 @@ public final class ProjectContent {
             // Missing IDs on a server that has already saved these stacks must not go unnoticed.
             throw new IllegalStateException("Check config/cointcoregto/project_items",bad);
         }
+        var upgrades=new ArrayList<RegistryObject<Item>>();
+        for (var tier:ZenithTier.values()) {
+            if (tier==ZenithTier.LUV) continue;
+            String id=ZenithUpgrade.path(tier);
+            var panel=BLOCKS.register(id,()->new ZenithUpgrade(tier));
+            upgrades.add(ITEMS.register(id,()->new BlockItem(panel.get(),new Item.Properties())));
+        }
         var entries=new ArrayList<RegistryObject<Item>>();
         for (var part : ProjectParts.ALL) {
             if (definitions.stream().anyMatch(d -> d.id().equals(part.id())))
@@ -64,6 +72,7 @@ public final class ProjectContent {
                 .displayItems((ctx,out)->{
                     out.accept(ITEM.get());
                     out.accept(Crazer.cubeofinterest.cointcoregto.industry.ZenithMachine.machine().asStack());
+                    for (var upgrade:upgrades) out.accept(upgrade.get());
                     for (var works : Crazer.cubeofinterest.cointcoregto.industry.ProjectWorks.values())
                         out.accept(works.machine().asStack());
                     for (var item:entries) out.accept(item.get());

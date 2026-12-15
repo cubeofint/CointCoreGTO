@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["PMP", "AHA", "BCB"],
+  "key": {
+    "P": {"item": "ae2:engineering_processor"},
+    "M": {"item": "gtceu:uhv_electric_motor"},
+    "A": {"item": "cointcoregto:project/station_emitter"},
+    "H": {"item": "gtceu:uhv_machine_hull"},
+    "B": {"item": "cointcoregto:project/station_chamber"},
+    "C": {"item": "gtceu:uhv_robot_arm"}
+  },
+  "result": {"item": "cointcoregto:project_zenith_uhv", "count": 4}
+}

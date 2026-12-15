@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["PMP", "AHA", "BCB"],
+  "key": {
+    "P": {"item": "ae2:engineering_processor"},
+    "M": {"item": "gtceu:uxv_electric_motor"},
+    "A": {"item": "cointcoregto:project/lens"},
+    "H": {"item": "gtceu:uxv_machine_hull"},
+    "B": {"item": "cointcoregto:project/dyson_rotor"},
+    "C": {"item": "gtceu:uxv_robot_arm"}
+  },
+  "result": {"item": "cointcoregto:project_zenith_uxv", "count": 4}
+}

@@ -19,9 +19,8 @@ import java.util.UUID;
 
 /** The client may only select a row from a short-lived, single-use server quote. */
 public final class ProjectReceiverNetwork {
-    public static final int REFRESH=-1, RETURN=-2;
-    public static final int FLIGHT_TICKS=600;
-    private static final String VERSION="2";
+    public static final int REFRESH=-1, RETURN=-2, STOP=-3, DISPATCH=0;
+    private static final String VERSION="3";
     private static final SimpleChannel NET=NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse("cointcoregto:project_receiver"),()->VERSION,
             ProjectReceiverNetwork::compatible, ProjectReceiverNetwork::compatible);
@@ -31,6 +30,10 @@ public final class ProjectReceiverNetwork {
     static void send(ServerPlayer player,Panel panel) { NET.send(PacketDistributor.PLAYER.with(()->player),panel); }
     public static void request(Panel panel,int index,int amount) {
         NET.sendToServer(new Request(panel.pos,panel.token,index,amount));
+    }
+
+    public static void launch(Panel panel,List<Load> loads,boolean automatic) {
+        NET.sendToServer(new Request(panel.pos,panel.token,loads,automatic));
     }
 
     static void setup(FMLCommonSetupEvent event) {
@@ -55,16 +58,52 @@ public final class ProjectReceiverNetwork {
         });
     }
 
-    record Request(BlockPos pos,UUID token,int index,int amount) {
-        Request {
-            if (index<RETURN || index>=HubReactorMaterial.LIMIT*2 || (index<0 ? amount!=0 :
-                    amount<1 || amount>HubReactorRules.CAP)) throw new DecoderException("Invalid receiver action");
+    public record Load(int index, int amount, int perFlight) {
+        public Load {
+            if (index < 0 || index >= HubReactorMaterial.LIMIT*2 || amount < 1 || amount > HubReactorRules.CAP
+                    || perFlight < 1 || perFlight > amount) throw new DecoderException("Invalid Zenith cargo");
         }
-        void encode(FriendlyByteBuf b) { b.writeBlockPos(pos).writeUUID(token).writeByte(index); b.writeVarInt(amount); }
+    }
+
+    record Request(BlockPos pos, UUID token, int action, List<Load> loads, boolean automatic) {
+        Request(BlockPos pos,UUID token,int index,int amount) {
+            this(pos,token,index<0?index:DISPATCH,index<0?List.of():List.of(new Load(index,amount,amount)),false);
+            if (index<0 && amount!=0) throw new DecoderException("Unexpected receiver amount");
+        }
+        Request(BlockPos pos,UUID token,List<Load> loads,boolean automatic) {
+            this(pos,token,DISPATCH,loads,automatic);
+        }
+        Request {
+            loads=List.copyOf(loads);
+            if (action < STOP || action > DISPATCH || (action==DISPATCH)==loads.isEmpty()
+                    || loads.size()>ZenithTier.MAX.slots() || automatic && action!=DISPATCH)
+                throw new DecoderException("Invalid receiver action");
+            int mask=0;
+            for (var load:loads) {
+                int bit=1<<load.index();
+                if ((mask&bit)!=0 || !automatic && load.amount()!=load.perFlight())
+                    throw new DecoderException("Duplicate row or invalid one-time amount");
+                mask|=bit;
+            }
+        }
+        void encode(FriendlyByteBuf b) {
+            b.writeBlockPos(pos).writeUUID(token).writeByte(action).writeBoolean(automatic).writeByte(loads.size());
+            for (var l:loads) {
+                b.writeByte(l.index());
+                b.writeVarInt(l.amount()).writeVarInt(l.perFlight());
+            }
+        }
         static Request decode(FriendlyByteBuf b) {
-            var value=new Request(b.readBlockPos(),b.readUUID(),b.readByte(),b.readVarInt());
+            var pos=b.readBlockPos();
+            var token=b.readUUID();
+            int action=b.readByte();
+            boolean automatic=b.readBoolean();
+            int size=b.readUnsignedByte();
+            if (size>ZenithTier.MAX.slots()) throw new DecoderException("Too many cargo rows");
+            var loads=new ArrayList<Load>(size);
+            for (int i=0;i<size;i++) loads.add(new Load(b.readUnsignedByte(),b.readVarInt(),b.readVarInt()));
             if (b.isReadable()) throw new DecoderException("Trailing receiver data");
-            return value;
+            return new Request(pos,token,action,loads,automatic);
         }
     }
 
@@ -78,11 +117,14 @@ public final class ProjectReceiverNetwork {
     }
 
     public record Panel(BlockPos pos,UUID token,String title,int side,List<Row> rows,String notice,
-                        boolean canSend,String refund,int units,int flightTicks) {
-        public boolean zenith() { return flightTicks>=0; }
+                        boolean canSend,String refund,int units,ZenithTier tier,int flightTicks,
+                        boolean owner,int scheduled,String upgrade) {
+        public boolean running() { return scheduled>0; }
         public Panel {
             rows=List.copyOf(rows);
-            if (flightTicks< -1 || flightTicks>FLIGHT_TICKS || flightTicks>0 && canSend
+            if (tier==null || flightTicks<0 || flightTicks>ZenithTier.LUV.ticks()
+                    || scheduled<0 || scheduled>ZenithTier.MAX.slots()
+                    || (flightTicks>0 || scheduled>0 || !refund.isEmpty()) && canSend
                     || rows.size()>HubReactorMaterial.LIMIT*2 || side< -1 || side>1 || units<0 || units>HubReactorRules.CAP
                     || !refund.isEmpty() && !HubReactorMaterial.resource(refund))
                 throw new DecoderException("Invalid ME panel");
@@ -91,7 +133,8 @@ public final class ProjectReceiverNetwork {
             b.writeBlockPos(pos).writeUUID(token).writeUtf(title,80).writeByte(side).writeByte(rows.size());
             for (var row:rows) b.writeUtf(row.id,128).writeVarInt(row.left).writeVarLong(row.stock).writeBoolean(row.cargo);
             b.writeUtf(notice,192).writeBoolean(canSend);
-            b.writeUtf(refund,128).writeVarInt(units).writeShort(flightTicks);
+            b.writeUtf(refund,128).writeVarInt(units).writeByte(tier.ordinal()).writeShort(flightTicks).writeBoolean(owner).writeByte(scheduled);
+            b.writeUtf(upgrade,256);
         }
         static Panel decode(FriendlyByteBuf b) {
             var pos=b.readBlockPos();
@@ -101,7 +144,8 @@ public final class ProjectReceiverNetwork {
             if (size>HubReactorMaterial.LIMIT*2) throw new DecoderException("Too many receiver rows");
             var rows=new ArrayList<Row>();
             for(int i=0;i<size;i++) rows.add(new Row(b.readUtf(128),b.readVarInt(),b.readVarLong(),b.readBoolean()));
-            var panel=new Panel(pos,token,title,side,rows,b.readUtf(192),b.readBoolean(),b.readUtf(128),b.readVarInt(),b.readShort());
+            var panel=new Panel(pos,token,title,side,rows,b.readUtf(192),b.readBoolean(),b.readUtf(128),b.readVarInt(),
+                    ZenithTier.at(b.readUnsignedByte()),b.readShort(),b.readBoolean(),b.readUnsignedByte(),b.readUtf(256));
             if (b.isReadable()) throw new DecoderException("Trailing ME panel data");
             return panel;
         }

@@ -12,6 +12,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 
+import Crazer.cubeofinterest.cointcoregto.ZenithTier;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 
@@ -22,15 +24,15 @@ public final class ProjectReceiverScreen extends Screen {
     private final Connection connection;
     private final Panel data;
     private final List<ClientHubReactorCatalog.Entry> entries;
-    private int x,y,w,h,first,rows,index,confirm,timeout,refreshAfterDebit;
-    private boolean returning;
-    private int flight;
-    private String amount="";
-    private EditBox input;
-    private Control review;
+    private final LinkedHashMap<Integer,Load> freight=new LinkedHashMap<>();
+    private int x,y,w,h,first,rows,index,timeout,flight,refreshAfterDebit,reviewPage;
+    private boolean automatic, reviewing, modules, returning;
+    private String amount="", rate="";
+    private EditBox input, rateInput;
+    private Control add, review, remove;
 
     private ProjectReceiverScreen(Connection connection,Panel data) {
-        super(Component.translatable(data.zenith()?"gui.cointcoregto.zenith":"block.cointcoregto.project_receiver"));
+        super(Component.translatable("gui.cointcoregto.zenith"));
         this.connection=connection;
         this.data=data;
         this.flight=data.flightTicks();
@@ -48,14 +50,14 @@ public final class ProjectReceiverScreen extends Screen {
         // SQL acceptance and AE2's cached stock both lag the initial reply. Refresh once after either operation.
         if (mc.screen instanceof ProjectReceiverScreen old && old.data.pos().equals(data.pos())
                 && old.timeout>0) {
-            if (old.confirm>0 && data.flightTicks()>0 && old.data.zenith()) {
+            if (old.reviewing && data.flightTicks()>0 && data.notice().startsWith("На проверке")) {
                 // Clear the view for liftoff. The server confirms actual credit separately.
                 mc.setScreen(null);
                 mc.player.displayClientMessage(Component.literal("Зенит · "+data.notice()),true);
                 return;
             }
             if (old.returning) screen.refreshAfterDebit=20;
-            else if (old.confirm>0 && !data.canSend()) screen.refreshAfterDebit=60;
+            else if (old.reviewing && !data.canSend()) screen.refreshAfterDebit=60;
         }
         if (mc.screen instanceof ProjectReceiverScreen old && old.data.pos().equals(data.pos())
                 && old.index<data.rows().size() && old.index<old.data.rows().size()
@@ -64,10 +66,50 @@ public final class ProjectReceiverScreen extends Screen {
     }
 
     private Row selected() { return data.rows().get(index); }
-    private int value() {
-        try { return HubReactorMaterial.quantity(amount); }
+    private int capacity() {
+        var row=selected();
+        return Math.min(row.limit(),data.tier().capacity(row.id()));
+    }
+    private int totalLimit() { return automatic ? selected().left() : capacity(); }
+    private static int parse(String value) {
+        try { return HubReactorMaterial.quantity(value); }
         catch (IllegalArgumentException ex) { return 0; }
     }
+
+    private Load draft() {
+        if (entries.isEmpty()) return null;
+        int n=parse(amount);
+        if (n<1 || n>totalLimit()) return null;
+        int per=automatic && !rate.isBlank()?parse(rate):Math.min(n,capacity());
+        if (per<1 || per>capacity() || per>n) return null;
+        if (!freight.containsKey(index) && freight.size()>=data.tier().slots()) return null;
+        for (int other:freight.keySet()) if (other!=index && data.rows().get(other).id().equals(selected().id())) return null;
+        return new Load(index,n,per);
+    }
+    private void select(int i) {
+        index=i;
+        var line=freight.get(i);
+        amount=line==null?"":Integer.toString(line.amount());
+        rate=line==null?"":Integer.toString(line.perFlight());
+        rebuildWidgets();
+    }
+    private void updateButtons() {
+        if (review==null) return;
+        var line=draft();
+        boolean valid=data.canSend() && line!=null;
+        if (add!=null) add.active=valid && !line.equals(freight.get(index));
+        if (remove!=null) remove.active=freight.containsKey(index);
+        review.active=data.canSend() && (amount.isBlank() && rate.isBlank() ? !freight.isEmpty() : valid);
+    }
+    private void checkOrder() {
+        var line=draft();
+        if (line!=null) freight.put(index,line);
+        if (freight.isEmpty()) return;
+        reviewing=true;
+        reviewPage=0;
+        rebuildWidgets();
+    }
+
     private Control button(String text,int l,int top,int width,boolean bright,Runnable press) {
         return addRenderableWidget(new Control(Component.literal(text),l,top,width,bright,()->{
             if (timeout==0) press.run();
@@ -78,71 +120,109 @@ public final class ProjectReceiverScreen extends Screen {
         timeout=100;
         ProjectReceiverNetwork.request(data,row,n);
     }
-    private void back() { returning=false;confirm=0;rebuildWidgets(); }
+    private void back() { returning=reviewing=modules=false;rebuildWidgets(); }
     @Override public void onClose() {
-        if ((returning || confirm>0) && timeout==0) back();
+        if ((returning || reviewing || modules) && timeout==0) back();
         else super.onClose();
     }
     @Override public void tick() {
         if (minecraft.getConnection()==null || minecraft.getConnection().getConnection()!=connection ||
                 minecraft.player==null || !data.pos().closerToCenterThan(minecraft.player.position(),7)) super.onClose();
         if (minecraft.screen!=this) return;
-        if (flight>0 && --flight==0 && timeout==0 && !returning) send(REFRESH,0);
-        if (refreshAfterDebit>0 && --refreshAfterDebit==0 && timeout==0 && !returning && confirm==0 && amount.isEmpty())
-            send(REFRESH,0);
+        if (flight>0 && --flight==0) refreshAfterDebit=3;
+        if (refreshAfterDebit>0 && --refreshAfterDebit==0 && timeout==0 && !returning && !reviewing
+                && !modules && freight.isEmpty() && amount.isEmpty()) send(REFRESH,0);
         if (input!=null) input.tick();
+        if (rateInput!=null) rateInput.tick();
         if (timeout>0 && --timeout==0) super.onClose();
     }
     @Override public boolean isPauseScreen() { return false; }
+    private EditBox field(int left,int width,String hint,String value,boolean total) {
+        var field=new EditBox(font,left,y+h-31,width,18,Component.literal(hint));
+        field.setMaxLength(24);
+        field.setHint(Component.literal(hint));
+        field.setValue(value);
+        field.setResponder(s->{if(total) amount=s; else rate=s;updateButtons();});
+        addRenderableWidget(field);
+        return field;
+    }
     @Override protected void init() {
-        w=Math.min(width-12,500);
-        rows=Math.min(6,Math.max(1,(height-146)/26));
-        h=134+26*rows;
+        w=Math.min(width-10,536);
+        rows=Math.min(7,Math.max(1,(height-172)/26));
+        h=modules?Math.min(height-10,322):160+26*rows;
         x=(width-w)/2;
         y=(height-h)/2;
-        int right=x+w-12,base=y+h-34;
-        input=null;review=null;
+        int right=x+w-12,base=y+h-32;
+        input=rateInput=null;
+        add=review=remove=null;
         button("×",right-22,y+9,22,false,this::onClose);
-        if (confirm>0 || returning) {
-            button("Назад",x+12,base,87,false,this::back);
-            button(returning?"Вернуть в МЭ":data.zenith()?"Запустить рейс":"Подтвердить",right-120,base,120,true,
-                    ()->send(returning?RETURN:index,confirm));
+        if (modules || reviewing || returning) {
+            button("Назад",x+12,base,68,false,this::back);
+            if (modules) return;
+            if (returning) {
+                button("Вернуть в МЭ",right-122,base,122,true,()->send(RETURN,0));
+                return;
+            }
+            reviewPage=Math.min(reviewPage,(freight.size()-1)/rows);
+            if (freight.size()>rows) {
+                button("‹",x+88,base,21,false,()->{reviewPage--;rebuildWidgets();}).active=reviewPage>0;
+                button("›",x+112,base,21,false,()->{reviewPage++;rebuildWidgets();}).active=(reviewPage+1)*rows<freight.size();
+            }
+            button(automatic?"Запустить серию":"Запустить рейс",right-127,base,127,true,()->{
+                timeout=100;
+                ProjectReceiverNetwork.launch(data,List.copyOf(freight.values()),automatic);
+            });
             return;
         }
-        button("Обновить",right-97,y+9,70,false,()->send(REFRESH,0));
+        button("Модули",right-160,y+9,62,false,()->{modules=true;rebuildWidgets();});
+        button("Обновить",right-94,y+9,68,false,()->send(REFRESH,0)).active=freight.isEmpty();
         if (index<first || index>=first+rows) first=index/rows*rows;
         int end=Math.min(entries.size(),first+rows);
         for (int i=first;i<end;i++) addRenderableWidget(new Line(i));
         if (entries.size()>rows) {
             button("‹",x+12,base-26,21,false,()->turn(-1)).active=first>0;
-            button("›",x+78,base-26,21,false,()->turn(1)).active=end<entries.size();
+            button("›",x+80,base-26,21,false,()->turn(1)).active=end<entries.size();
         }
         if (!data.refund().isEmpty()) {
             button("Вернуть остаток",right-124,base,124,true,()->{returning=true;rebuildWidgets();});
-        } else if (!entries.isEmpty()) {
-            input=new EditBox(font,x+12,base+1,w-188,18,Component.literal("Количество"));
-            input.setMaxLength(24);
-            input.setHint(Component.literal("Число, 1K, 1M"));
-            input.setValue(amount);
-            input.setResponder(s->{amount=s;updateButton();});
-            input.setEditable(data.canSend());
-            addRenderableWidget(input);
-            button("Макс.",right-144,base,48,false,()->input.setValue(""+selected().limit()))
-                    .active=selected().limit()>0 && data.canSend();
-            review=button(data.zenith()?"К отправке":"Сдать",right-91,base,91,true,()->{confirm=value();rebuildWidgets();});
-            updateButton();
+        } else if (data.running()) {
+            if (data.owner()) button("Остановить серию",right-132,base,132,true,()->send(STOP,0));
+        } else if (data.canSend() && !entries.isEmpty()) {
+            boolean multi=data.tier().slots()>1;
+            if (data.owner() && data.tier().automatic()) {
+                var toggle=button(automatic?"Серия ✓":"Серия",right-68,base-26,68,automatic,()->{
+                    automatic=!automatic;
+                    rate="";
+                    rebuildWidgets();
+                });
+                toggle.active=freight.isEmpty();
+                toggle.setTooltip(Tooltip.create(Component.literal("Серия рейсов до общего лимита. Только для владельца онлайн.\nДля смены режима очисти список.")));
+            }
+            int controls=multi?187:133;
+            int width=w-24-controls;
+            input=field(x+12,automatic?width/2-2:width,automatic?"Всего":"Кол-во",amount,true);
+            if (automatic) rateInput=field(x+12+width/2+2,width/2-2,"За рейс",rate,false);
+            button("Макс.",right-controls+4,base,44,false,()->{
+                input.setValue(Integer.toString(totalLimit()));
+                if (automatic) rateInput.setValue(Integer.toString(capacity()));
+            }).active=capacity()>0;
+            if (multi) {
+                add=button("+",right-135,base,23,false,()->{freight.put(index,draft());select(index);});
+                add.setTooltip(Tooltip.create(Component.literal("Добавить или обновить груз")));
+                remove=button("−",right-108,base,23,false,()->{freight.remove(index);select(index);});
+                remove.setTooltip(Tooltip.create(Component.literal("Убрать груз из списка")));
+            }
+            review=button("К отправке",right-81,base,81,true,this::checkOrder);
+            updateButtons();
         }
     }
 
-    private void updateButton() {
-        if (review!=null) review.active=data.canSend() && value()>0 && value()<=selected().limit();
-    }
     private void turn(int by) {
         int n=first+by*rows;
-        if (n>=0 && n<entries.size() && timeout==0) {first=index=n;amount="";rebuildWidgets();}
+        if (n>=0 && n<entries.size() && timeout==0) {first=n;select(n);}
     }
     @Override public boolean mouseScrolled(double mx,double my,double delta) {
-        if (confirm==0 && !returning && delta!=0) {turn(delta>0?-1:1);return true;}
+        if (!modules && !reviewing && !returning && delta!=0) {turn(delta>0?-1:1);return true;}
         return false;
     }
     private static String num(long n) { return String.format(Locale.ROOT,"%,d",n).replace(',',' '); }
@@ -150,56 +230,105 @@ public final class ProjectReceiverScreen extends Screen {
         shortened(g,font,Component.literal(value),x,y,width,color);
     }
 
+    private void drawModules(GuiGraphics g) {
+        int step=Math.min(21,(h-107)/9);
+        int right=x+w-12;
+        text(g,"Ярусы",x+14,y+46,50,MUTED);
+        text(g,"Грузов",x+67,y+46,48,MUTED);
+        text(g,"Штук",x+118,y+46,67,MUTED);
+        text(g,"мБ",x+190,y+46,60,MUTED);
+        text(g,"Рейс",right-39,y+46,39,MUTED);
+        for (var t:ZenithTier.values()) {
+            int yy=y+58+t.ordinal()*step;
+            boolean ready=t.ordinal()<=data.tier().ordinal();
+            int color=0xff000000|t.color();
+            g.fill(x+12,yy,right,yy+step-1,t==data.tier()?0xff1a3862:ready?0xff122841:0xff0f1c2f);
+            g.fill(x+12,yy,x+15,yy+step-1,ready?color:0xff3f536b);
+            int top=yy+(step-9)/2;
+            text(g,t.label(),x+20,top,45,color);
+            text(g,Integer.toString(t.slots()),x+67,top,43,TEXT);
+            text(g,num(t.items()),x+118,top,67,TEXT);
+            text(g,num(t.fluid()),x+190,top,w-248,BLUE);
+            if (w>380 && t.automatic()) text(g,"Серии",right-98,top,56,GREEN);
+            text(g,t.ticks()/20+" с",right-39,top,39,GOLD);
+        }
+        text(g,"4 угловые секции на ярус · снизу вверх · схема MAX в EMI",x+12,y+h-47,w-24,MUTED);
+        text(g,data.upgrade().isEmpty()?"Все ярусы собраны":data.upgrade(),x+89,y+h-26,w-99,GOLD);
+    }
+
+    private void drawReview(GuiGraphics g) {
+        int right=x+w-12;
+        text(g,automatic?"Серия · всего / за рейс":"Списание из МЭ-сети",x+12,y+49,w-110,GOLD);
+        text(g,(reviewPage+1)+" / "+((freight.size()+rows-1)/rows),right-50,y+49,50,MUTED);
+        int i=-1;
+        for (var load:freight.values()) {
+            i++;
+            if (i/rows!=reviewPage) continue;
+            var row=data.rows().get(load.index());
+            var entry=entries.get(load.index());
+            int top=y+64+i%rows*26;
+            card(g,x+12,top,w-24,24,true,false);
+            ClientHubReactorCatalog.draw(g,row.id(),entry.stack(),x+17,top+4);
+            var count=num(load.amount())+(automatic?" / "+num(load.perFlight()):"")+row.unit();
+            int col=Math.min(w-102,font.width(count)+16);
+            text(g,(row.cargo()?"↗ ":"")+entry.name(),x+39,top+8,w-56-col,TEXT);
+            text(g,count,right-col,top+8,col-4,BLUE);
+        }
+        text(g,automatic?"Отправка, пока ты онлайн в этом мире и порт загружен.":"Принятый груз зачисляется после проверки.",x+12,y+h-72,w-24,MUTED);
+        text(g,automatic?"Остановить серию можно в контроллере.":"Подтверди списание  ·  "+freight.size()+" поз.",x+12,y+h-56,w-24,GOLD);
+    }
+
+    private String notice() {
+        if (timeout>0) return "Ожидание ответа…";
+        if (!data.refund().isEmpty()) return "К возврату  ·  "+num(data.units())+(HubReactorMaterial.liquid(data.refund())?" мБ":" шт.");
+        if (flight>0) {
+            int age=600-600*flight/data.tier().ticks();
+            String phase=age<60?"Подготовка":age<200?"Погрузка":age<280?"Зарядка колец":
+                    age<460?"Подъём":age<540?"На орбите":"Возврат платформы";
+            return phase+"  ·  до нового рейса "+((flight+19)/20)+" с";
+        }
+        if (data.running()) return "Ожидание следующего рейса";
+        if (!data.canSend() || entries.isEmpty() || !data.notice().isEmpty() && amount.isEmpty()) return data.notice();
+        if (selected().left()==0) return "Эта квота закрыта.";
+        if (selected().stock()==0) return "Ресурса нет в МЭ-сети.";
+        if (!freight.containsKey(index) && freight.size()>=data.tier().slots()) return "Список заполнен.";
+        if ((!amount.isBlank() || !rate.isBlank()) && draft()==null) return "Проверь лимит, количество и повторы.";
+        return (automatic?"Всего / за рейс":"За рейс")+"  ·  до "+num(capacity())+selected().unit();
+    }
+
     @Override public void render(GuiGraphics g,int mx,int my,float delta) {
         renderBackground(g);
         panel(g,x,y,w,h);
-        int right=x+w-12,base=y+h-34;
-        text(g,title.getString(),x+13,y+11,w-126,TEXT);
-        text(g,(data.side()==0?"Normal":data.side()==1?"Expert":"GTO")+"  /  "+data.title(),x+13,y+24,w-126,BLUE);
-        g.fill(x+12,y+39,right,y+40,0xff26466b);
-        if (data.zenith()) {
-            int length=right-x-12;
-            g.fill(x+12,y+38,x+12+length*(FLIGHT_TICKS-flight)/FLIGHT_TICKS,y+40,flight>0?GOLD:BLUE);
-        }
-        if (confirm>0 || returning) {
-            String id=returning?data.refund():selected().id();
-            var e=ClientHubReactorCatalog.entry(id);
-            int l=x+19,mid=y+h/2;
-            text(g,returning?"Возврат остатка в подключённую сеть":data.zenith()
-                    ?"Списание из МЭ-сети  ·  Рейс 30 с":"Списание из подключённой МЭ-сети",l,mid-41,w-38,GOLD);
-            card(g,x+12,mid-24,w-24,46,true,false);
-            ClientHubReactorCatalog.draw(g,id,e.stack(),l+2,mid-9);
-            text(g,e.name(),l+26,mid-15,w-70,TEXT);
-            text(g,HubReactorMaterial.registryId(id),l+26,mid+1,w-70,MUTED);
-            int count=returning?data.units():confirm;
-            text(g,num(count)+(HubReactorMaterial.liquid(id)?" мБ":" шт.")+"   ·   "+
-                    (returning?"МЭ-сеть":selected().cargo()?"Экспедиция":data.title()),l,mid+32,w-36,GREEN);
-            if (timeout>0) text(g,"Ожидание ответа…",l,base-17,w-40,MUTED);
+        int right=x+w-12,base=y+h-32;
+        var tier=data.tier();
+        int accent=0xff000000|tier.color();
+        text(g,"Зенит  /  "+tier.label()+"   ·   "+tier.ordinal()+"/8",x+13,y+10,w-192,accent);
+        text(g,(data.side()==0?"Normal":data.side()==1?"Expert":"GTO")+"  /  "+data.title(),x+13,y+24,w-192,BLUE);
+        g.fill(x+12,y+38,right,y+40,0xff26466b);
+        int progress=flight>0?Math.max(0,tier.ticks()-flight):tier.ticks();
+        g.fill(x+12,y+38,x+12+(w-24)*progress/tier.ticks(),y+40,accent);
+        if (modules) drawModules(g);
+        else if (reviewing) drawReview(g);
+        else if (returning) {
+            int mid=y+h/2;
+            var entry=ClientHubReactorCatalog.entry(data.refund());
+            text(g,"Вернуть в подключённую МЭ-сеть",x+18,mid-38,w-36,GOLD);
+            card(g,x+12,mid-21,w-24,44,true,false);
+            ClientHubReactorCatalog.draw(g,data.refund(),entry.stack(),x+20,mid-8);
+            text(g,entry.name(),x+46,mid-11,w-64,TEXT);
+            text(g,notice(),x+46,mid+4,w-64,BLUE);
         } else {
-            int col=Math.min(110,(w-32)/3);
-            text(g,"Ресурс",x+18,y+47,w-2*col-30,MUTED);
-            text(g,"В МЭ-сети",right-2*col,y+47,col,BLUE);
-            text(g,"Осталось",right-col,y+47,col,GOLD);
-            if (entries.isEmpty()) text(g,"Сейчас нет открытых поставок.",x+18,y+69,w-36,MUTED);
-            int margin=entries.size()>rows?108:13;
-            if (margin==108) text(g,(first/rows+1)+" / "+((entries.size()+rows-1)/rows),x+38,base-20,39,TEXT);
-            String tip=data.notice();
-            if (timeout>0) tip="Ожидание ответа…";
-            else if (!data.refund().isEmpty()) tip="К возврату  ·  "+num(data.units())+(HubReactorMaterial.liquid(data.refund())?" мБ":" шт.");
-            else if (flight>0) {
-                int age=FLIGHT_TICKS-flight;
-                String phase=age<60?"Подготовка":age<200?"Погрузка":age<280?"Зарядка колец":
-                        age<460?"Подъём":age<540?"На орбите":"Возврат платформы";
-                tip=phase+"  ·  до нового рейса "+((flight+19)/20)+" с";
-            }
-            else if (data.canSend() && !entries.isEmpty() && (tip.isEmpty() || !amount.isEmpty())) {
-                if (selected().left()==0) tip="Эта квота закрыта.";
-                else if (selected().stock()==0) tip="Ресурса нет в МЭ-сети.";
-                else if (!amount.isEmpty() && (value()==0 || value()>selected().limit())) tip="Укажи от 1 до "+num(selected().limit())+selected().unit();
-                else tip=(selected().cargo()?"Экспедиция":"Проект")+"  ·  до "+num(selected().limit())+selected().unit();
-            }
-            text(g,tip,x+margin,base-20,w-margin-12,data.canSend()?BLUE:GOLD);
+            int col=Math.min(105,(w-32)/3);
+            text(g,"Груз   "+freight.size()+" / "+tier.slots()+"    ·    "+tier.ticks()/20+" с",x+15,y+48,w-31-2*col,TEXT);
+            text(g,"В МЭ-сети",right-2*col,y+48,col,BLUE);
+            text(g,"Осталось",right-col,y+48,col,GOLD);
+            if (entries.isEmpty()) text(g,"Нет доступных отправок.",x+18,y+69,w-36,MUTED);
+            int margin=entries.size()>rows?107:12;
+            if (margin==107) text(g,(first/rows+1)+" / "+((entries.size()+rows-1)/rows),x+38,base-20,40,TEXT);
+            text(g,notice(),x+margin,base-20,w-margin-(data.owner()&&tier.automatic()&&data.canSend()?88:12),data.canSend()?BLUE:GOLD);
             if (!data.refund().isEmpty()) text(g,ClientHubReactorCatalog.entry(data.refund()).name(),x+12,base+6,w-159,TEXT);
+            else if (data.running()) text(g,"Автоотправка · "+data.scheduled()+" поз.",x+12,base+6,w-159,GREEN);
+            else if (!data.canSend()) text(g,"Модули  ·  "+tier.label()+"   /   "+num(tier.items())+" шт.   /   "+num(tier.fluid())+" мБ",x+12,base+6,w-24,MUTED);
         }
         super.render(g,mx,my,delta);
     }
@@ -215,15 +344,16 @@ public final class ProjectReceiverScreen extends Screen {
                     +"\n"+HubReactorMaterial.registryId(r.id())+"\nВ МЭ-сети  "+num(r.stock())+r.unit())));
         }
         @Override public void onPress() {
-            if (timeout==0 && index!=i) {index=i;amount="";rebuildWidgets();}
+            if (timeout==0 && index!=i) {select(i);}
         }
         @Override protected void renderWidget(GuiGraphics g,int mx,int my,float dt) {
-            int l=getX(),top=getY(),right=l+getWidth(),col=Math.min(110,(w-32)/3);
+            int l=getX(),top=getY(),right=l+getWidth(),col=Math.min(105,(w-32)/3);
             var row=data.rows().get(i);
             var e=entries.get(i);
             card(g,l,top,getWidth(),24,i==index,isHoveredOrFocused());
             ClientHubReactorCatalog.draw(g,e.id(),e.stack(),l+5,top+4);
-            text(g,(row.cargo()?"↗ ":"")+e.name(),l+26,top+8,getWidth()-2*col-30,i==index?TEXT:MUTED);
+            if (freight.containsKey(i)) g.fill(l+1,top+3,l+4,top+21,GREEN);
+            text(g,(freight.containsKey(i)?"✓ ":"")+(row.cargo()?"↗ ":"")+e.name(),l+26,top+8,getWidth()-2*col-30,i==index?TEXT:MUTED);
             text(g,num(row.stock()),right-2*col,top+8,col-6,BLUE);
             text(g,row.left()==0?"Собрано":num(row.left())+(HubReactorMaterial.liquid(row.id())?" мБ":""),right-col,top+8,col-4,row.left()==0?GREEN:GOLD);
         }
