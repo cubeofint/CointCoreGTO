@@ -54,7 +54,10 @@ public final class HubReactor {
     private long tick, nextRead, lastRead = -1000, nextWarning;
     private boolean reading, changing;
     private HubReactorPlan progress;
+    private HubReactorQuota daily;
     private UUID invited, announced;
+    private long releaseRetry, pendingNotice;
+    private boolean releasing;
     private static final class Board {
         HubReactorPlan scored;
         HubReactorScores scores;
@@ -125,14 +128,24 @@ public final class HubReactor {
         if (installation != null) shift = HubReactorShift.at(System.currentTimeMillis());
         admin.tick(this);
         tick++;
-        if (progress != null && progress.launch != null && progress.project == HubReactorChain.REACTOR
+        if (pendingNotice != 0 && tick >= pendingNotice) {
+            pendingNotice = 0;
+            if (progress != null && progress.waitingForSite() && !progress.site.paused() && fresh()
+                    && !announcements.coveringLaunch(progress)) {
+                server.getPlayerList().broadcastSystemMessage(Component.literal(
+                        "Реактор · Все материалы собраны! Запуск и голосование пройдут после подтверждения готовности из хаба.")
+                        .withStyle(ChatFormatting.AQUA), false);
+            }
+        }
+        if (progress != null && progress.launch != null && !progress.waitingForSite() && progress.project == HubReactorChain.REACTOR
                 && !progress.run.equals(announced)) announceLaunch(progress);
         if (tick % 40 == 0) views.clean(tick);
         if (!reading && tick >= nextRead) {
             reading = true;
             nextRead = tick + (progress == null ? 120 : 60);
-            async(() -> store.poll(settings.lobby()), snapshot -> {
+            async(() -> store.poll(settings.lobby(),settings.node()), snapshot -> {
                 reading = false;
+                daily = snapshot.quota();
                 accept(snapshot.plan());
                 if (snapshot.noticeFailure() != null) warn(snapshot.noticeFailure());
                 else if (installation == null) announcements.receive(snapshot.notice());
@@ -144,7 +157,10 @@ public final class HubReactor {
         }
         grid.tick();
         expeditions.tick();
-        if (installation != null) installation.tick(this, changing);
+        if (installation != null) {
+            installation.tick(this, changing);
+            releaseLaunch();
+        }
         announcements.tick(this);
         if (architect != null) architect.tick(changing);
         if (freight != null) freight.tick(this);
@@ -184,7 +200,25 @@ public final class HubReactor {
     }
 
     boolean fresh() { return tick - lastRead <= 320; }
-    boolean readyToMount() { return fresh() && !changing; }
+    boolean readyToMount() { return fresh() && !changing && !releasing; }
+    boolean releasingLaunch() { return releasing; }
+
+    private void releaseLaunch() {
+        if (progress == null || !progress.waitingForSite() || progress.site.paused()
+                || !readyToMount() || tick < releaseRetry) return;
+        UUID run = progress.run;
+        boolean installed = installation.boundTo(run);
+        if (installed && !installation.readyForLaunch()) return;
+        releasing = true;
+        async(() -> store.releaseLaunch(run, installed), plan -> {
+            releasing = false;
+            accept(plan);
+        }, () -> {
+            releasing = false;
+            releaseRetry = tick + 60;
+            nextRead = 0;
+        });
+    }
 
     @SubscribeEvent
     public static void onJoin(PlayerEvent.PlayerLoggedInEvent event) {
@@ -246,7 +280,8 @@ public final class HubReactor {
         } else {
             announced = plan.run;
         }
-        var text = Component.literal(at < 0 ? "Все материалы для реактора собраны! Сцена в меню через " + HubReactorLaunch.timer(at)
+        if (announcements.coveringLaunch(plan)) return;
+        var text = Component.literal(at < 0 ? "Все материалы для реактора собраны! Запуск через " + HubReactorLaunch.timer(at)
                 : "В меню мировых проектов началась трансляция запуска реактора.").withStyle(ChatFormatting.AQUA)
                 .append(Component.literal("\n" + HubReactorLaunch.credit(plan.launch.player(), plan.launch.side()))
                         .withStyle(ChatFormatting.WHITE))
@@ -259,6 +294,9 @@ public final class HubReactor {
         lastRead = tick;
         var previous = progress;
         progress = snapshot;
+        if (snapshot == null || !snapshot.waitingForSite()) pendingNotice = 0;
+        else if (previous != null && previous.run.equals(snapshot.run) && !previous.waitingForSite())
+            pendingNotice = tick + 140; // allow one poll each on the hub and game server for an unmounted run
         if (snapshot == null || previous == null || !previous.run.equals(snapshot.run)) {
             boards.clear();
             expeditions.reset();
@@ -317,7 +355,11 @@ public final class HubReactor {
             message.accept("Сначала поставь демо на паузу через /project pause.");
             return;
         }
-        if (progress != null && progress.launching()) {
+        if (progress != null && progress.waitingForSite() && installation.boundTo(progress.run)) {
+            message.accept("Сначала разбери корпус демо в разделе «Площадка реактора».");
+            return;
+        }
+        if (progress != null && progress.showScheduled()) {
             message.accept("Дождись завершения запуска реактора. /project watch");
             return;
         }
@@ -325,6 +367,10 @@ public final class HubReactor {
     }
 
     void advance(HubReactorChain target, Consumer<String> message) {
+        if (progress != null && progress.waitingForSite()) {
+            message.accept("Ожидаем сборку корпуса и запуск реактора в хабе. /project status");
+            return;
+        }
         if (progress != null && progress.launching()) {
             message.accept("Дождись завершения запуска реактора. /project watch");
             return;
@@ -395,10 +441,28 @@ public final class HubReactor {
 
     boolean cooling(UUID player) { return busy.contains(player) || cooldown.getOrDefault(player,0L)>tick; }
 
+    HubReactorQuota.View quota(UUID player,Author author,int index) {
+        if (daily==null || progress==null || progress.site.demo() || !daily.stage.equals(progress.site.id())) return null;
+        var row=progress.rows.get(index);
+        return daily.view(player,author.team(),row.id(),row.goal(progress.side(settings.node())));
+    }
+
+    Author contributor(ServerPlayer player) {
+        if (settings.lobby() || progress==null || progress.site.demo() || progress.complete()) return null;
+        try {
+            return HubReactorTeams.capture(player);
+        } catch (RuntimeException | LinkageError error) {
+            warn(error);
+            return null;
+        }
+    }
+
     String blocked(ServerPlayer player) {
         if (settings.lobby()) return "Материалы принимают на Normal и Expert.";
         if (!fresh()) return "Нет свежего ответа от базы. Инвентарь не изменён.";
         if (progress == null || progress.site.paused()) return "Сбор материалов закрыт.";
+        if (!progress.site.demo() && !progress.complete() && (daily==null || !daily.stage.equals(progress.site.id())))
+            return "Обновляем дневные квоты. Подожди пару секунд.";
         if (player.gameMode.getGameModeForPlayer() != GameType.SURVIVAL || !canUseInventory(player))
             return "Для сдачи нужен режим выживания. Закрой меню и дождись конца перехода.";
         if (busy.contains(player.getUUID()) || HubReactorEscrow.pending(player))
@@ -448,8 +512,15 @@ public final class HubReactor {
         int amount = Math.min(64, Math.min(remaining, count));
         if (requested > 0) amount = Math.min(amount, requested);
         try {
+            var author=HubReactorTeams.capture(player);
+            var q=quota(player.getUUID(),author,index);
+            if (q!=null) {
+                if (q.changed()) return q.status();
+                if (q.left()==0) return "Квота на сегодня исчерпана. Завтра "+q.tomorrow()+"% с 00:00 МСК.";
+                amount=Math.min(amount,q.left());
+            }
             var delivery = new Delivery(UUID.randomUUID(), progress.site.id(), player.getUUID(), settings.node(),
-                    item, amount, HubReactorTeams.capture(player),mat.id(),mat.tag());
+                    item, amount, author,mat.id(),mat.tag());
             HubReactorEscrow.take(player, delivery, selected != null);
         } catch (RuntimeException | LinkageError failure) {
             LOG.error("Could not prepare reactor receipt for {}", player.getUUID(), failure);
@@ -476,6 +547,10 @@ public final class HubReactor {
             return store.deliver(ticket.delivery());
         }, result -> {
             busy.remove(id);
+            if (result.quota()!=null && (daily==null || !daily.merge(result.quota()))) {
+                daily=null;
+                nextRead=0;
+            }
             accept(result.progress());
             if (result.expedition() && HubReactorExpedition.enabled()) expeditions.refresh();
             var current = server.getPlayerList().getPlayer(id);
@@ -500,8 +575,17 @@ public final class HubReactor {
             var source = progress.find(ticket.delivery().project());
             String summary = source == null ? "Прошлый проект · " + notice
                     : source.project.title + " · " + notice + " · всего " + source.overall() / 100 + "%";
+            if (result.quota()!=null && source!=null) {
+                var op=ticket.delivery();
+                int idx=op.index(source.rows);
+                if (idx>=0) {
+                    var q=result.quota().view(id,op.author().team(),op.requirement(),
+                            source.rows.get(idx).goal(source.side(op.node())));
+                    if (q.left()==0) summary+="\n"+q.status();
+                }
+            }
             current.sendSystemMessage(Component.literal(summary)
-                    .withStyle(ChatFormatting.GREEN));
+                    .withStyle(refund>0 ? ChatFormatting.GOLD : ChatFormatting.GREEN));
             if (source == progress) views.notify(current, this, notice);
         }, () -> {
             busy.remove(id);

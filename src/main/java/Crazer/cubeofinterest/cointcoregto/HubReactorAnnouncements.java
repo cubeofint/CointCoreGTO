@@ -23,6 +23,11 @@ final class HubReactorAnnouncements {
 
     void receive(HubReactorNotice notice) { current = notice; }
 
+    boolean coveringLaunch(HubReactorPlan plan) {
+        return current != null && current.live(plan.run, System.currentTimeMillis())
+                && (current.phase() == ASSEMBLED || current.phase() == IGNITION);
+    }
+
     void tick(HubReactor owner) {
         if (owner.clock() % 10 != 0) return;
         var plan = owner.progress();
@@ -37,7 +42,7 @@ final class HubReactorAnnouncements {
         for (var player : owner.server.getPlayerList().getPlayers()) {
             if (!audience.first(player.getUUID(), current)) continue;
             player.sendSystemMessage(message(current, lobby, plan));
-            if (!late) cue(player, current.phase());
+            if (!late) cue(player, current.phase(), lobby);
         }
     }
 
@@ -71,7 +76,7 @@ final class HubReactorAnnouncements {
             case INVITE -> "В " + HubReactorShift.time(n.shift()) + " в хабе начнётся смена дронов.";
             case BUILDING -> "Дроны собирают корпус в хабе. Приходите посмотреть!";
             case FINAL -> "Normal и Expert собрали всё! Дроны устанавливают последние секции. Скоро запуск в хабе!";
-            case ASSEMBLED -> "Корпус в хабе готов. Ждём окончания отсчёта до запуска.";
+            case ASSEMBLED -> "Корпус собран. Готовим запуск реактора в хабе.";
             case IGNITION -> "Строительство завершено! В хабе идёт запуск ядра.";
             case ONLINE -> "Ядро запущено! Спасибо всем, кто строил реактор на Normal и Expert.";
         };
@@ -83,11 +88,16 @@ final class HubReactorAnnouncements {
             text.append(Component.literal("\nПлощадка в хабе · " + BlockPos.of(n.center()).toShortString())
                     .withStyle(s -> s.withColor(ChatFormatting.GRAY).withBold(false)));
             if (!lobby) text.append(link("Перейти в хаб", "/hub"));
+            if (n.phase()==IGNITION && plan.showScheduled()) {
+                text.append(Component.literal("\n" + HubReactorLaunch.credit(plan.launch.player(), plan.launch.side()))
+                        .withStyle(s -> s.withColor(ChatFormatting.WHITE).withBold(false)));
+                text.append(link("Смотреть в меню", "/project watch"));
+            }
         }
         return text;
     }
 
-    private static void cue(ServerPlayer player, HubReactorNotice.Phase phase) {
+    private static void cue(ServerPlayer player, HubReactorNotice.Phase phase, boolean lobby) {
         if (phase == ONLINE) {
             player.connection.send(new ClientboundSetTitlesAnimationPacket(8, 48, 14));
             player.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("Normal  ×  Expert")
@@ -98,7 +108,8 @@ final class HubReactorAnnouncements {
         } else if (phase == INVITE || phase == FINAL || phase == IGNITION) {
             String label = switch (phase) {
                 case INVITE -> "Скоро сборка реактора в хабе";
-                case FINAL -> "Последние секции реактора · Успейте в хаб!";
+                case FINAL -> lobby ? "Последние секции реактора · Скоро запуск!"
+                        : "Последние секции реактора · Успейте в хаб!";
                 default -> "Реактор построен · Запуск ядра в хабе";
             };
             player.displayClientMessage(Component.literal(label).withStyle(ChatFormatting.AQUA), true);

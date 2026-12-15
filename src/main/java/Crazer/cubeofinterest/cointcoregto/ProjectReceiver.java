@@ -401,11 +401,15 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             String title=series!=null?"Серия · "+series.tier().label():"Нет активного проекта";
             if (series==null && grid!=null && tier!=null && plan!=null && plan.site.gui() && side>=0) {
                 title=plan.project.title;
+                var author=core.contributor(player);
+                boolean daily=author!=null && HubReactorNetwork.supportsDaily(player);
                 for (int i=0;i<plan.rows.size();i++) {
                     var m=plan.rows.get(i);
-                    var l=line(grid,m,plan.site.id(),plan.remaining(side,i));
+                    var q=author==null?null:core.quota(player.getUUID(),author,i);
+                    int left=plan.remaining(side,i);
+                    var l=line(grid,m,plan.site.id(),q==null?left:Math.min(left,q.left()));
                     lines.add(l);
-                    rows.add(new Row(l.actual,l.left,l.stock,false));
+                    rows.add(new Row(l.actual,l.left,l.stock,false,daily?q:null));
                 }
                 var cargo=core.expeditions.panel(player.getUUID());
                 if (cargo!=null && cargo.phase()==HubReactorExpedition.Phase.LOAD) {
@@ -497,10 +501,12 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                 pause("Остаток поставки нужно вернуть.");
         }
 
-        private int allowance(HubReactor core,ServerPlayer player,HubReactorPlan plan,int side,Parcel parcel) {
+        private int allowance(HubReactor core,ServerPlayer player,HubReactorPlan plan,int side,Parcel parcel,HubReactorPlan.Author author) {
             if (parcel.target().equals(plan.site.id())) {
                 int index=plan.rows.indexOf(parcel.requirement());
-                return index<0?0:plan.remaining(side,index);
+                if (index<0) return 0;
+                var q=core.quota(player.getUUID(),author,index);
+                return q==null?plan.remaining(side,index):Math.min(q.left(),plan.remaining(side,index));
             }
             return core.expeditions.limitBulk(player,parcel.target(),parcel.requirement(),side,HubReactorRules.CAP);
         }
@@ -515,9 +521,10 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             var plan=core.progress();
             int side=plan.side(core.settings.node());
             if (!plan.site.gui() || side<0) return "Нет активного проекта.";
+            var author=HubReactorTeams.capture(player);
             for (var parcel:series.parcels())
-                if (allowance(core,player,plan,side,parcel)>0) return "";
-            return "Квоты закрыты или проект изменился. Отмени серию.";
+                if (allowance(core,player,plan,side,parcel,author)>0) return "";
+            return "Квоты закрыты или проект изменился. Обновление в 00:00 МСК.";
         }
 
         private void continueOrder(ServerLevel world) {
@@ -572,7 +579,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             var transfers=new ArrayList<Transfer>();
             var budgeted=new ArrayList<Parcel>();
             for (var parcel:trip.parcels()) {
-                int left=allowance(core,player,plan,side,parcel);
+                int left=allowance(core,player,plan,side,parcel,author);
                 if (left==0 && repeat) continue;
                 if (left<parcel.left() && !repeat) return "Квота изменилась. Проверь количество.";
                 var key=key(parcel.actual());

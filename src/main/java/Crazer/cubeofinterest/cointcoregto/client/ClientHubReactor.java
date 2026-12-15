@@ -315,7 +315,7 @@ public final class ClientHubReactor extends Screen {
             int index=first+i;
             var mat=materials().get(index);
             Control row = button(table,y+53+i*rowH,rowWidth,rowH-2,name(mat),()->select(index),index);
-            row.setTooltip(Tooltip.create(Component.literal(description(mat))));
+            row.refreshQuota();
         }
         int by = y+h-34, bx = x+w-10;
         int cta = w < 388 ? 82 : 112;
@@ -389,6 +389,8 @@ public final class ClientHubReactor extends Screen {
     private String feedback() {
         if (stale()) return "Нет свежих данных. Открой /project заново.";
         if (ticks < until) return notice;
+        if (assembling()) return view.paused() ? "Сборка реактора на паузе."
+                : "Материалы собраны. После сборки в хабе начнётся запуск реактора.";
         if (hasLaunch()) return launch.caption();
         if (view.overall() == 10000) return view.project() == HubReactorChain.REACTOR ?
                 "Реактор запущен. Спасибо участникам обоих серверов!" : "Проект завершён. Спасибо участникам обоих серверов!";
@@ -398,6 +400,8 @@ public final class ClientHubReactor extends Screen {
         if (view.progress(view.side()) == 10000) return "Все цели твоего сервера выполнены.";
         if (view.rows().get(selected).amount(view.side()) == materials().get(selected).goal(view.side()))
             return "Для твоего сервера этот материал уже собран.";
+        var q=view.rows().get(selected).quota();
+        if (q!=null) return q.status()+(q.left()==0 && !q.changed()?" в 00:00 МСК":"");
         if (materials().get(selected).requiresZenith()) return "Отправь груз из МЭ-сети через собранный «Зенит».";
         if (amount == 0) return "В инвентаре нет подходящих предметов.";
         return "Выбранные предметы будут списаны из инвентаря.";
@@ -466,7 +470,8 @@ public final class ClientHubReactor extends Screen {
         int len = (readOnly() ? give : minus).getX()-x-18;
         if (readOnly()) {
             if (watch == null)
-                label(g,view.overall()==10000 ? "Проект завершён" : "Только просмотр",x+12,y+h-26,GREEN,len,false);
+                label(g,assembling() ? "Сбор завершён" : view.overall()==10000 ? "Проект завершён" : "Только просмотр",
+                        x+12,y+h-26,assembling()?GOLD:GREEN,len,false);
         } else {
             int stock = view.rows().get(selected).stock();
             label(g,compact ? "В наличии" : name(materials().get(selected)),x+12,y+h-33,TEXT,len,false);
@@ -552,7 +557,7 @@ public final class ClientHubReactor extends Screen {
         g.pose().popPose();
         label(g,server,right,top+13,view.side()==1?GOLD:BLUE,cell+1,true);
         if (overview && w>=450 && right-left>255) {
-            int finished = view.project().ordinal() + (view.overall()==10000?1:0);
+            int finished = view.project().ordinal() + (view.overall()==10000 && !pendingIgnition()?1:0);
             label(g, "Завершено  "+finished+" / "+HubReactorChain.ALL.size(),left+148,top+13,MUTED,116,false);
         }
     }
@@ -561,8 +566,20 @@ public final class ClientHubReactor extends Screen {
         return focus == HubReactorChain.REACTOR && launch != null;
     }
 
+    // At 100% a scheduled show (including a historical replay) arrives atomically in
+    // a Broadcast. A plain directory still awaits the hub's installation decision.
+    private boolean assembling() {
+        return launch == null && directory != null && directory.started()
+                && directory.current().project() == HubReactorChain.REACTOR && directory.current().overall() == 10000;
+    }
+
+    private boolean pendingIgnition() {
+        return assembling() || launch != null && launch.live();
+    }
+
     private float ignition() {
-        return hasLaunch() && launch.live() ? Math.max(0,launch.position()) / 1000f : -1;
+        if (assembling()) return 0;
+        return launch != null && launch.live() ? Math.max(0,launch.position()) / 1000f : -1;
     }
 
     private void watch() {
@@ -677,10 +694,11 @@ public final class ClientHubReactor extends Screen {
         int power = built ? 10000 : view.progress(0);
         g.enableScissor(left+2,top+32,left+rail-2,bottom-26);
         ClientHubReactorAtlas.scene(g,HubReactorChain.REACTOR,left+2,top+32,rail-4,bottom-top-58,
-                power,built ? 10000 : view.progress(1),(Util.getMillis()-started)/1000f,-1);
+                power,built ? 10000 : view.progress(1),(Util.getMillis()-started)/1000f,ignition());
         g.disableScissor();
         label(g,grid == null ? "Реактор" : "Цикл  "+(grid.round()+1),left+8,bottom-16,MUTED,rail-16,false);
-        String title = !built ? "Нужен реактор" : !live ? "Синхронизация" : switch (grid.phase()) {
+        String title = !built ? "Нужен реактор" : assembling() ? "Сборка в хабе" :
+                pendingIgnition() ? "Запуск реактора" : !live ? "Синхронизация" : switch (grid.phase()) {
             case VOTE -> "Голосование";
             case ACTIVE -> "Бонус активен";
             case CHARGE -> "Зарядка";
@@ -691,6 +709,7 @@ public final class ClientHubReactor extends Screen {
         String note;
         if (!built) note = "Завершите сбор на обоих серверах";
         else if (stale()) note = "Нет связи с сервером";
+        else if (assembling()) note = view.paused() ? "Сборка реактора на паузе" : "Материалы собраны. Ждём завершения сборки";
         else if (launch != null && launch.live()) note = "Дождитесь запуска реактора";
         else if (!live) note = "Обновляем состояние реактора";
         else note = switch (grid.phase()) {
@@ -700,7 +719,7 @@ public final class ClientHubReactor extends Screen {
             case CHARGE, SKIPPED -> "До нового голосования";
         };
         label(g,note,cols+3,top+19,MUTED,inner-6,false);
-        String footer = "Реактор питает Normal и Expert";
+        String footer = !built || pendingIgnition() ? "Голосование откроется после запуска реактора" : "Реактор питает Normal и Expert";
         if (live) {
             if (grid.phase() == Phase.VOTE) footer = ticks < votingUntil ? "Сохраняем голос…"
                     : ticks < voteNoticeUntil ? voteNotice : grid.mine() != null ? "Можно сменить выбор до конца голосования"
@@ -979,6 +998,10 @@ public final class ClientHubReactor extends Screen {
 
     private String stateText(HubReactorChain stage) {
         if (stale()) return "Нет связи";
+        if (assembling()) {
+            if (stage == HubReactorChain.REACTOR) return view.paused() ? "Монтаж на паузе" : "Ждём сборку";
+            if (stage == HubReactorChain.GATE) return "После запуска реактора";
+        }
         if (launch != null && launch.live()) {
             if (stage == HubReactorChain.REACTOR) return launch.status();
             if (stage == HubReactorChain.GATE) return "После запуска реактора";
@@ -994,6 +1017,8 @@ public final class ClientHubReactor extends Screen {
 
     private int stateColor(HubReactorChain stage) {
         if (stale()) return GOLD;
+        if (pendingIgnition() && stage == HubReactorChain.REACTOR) return GOLD;
+        if (pendingIgnition() && stage == HubReactorChain.GATE) return MUTED;
         return switch (directory.state(stage)) {
             case COMPLETE -> GREEN;
             case COLLECTING -> BLUE;
@@ -1008,7 +1033,8 @@ public final class ClientHubReactor extends Screen {
         int tint = stateColor(stage), mid = top+high/2, bx = l+6;
         int bg = chosen ? 0xff163557 : over ? 0xff172c46 : locked ? 0xff0d192b : 0xff10213a;
         if (stage.previous()!=null) g.fill(l+1,top-5,l+2,mid,locked?BORDER:tint);
-        if (stage.next()!=null) g.fill(l+1,mid,l+2,top+high, directory.state(stage)==HubReactorChain.State.COMPLETE ? GREEN:BORDER);
+        if (stage.next()!=null) g.fill(l+1,mid,l+2,top+high,
+                directory.state(stage)==HubReactorChain.State.COMPLETE && !pendingIgnition() ? GREEN:BORDER);
         box(g,l-1,mid-3,5,6,tint);
         box(g,bx,top,wide-6,high,chosen ? stage.tint : bg);
         if (chosen) box(g,bx+1,top+1,wide-8,high-2,bg);
@@ -1037,7 +1063,7 @@ public final class ClientHubReactor extends Screen {
         if (!hasLaunch())
             label(g,stale() || !opened ? stateText(focus) : stateText(focus)+(funded?"  ·  100%":""),
                     right-152,top+9,stateColor(focus),142,true);
-        else label(g,stateText(focus),l+10,top+9,GREEN,area-133,false);
+        else label(g,stateText(focus),l+10,top+9,stateColor(focus),area-133,false);
         var name = Component.literal(focus.title).withStyle(ClientHubTabFonts.heading());
         float scale = Math.min(small?1.18f:1.55f,(area-(hasLaunch()?134f:20f))/font.width(name));
         g.pose().pushPose();
@@ -1064,7 +1090,10 @@ public final class ClientHubReactor extends Screen {
         ClientHubReactorAtlas.scene(g,focus,l+1,upper,area-2,bottom-upper,a,b,(Util.getMillis()-started)/1000f,ignition());
         if (!small) {
             if (h>=310 && area>=280) {
-                var lines = font.split(Component.literal(focus.description).withStyle(ClientHubTabFonts.body()),area-20);
+                String description = focus==HubReactorChain.REACTOR && assembling()
+                        ? "Материалы собраны. Дроны завершат сборку в хабе, затем начнётся запуск и откроется голосование."
+                        : focus.description;
+                var lines = font.split(Component.literal(description).withStyle(ClientHubTabFonts.body()),area-20);
                 for (int i=0;i<Math.min(lines.size(),2);i++)
                     g.drawString(font,lines.get(i),l+10,bottom+4+11*i,MUTED,false);
             } else label(g,purpose(focus),l+10,(bottom+meter)/2-4,MUTED,area-20,false);
@@ -1078,7 +1107,8 @@ public final class ClientHubReactor extends Screen {
                 bar(g,pos,meter+20,wide,4,value,color);
             }
         } else {
-            String hint = focus==HubReactorChain.GATE && launch!=null && launch.live() ? "Сейчас · "+launch.status()
+            String hint = focus==HubReactorChain.GATE && assembling() ? "Ждём сборку реактора в хабе"
+                    : focus==HubReactorChain.GATE && launch!=null && launch.live() ? "Сейчас · "+launch.status()
                     : state==HubReactorChain.State.READY ? "Сбор откроет администрация хаба"
                     : "Сначала · "+focus.previous().title;
             label(g,hint,l+10,meter+10,stale()?MUTED:stateColor(focus),area-20,false);
@@ -1285,6 +1315,13 @@ public final class ClientHubReactor extends Screen {
     private final class Control extends AbstractButton {
         private final Runnable click;
         private final int row;
+        private Crazer.cubeofinterest.cointcoregto.HubReactorQuota.View shownQuota;
+
+        private void refreshQuota() {
+            shownQuota=view.rows().get(row).quota();
+            String extra=shownQuota==null?"":"\n"+shownQuota.hint();
+            setTooltip(Tooltip.create(Component.literal(description(materials().get(row))+extra)));
+        }
         Control(int x,int y,int width,int height,String label,Runnable click,int row) {
             super(x,y,width,height,Component.literal(label));
             this.click = click;
@@ -1295,6 +1332,8 @@ public final class ClientHubReactor extends Screen {
         @Override protected void updateWidgetNarration(NarrationElementOutput output) { defaultButtonNarrationText(output); }
 
         @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta) {
+            if (row>=0 && !expedition && !energy && !java.util.Objects.equals(shownQuota,view.rows().get(row).quota()))
+                refreshQuota();
             int left = getX(), top = getY(), middle = top+height/2;
             boolean over = active && isHoveredOrFocused();
             if (expedition && row >= 0) {

@@ -53,6 +53,8 @@ public final class HubReactorCommands {
                     if (service == null || !service.fresh()) return reply(source, "Ждём ответ общей базы.");
                     if (service.progress() == null || !service.progress().reactorBuilt())
                         return reply(source, "Запуск откроется после завершения сбора на Normal и Expert.");
+                    if (service.progress().waitingForSite())
+                        return reply(source, "Материалы собраны. Трансляция откроется, когда хаб подтвердит готовность реактора.");
                     if (service.views.watch(source.getPlayerOrException(), service)) return 1;
                     return reply(source, "Для просмотра запуска обнови клиент GTO.");
                 }))
@@ -188,6 +190,9 @@ public final class HubReactorCommands {
             reply(source, mat.label()+"  §b"+plan.total(0,i)+"/"+mat.normal()+"  §6"+plan.total(1,i)+"/"+mat.expert());
         }
         if (plan.reactorBuilt()) {
+            if (plan.waitingForSite())
+                return reply(source, site.paused() ? "Сборка реактора на паузе." :
+                        "Материалы собраны. Ждём готовности реактора в хабе. Голосование откроется после запуска.");
             if (plan.launching())
                 return reply(source, "Трансляция в меню · " + HubReactorLaunch.status(plan.launch.position()) + " · /project watch");
             reply(source, "Повтор запуска реактора · /project watch");

@@ -15,6 +15,42 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HubReactorLaunchTest {
+    @Test void finalReceiptWaitsEvenAcrossServerRestartsUntilTheHubReleasesIt() {
+        UUID run = UUID.randomUUID();
+        var plan = new HubReactorPlan(Site.gui(run, true, false), "n", "e");
+        for (String node : List.of("n", "e"))
+            for (Material m : Material.values()) plan.credit(node, m, plan.goal(m));
+        plan.launch = fromReceipt(0, 1_800_000_000_000L, -3L, "§1Orion", 1);
+        assertTrue(plan.waitingForSite());
+        assertTrue(plan.launching());
+        assertFalse(plan.showScheduled());
+        assertFalse(plan.canAdvance(HubReactorChain.GATE));
+        assertEquals(-COUNTDOWN, plan.launch.position(Long.MAX_VALUE));
+        assertThrows(IllegalStateException.class, () -> Broadcast.of(data(true,true),false,plan.launch));
+        var other = fromReceipt(0, 1_800_000_000_000L + 86_400_000, 99L, "Orion", 1);
+        assertEquals(plan.launch, other);
+
+        long now = System.nanoTime();
+        plan.launch = fromReceipt(450000 + SYNC_LEAD, 450000, now, "Orion", 1);
+        assertFalse(plan.waitingForSite());
+        assertTrue(plan.showScheduled());
+        assertEquals(-SYNC_LEAD, plan.launch.position(now));
+        assertFalse(plan.canAdvance(HubReactorChain.GATE));
+        plan.launch = fromReceipt(450000 + SYNC_LEAD, 450000 + SYNC_LEAD + DURATION, now, "Orion", 1);
+        assertFalse(plan.launching());
+        assertTrue(plan.canAdvance(HubReactorChain.GATE));
+    }
+
+    @Test void aPausedDemoWaitingForConstructionCanBeResetAfterDismantling() {
+        var plan = new HubReactorPlan(Site.gui(UUID.randomUUID(), true, true), "n", "e");
+        for (String node : List.of("n", "e"))
+            for (Material m : Material.values()) plan.credit(node, m, plan.goal(m));
+        plan.launch = fromReceipt(0, 500000, 123, "A", 0);
+        assertTrue(plan.canResetDemo());
+        plan.launch = fromReceipt(500000 + SYNC_LEAD, 500000, System.nanoTime(), "A", 0);
+        assertFalse(plan.canResetDemo());
+    }
+
     @Test void databaseControlsStartAcrossDifferentNodeClocksAndRestarts() {
         var before = at(500000,320000,8000000000L,"§1Orion\n",1);
         assertEquals("Orion",before.player());

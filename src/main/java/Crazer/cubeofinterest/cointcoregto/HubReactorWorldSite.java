@@ -43,6 +43,7 @@ final class HubReactorWorldSite extends SavedData {
     private long ceremonyShift;
     private HubReactorNotice result;
     private boolean paused, removing, incompatible, commissioned;
+    private boolean verified;
     private boolean occupied;
     private CompoundTag original;
     private int cursor, normal, expert;
@@ -211,6 +212,11 @@ final class HubReactorWorldSite extends SavedData {
             reply(player,null,status());
             return;
         }
+        if (req.action()!=Action.STATUS && (service.releasingLaunch()
+                || plan!=null && plan.showScheduled() && (run==null || boundTo(plan.run)))) {
+            reply(player,null,"Идёт запуск реактора. Дождись окончания показа.");
+            return;
+        }
         if (run!=null) {
             if (req.action()!=Action.STATUS) {
                 if (proof==null || !proof.accepts(req,run,true,tick)) {
@@ -284,7 +290,7 @@ final class HubReactorWorldSite extends SavedData {
         run=null;
         center=BlockPos.ZERO;
         turns=normal=expert=cursor=0;
-        paused=removing=occupied=commissioned=false;
+        paused=removing=occupied=commissioned=verified=false;
         issue=obstruction="";
         nextWork=0;
         permits.clear();
@@ -301,6 +307,11 @@ final class HubReactorWorldSite extends SavedData {
     }
 
     boolean bound() { return run!=null; }
+    boolean boundTo(UUID id) { return id.equals(run); }
+
+    boolean readyForLaunch() {
+        return verified && !incompatible && !removing && !paused && last.built();
+    }
 
     boolean unfinished(UUID id) {
         return id.equals(run) && !removing && !incompatible && owned.cardinality()<shell.parts.size();
@@ -391,14 +402,16 @@ final class HubReactorWorldSite extends SavedData {
         boolean active=run!=null && project!=null && !removing;
         boolean ready=active && normal==10000 && expert==10000 && owned.cardinality()==shell.parts.size();
         int at=ready ? (project.launch==null ? HubReactorLaunch.DURATION : Math.max(-1,project.launch.position())) : -1;
-        // The physical ceremony belongs to this installation. The SQL broadcast and rewards
-        // keep their own clock, even when the last material arrived several shifts ago.
-        if (ready && building && !commissioned) {
+        // A newly placed last block is authoritative. After a reload, validate the saved
+        // mask against loaded chunks before releasing any pending launch.
+        if (ready && building) verified=true;
+        if (ready && verified && !ceremony && (!commissioned || project.launching())) {
             commissioned=true;
             ceremony=true;
             ceremonyShift=project.site.demo()?0:service.shift.start();
             setDirty();
-            if (!project.site.demo() || at>=0) localIgnition=tick;
+            // Only a new installation of an already launched project gets a local replay.
+            if (at>=HubReactorLaunch.DURATION) localIgnition=tick;
         }
         if (ready && localIgnition>=0)
             at=(int)Math.min(HubReactorLaunch.DURATION,(tick-localIgnition)*50);
@@ -454,6 +467,7 @@ final class HubReactorWorldSite extends SavedData {
                 }
                 issue=obstruction;
                 obstruction="";
+                verified=!removing && owned.cardinality()==shell.parts.size() && issue.isEmpty();
                 nextWork=tick+(issue.isEmpty()?100:20);
                 if (!removing && !issue.isEmpty()) builders.suppliesChanged();
                 return;
@@ -481,6 +495,7 @@ final class HubReactorWorldSite extends SavedData {
             }
             if (ours) {
                 owned.clear(i);
+                verified=false;
                 setDirty();
             }
             if (!removing && part.earned(normal,expert))

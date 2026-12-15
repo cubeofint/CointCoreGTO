@@ -2,10 +2,22 @@ package Crazer.cubeofinterest.cointcoregto;
 
 import java.util.concurrent.TimeUnit;
 
-/** Only the final receipt schedules ignition. Each node anchors database time to its monotonic clock. */
-public record HubReactorLaunch(long zeroNanos, String player, int side) {
+/** The last receipt reserves one launch. The hub releases it when the site is ready. */
+public record HubReactorLaunch(long zeroNanos, String player, int side, boolean waiting) {
     public static final int COUNTDOWN = 180_000;
     public static final int DURATION = 24_000;
+    // Give the other nodes a full poll (three seconds) before the shared show begins.
+    static final int SYNC_LEAD = 4_000;
+
+    public HubReactorLaunch(long zeroNanos, String player, int side) {
+        this(zeroNanos, player, side, false);
+    }
+
+    static HubReactorLaunch fromReceipt(long startsMs, long databaseMs, long nowNanos, String player, int side) {
+        // Zero in storage is an interlock, never a Unix epoch or an advancing countdown.
+        return startsMs == 0 ? new HubReactorLaunch(0, new HubReactorPlan.Author(player, null, "").name(), side, true)
+                : at(startsMs, databaseMs, nowNanos, player, side);
+    }
 
     static HubReactorLaunch at(long startsMs, long databaseMs, long nowNanos, String player, int side) {
         long offset = Math.max(-COUNTDOWN, Math.min(DURATION, databaseMs - startsMs));
@@ -14,6 +26,7 @@ public record HubReactorLaunch(long zeroNanos, String player, int side) {
     }
 
     int position(long nowNanos) {
+        if (waiting) return -COUNTDOWN;
         long elapsed = TimeUnit.NANOSECONDS.toMillis(nowNanos - zeroNanos);
         return (int)Math.max(-COUNTDOWN, Math.min(DURATION, elapsed));
     }

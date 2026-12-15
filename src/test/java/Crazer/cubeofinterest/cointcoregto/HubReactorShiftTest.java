@@ -53,7 +53,7 @@ class HubReactorShiftTest {
             }
             assertEquals(total,placed.cardinality());
             assertEquals(HubReactorConstruction.SHIFT_WORK,ticks);
-            assertTrue(ticks*50+HubReactorLaunch.DURATION<300000);
+            assertTrue(ticks*50+HubReactorLaunch.SYNC_LEAD+HubReactorLaunch.DURATION<300000);
         }
     }
 }

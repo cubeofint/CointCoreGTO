@@ -44,6 +44,14 @@ public final class HubReactorNetwork {
     private static final SimpleChannel LAUNCH = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":project_launch"), () -> VERSION,
             HubReactorNetwork::compatible, HubReactorNetwork::compatible);
+    // Older clients keep the v1 layouts. The SQL limit applies to every version.
+    private static final SimpleChannel DAILY = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":project_daily"), () -> VERSION,
+            HubReactorNetwork::compatible, HubReactorNetwork::compatible);
+
+    static boolean supportsDaily(ServerPlayer player) {
+        return DAILY.isRemotePresent(player.connection.connection);
+    }
 
     private HubReactorNetwork() {}
 
@@ -66,10 +74,25 @@ public final class HubReactorNetwork {
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             LAUNCH.registerMessage(0, Broadcast.class, Broadcast::encode, Broadcast::decode, HubReactorNetwork::launch,
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            DAILY.registerMessage(0, Directory.class, Directory::encode, Directory::decode, HubReactorNetwork::directory,
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            DAILY.registerMessage(1, Broadcast.class, Broadcast::encode, Broadcast::decode, HubReactorNetwork::launch,
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         });
     }
 
-    public record Row(int normal, int expert, int stock) {
+    static final class DailyWire {
+        static void write(FriendlyByteBuf b,HubReactorQuota.View q) {
+            b.writeVarInt(q.used()).writeVarInt(q.limit()).writeByte(q.percent()).writeBoolean(q.team()).writeBoolean(q.changed());
+        }
+
+        static HubReactorQuota.View read(FriendlyByteBuf b) {
+            return new HubReactorQuota.View(b.readVarInt(),b.readVarInt(),b.readUnsignedByte(),b.readBoolean(),b.readBoolean());
+        }
+    }
+
+    public record Row(int normal, int expert, int stock, HubReactorQuota.View quota) {
+        public Row(int normal,int expert,int stock) { this(normal,expert,stock,null); }
         public int amount(int side) { return side == 0 ? normal : expert; }
     }
 
@@ -108,7 +131,8 @@ public final class HubReactorNetwork {
         public int limit(int index) {
             if (side < 0 || paused || !online) return 0;
             Row r = rows.get(index);
-            return Math.min(64, Math.min(r.stock, rules.bill(project).get(index).goal(side) - r.amount(side)));
+            return Math.min(r.quota==null?64:Math.min(64,r.quota.left()),
+                    Math.min(r.stock, rules.bill(project).get(index).goal(side) - r.amount(side)));
         }
 
         void encode(FriendlyByteBuf b) {
@@ -119,7 +143,8 @@ public final class HubReactorNetwork {
                 b.writeByte(127);
                 b.writeUtf(rules.serialize(),HubReactorRules.MAX_BYTES);
             }
-            b.writeByte(side);
+            boolean daily=rows.stream().anyMatch(r->r.quota!=null);
+            b.writeByte(daily?side+16:side);
             b.writeBoolean(demo);
             b.writeBoolean(paused);
             b.writeBoolean(online);
@@ -127,6 +152,7 @@ public final class HubReactorNetwork {
                 b.writeVarInt(r.normal);
                 b.writeVarInt(r.expert);
                 b.writeVarInt(r.stock);
+                if (daily) b.writeNullable(r.quota,DailyWire::write);
             }
             b.writeUtf(blocked, 192);
             b.writeUtf(notice, 192);
@@ -145,9 +171,12 @@ public final class HubReactorNetwork {
                 config=HubReactorRules.parse(b.readUtf(HubReactorRules.MAX_BYTES));
                 side=b.readByte();
             }
+            boolean daily=side==16 || side==17;
+            if (daily) side-=16;
             boolean demo = b.readBoolean(), paused = b.readBoolean(), online = b.readBoolean();
             List<Row> rows = new ArrayList<>();
-            for (var ignored:(config==null?HubReactorRules.defaults(demo):config).bill(project)) rows.add(new Row(b.readVarInt(), b.readVarInt(), b.readVarInt()));
+            for (var ignored:(config==null?HubReactorRules.defaults(demo):config).bill(project))
+                rows.add(new Row(b.readVarInt(), b.readVarInt(), b.readVarInt(),daily?b.readNullable(DailyWire::read):null));
             return new Frame(id, seq, open, side, demo, paused, online, rows, b.readUtf(192), b.readUtf(192),project,
                     config==null?HubReactorRules.defaults(demo):config);
         }
@@ -207,6 +236,7 @@ public final class HubReactorNetwork {
                 throw new DecoderException("Invalid reactor launch");
         }
         static Broadcast of(Directory data, boolean watch, HubReactorLaunch launch) {
+            if (launch != null && launch.waiting()) throw new IllegalStateException("Reactor is awaiting construction");
             return launch == null ? new Broadcast(data,watch,HubReactorLaunch.DURATION,"",0)
                     : new Broadcast(data,watch,launch.position(),launch.player(),launch.side());
         }
@@ -600,19 +630,22 @@ public final class HubReactorNetwork {
             int side = service.settings.lobby() ? -1 : service.settings.defaultGame().equals(service.settings.node()) ? 0 : 1;
             List<Row> rows = new ArrayList<>();
             var bill=plan==null?HubReactorRules.defaults(false).bill(HubReactorChain.REACTOR):plan.rows;
+            var author=service.contributor(player);
+            boolean daily=author!=null && supportsDaily(player);
             for (int i=0;i<bill.size();i++) {
                 var m=bill.get(i);
                 int count = side < 0 || plan == null ? 0 : HubReactorEscrow.stock(player, m).count();
-                rows.add(plan == null ? new Row(0,0,0) : new Row(plan.total(0, i), plan.total(1, i), count));
+                rows.add(plan == null ? new Row(0,0,0) : new Row(plan.total(0, i), plan.total(1, i), count,
+                        daily?service.quota(player.getUUID(),author,i):null));
             }
             var frame = new Frame(w.token, w.sequence, open, side, plan != null && plan.site.demo(), plan == null || plan.site.paused(),
                     service.fresh(), rows, service.blocked(player), text, plan == null ? HubReactorChain.REACTOR : plan.project,
                     plan==null ? HubReactorRules.defaults(false) : plan.rules);
-            if (plan != null && plan.reactorBuilt() && LAUNCH.isRemotePresent(player.connection.connection))
-                LAUNCH.send(PacketDistributor.PLAYER.with(() -> player),
+            if (plan != null && plan.reactorBuilt() && !plan.waitingForSite() && LAUNCH.isRemotePresent(player.connection.connection))
+                (daily?DAILY:LAUNCH).send(PacketDistributor.PLAYER.with(() -> player),
                         Broadcast.of(new Directory(frame, true, w.archive, replaces), watch, plan.launch));
             else if (CHAIN.isRemotePresent(player.connection.connection))
-                CHAIN.send(PacketDistributor.PLAYER.with(() -> player), new Directory(frame, plan != null, w.archive, replaces));
+                (daily?DAILY:CHAIN).send(PacketDistributor.PLAYER.with(() -> player), new Directory(frame, plan != null, w.archive, replaces));
             else if (frame.project() == HubReactorChain.REACTOR)
                 CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), frame);
             if (plan != null && plan.reactorBuilt() && HubReactorGridNetwork.supported(player.connection.connection))

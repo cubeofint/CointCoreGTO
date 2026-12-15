@@ -89,6 +89,7 @@ final class HubReactorStore {
         HubReactorExpeditionStore.initialize(db);
         HubReactorFreightStore.initialize(db);
         HubReactorRulesStore.initialize(db);
+        HubReactorQuotaStore.initialize(db);
         ready = true;
     }
 
@@ -138,7 +139,7 @@ final class HubReactorStore {
     HubReactorPlan startGui(boolean demo) throws SQLException {
         return transaction(db -> {
             var old = read(db, true);
-            if (old != null && (!old.site.paused() || !old.site.demo() || old.launching() || (demo && old.site.gui())))
+            if (old != null && (!old.site.paused() || !old.site.demo() || old.showScheduled() || (demo && old.site.gui())))
                 throw new SQLException("Cannot replace active project");
             if (!demo) rules.startFull(db);
             try (PreparedStatement p = db.prepareStatement("""
@@ -208,18 +209,26 @@ final class HubReactorStore {
 
     HubReactorPlan read() throws SQLException { return transaction(db -> read(db, false)); }
 
-    record Poll(HubReactorPlan plan, HubReactorNotice notice, SQLException noticeFailure) {}
+    record Poll(HubReactorPlan plan, HubReactorNotice notice, SQLException noticeFailure, HubReactorQuota quota) {}
 
     Poll poll(boolean lobby) throws SQLException {
+        return poll(lobby,null);
+    }
+
+    Poll poll(boolean lobby, String node) throws SQLException {
         try (Connection db = connections.open()) {
-            var plan = transaction(db, c -> read(c, false));
-            if (lobby || plan == null || !plan.site.gui()) return new Poll(plan, null, null);
+            var snapshot = transaction(db, c -> {
+                var p=read(c,false);
+                return new Poll(p,null,null,lobby?null:HubReactorQuotaStore.read(c,p,node,null));
+            });
+            var plan = snapshot.plan();
+            if (lobby || plan == null || !plan.site.gui()) return snapshot;
             // Reuse the normal poll connection. An optional notice must not stall project progress.
             try {
                 db.setAutoCommit(true);
-                return new Poll(plan, notices.read(db, plan.run), null);
+                return new Poll(plan, notices.read(db, plan.run), null, snapshot.quota());
             } catch (SQLException error) {
-                return new Poll(plan, null, error);
+                return new Poll(plan, null, error, snapshot.quota());
             }
         }
     }
@@ -346,10 +355,33 @@ final class HubReactorStore {
             q.setString(1, plan.run.toString());
             try (var r = q.executeQuery()) {
                 if (!r.next()) return null;
-                return HubReactorLaunch.at(r.getLong(1), r.getLong(2), System.nanoTime(), r.getString(3),
+                return HubReactorLaunch.fromReceipt(r.getLong(1), r.getLong(2), System.nanoTime(), r.getString(3),
                         plan.side(r.getString(4)));
             }
         }
+    }
+
+    // The hub alone knows which installation belongs to this run. Recheck under the same lock
+    // as deliveries and admin actions. A retry or stale callback cannot restart the countdown.
+    HubReactorPlan releaseLaunch(UUID run, boolean installed) throws SQLException {
+        return transaction(db -> {
+            var plan = read(db, true);
+            if (plan == null || !plan.run.equals(run) || !plan.waitingForSite() || plan.site.paused()) return plan;
+            try (var p = db.prepareStatement("""
+                    UPDATE coint_gto_project_launch l
+                    JOIN coint_gto_reactor_delivery d ON d.operation_id=l.operation_id AND d.project_id=l.run_id
+                    SET l.starts_ms=UNIX_TIMESTAMP(IF(?,CURRENT_TIMESTAMP(3),d.recorded_at))*1000 + ?
+                    WHERE l.run_id=? AND l.starts_ms=0
+                    """)) {
+                p.setBoolean(1, installed);
+                p.setInt(2, installed ? HubReactorLaunch.SYNC_LEAD : HubReactorLaunch.COUNTDOWN);
+                p.setString(3, run.toString());
+                if (p.executeUpdate() != 1) throw new SQLException("Launch receipt changed");
+            }
+            plan.launch = readLaunch(db, plan);
+            if (plan.launch == null || plan.launch.waiting()) throw new SQLException("Launch was not scheduled");
+            return plan;
+        });
     }
 
     private boolean archivedDemo(Connection db, UUID id) throws SQLException {
@@ -397,7 +429,9 @@ final class HubReactorStore {
                 }
             }
             // Refund a late, uncommitted hand-in from an earlier stage on the original node.
-            int accepted = current ? plan.accept(op) : expedition ? HubReactorExpeditionStore.accept(db,plan,op) : 0;
+            var quota = current ? HubReactorQuotaStore.read(db,plan,op.node(),op) : null;
+            int accepted = current ? HubReactorQuotaStore.accept(db,plan,op,quota)
+                    : expedition ? HubReactorExpeditionStore.accept(db,plan,op) : 0;
             try (PreparedStatement p = db.prepareStatement("""
                     INSERT INTO coint_gto_reactor_delivery
                     (operation_id, project_id, node_id, player_uuid, item_id, requested, accepted) VALUES (?,?,?,?,?,?,?)
@@ -428,18 +462,17 @@ final class HubReactorStore {
                 if (current && plan.site.gui() && plan.project == HubReactorChain.REACTOR && plan.complete()) {
                     try (var p = db.prepareStatement("""
                             INSERT INTO coint_gto_project_launch (run_id, operation_id, starts_ms)
-                            VALUES (?,?,UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3))*1000 + ?)
+                            VALUES (?,?,0)
                             """)) {
                         p.setString(1, plan.run.toString());
                         p.setString(2, op.id().toString());
-                        p.setInt(3, HubReactorLaunch.COUNTDOWN);
                         p.executeUpdate();
                     }
                     plan.launch = readLaunch(db, plan);
                     if (plan.launch == null) throw new SQLException("Missing launch receipt");
                 }
             }
-            return new Result(accepted, plan, expedition);
+            return new Result(accepted, plan, expedition, quota);
         });
     }
 }

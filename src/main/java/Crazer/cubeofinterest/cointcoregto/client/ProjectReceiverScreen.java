@@ -401,9 +401,14 @@ public final class ProjectReceiverScreen extends Screen {
         }
         if (data.running()) return "Ожидание следующего рейса";
         if (!data.canSend() || entries.isEmpty() || !data.notice().isEmpty() && amount.isEmpty()) return data.notice();
-        if (selected().left()==0) return "Эта квота закрыта.";
+        var q=selected().quota();
+        if (q!=null && q.changed()) return q.status();
+        if (q!=null && q.left()==0) return "Квота сдана · завтра "+q.tomorrow()+"% с 00:00 МСК";
+        if (selected().left()==0) return "Материал собран.";
+        if (q!=null && amount.isBlank()) return q.status();
         if (selected().stock()==0) return "Ресурса нет в МЭ-сети.";
         if (!freight.containsKey(index) && freight.size()>=data.tier().slots()) return "Список заполнен.";
+        if (parse(amount)>totalLimit()) return "Доступно до "+num(totalLimit())+selected().unit();
         if ((!amount.isBlank() || !rate.isBlank()) && draft()==null) return "Проверь лимит, количество и повторы.";
         return (automatic?"Всего / за рейс":"За рейс")+"  ·  до "+num(capacity())+selected().unit();
     }
@@ -439,7 +444,7 @@ public final class ProjectReceiverScreen extends Screen {
             int col=Math.min(105,(w-32)/3);
             text(g,"Груз   "+freight.size()+" / "+tier.slots()+"    ·    "+tier.ticks()/20+" с",x+15,y+48,w-31-2*col,TEXT);
             text(g,"В МЭ-сети",right-2*col,y+48,col,BLUE);
-            text(g,"Осталось",right-col,y+48,col,GOLD);
+            text(g,!entries.isEmpty() && selected().quota()!=null?"На сегодня":"Осталось",right-col,y+48,col,GOLD);
             if (entries.isEmpty()) text(g,"Нет доступных отправок.",x+18,y+69,w-36,MUTED);
             int margin=entries.size()>rows?107:12;
             if (margin==107) text(g,(first/rows+1)+" / "+((entries.size()+rows-1)/rows),x+38,base-20,40,TEXT);
@@ -458,7 +463,8 @@ public final class ProjectReceiverScreen extends Screen {
             this.i=i;
             var r=data.rows().get(i);
             setTooltip(Tooltip.create(Component.literal((r.cargo()?"Экспедиция":data.title())+" · "+getMessage().getString()
-                    +"\n"+HubReactorMaterial.registryId(r.id())+"\nВ МЭ-сети  "+num(r.stock())+r.unit())));
+                    +"\n"+HubReactorMaterial.registryId(r.id())+"\nВ МЭ-сети  "+num(r.stock())+r.unit()
+                    +(r.quota()==null?"":"\n"+r.quota().hint()))));
         }
         @Override public void onPress() {
             if (timeout==0 && index!=i) {select(i);}
@@ -472,7 +478,8 @@ public final class ProjectReceiverScreen extends Screen {
             if (freight.containsKey(i)) g.fill(l+1,top+3,l+4,top+21,GREEN);
             text(g,(freight.containsKey(i)?"✓ ":"")+(row.cargo()?"↗ ":"")+e.name(),l+26,top+8,getWidth()-2*col-30,i==index?TEXT:MUTED);
             text(g,num(row.stock()),right-2*col,top+8,col-6,BLUE);
-            text(g,row.left()==0?"Собрано":num(row.left())+(HubReactorMaterial.liquid(row.id())?" мБ":""),right-col,top+8,col-4,row.left()==0?GREEN:GOLD);
+            boolean daily=row.quota()!=null && row.quota().left()==0;
+            text(g,daily?"До 00:00":row.left()==0?"Собрано":num(row.left())+(HubReactorMaterial.liquid(row.id())?" мБ":""),right-col,top+8,col-4,row.left()==0?GREEN:GOLD);
         }
         @Override protected void updateWidgetNarration(NarrationElementOutput out) { defaultButtonNarrationText(out); }
     }

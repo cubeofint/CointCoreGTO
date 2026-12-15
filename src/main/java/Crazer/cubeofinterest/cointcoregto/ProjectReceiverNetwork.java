@@ -107,7 +107,8 @@ public final class ProjectReceiverNetwork {
         }
     }
 
-    public record Row(String id,int left,long stock,boolean cargo) {
+    public record Row(String id,int left,long stock,boolean cargo,HubReactorQuota.View quota) {
+        public Row(String id,int left,long stock,boolean cargo) { this(id,left,stock,cargo,null); }
         public Row {
             if (!HubReactorMaterial.resource(id) || left<0 || left>HubReactorRules.CAP || stock<0)
                 throw new DecoderException("Invalid receiver row");
@@ -163,8 +164,12 @@ public final class ProjectReceiverNetwork {
                 throw new DecoderException("Invalid ME panel");
         }
         void encode(FriendlyByteBuf b) {
-            b.writeBlockPos(pos).writeUUID(token).writeUtf(title,80).writeByte(side).writeByte(rows.size());
-            for (var row:rows) b.writeUtf(row.id,128).writeVarInt(row.left).writeVarLong(row.stock).writeBoolean(row.cargo);
+            boolean daily=rows.stream().anyMatch(r->r.quota!=null);
+            b.writeBlockPos(pos).writeUUID(token).writeUtf(title,80).writeByte(daily?side+16:side).writeByte(rows.size());
+            for (var row:rows) {
+                b.writeUtf(row.id,128).writeVarInt(row.left).writeVarLong(row.stock).writeBoolean(row.cargo);
+                if (daily) b.writeNullable(row.quota,HubReactorNetwork.DailyWire::write);
+            }
             b.writeUtf(notice,192).writeBoolean(canSend);
             b.writeUtf(refund,128).writeVarInt(units).writeByte(tier.ordinal()).writeShort(flightTicks).writeBoolean(owner);
             b.writeNullable(manifest,(buf,value)->value.encode(buf));
@@ -178,7 +183,10 @@ public final class ProjectReceiverNetwork {
             int side=b.readByte(),size=b.readUnsignedByte();
             if (size>HubReactorMaterial.LIMIT*2) throw new DecoderException("Too many receiver rows");
             var rows=new ArrayList<Row>();
-            for(int i=0;i<size;i++) rows.add(new Row(b.readUtf(128),b.readVarInt(),b.readVarLong(),b.readBoolean()));
+            boolean daily=side==16 || side==17;
+            if (daily) side-=16;
+            for(int i=0;i<size;i++) rows.add(new Row(b.readUtf(128),b.readVarInt(),b.readVarLong(),b.readBoolean(),
+                    daily?b.readNullable(HubReactorNetwork.DailyWire::read):null));
             String notice=b.readUtf(192);
             boolean canSend=b.readBoolean();
             String refund=b.readUtf(128);

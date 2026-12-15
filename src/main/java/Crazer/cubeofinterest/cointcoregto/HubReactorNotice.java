@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** A short-lived description of the actual hub installation, separate from the GUI launch. */
+/** A short-lived description of the actual hub installation, including the shared launch. */
 record HubReactorNotice(UUID run, long center, long shift, Phase phase, long expires) {
     enum Phase { INVITE, BUILDING, FINAL, ASSEMBLED, IGNITION, ONLINE }
     static final long INVITE_MS = 120_000L, LIVE_MS = 20_000L, RESULT_MS = 300_000L;

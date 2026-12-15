@@ -82,7 +82,9 @@ final class HubReactorAdmin {
         var labels=new ArrayList<String>();
         String status=p==null ? "Сбор ещё не запущен" : (p.site.demo()?"Демо":"Сезон")+"  /  "+p.project.title+
                 "  ·  "+p.overall()/100+"%"+(p.site.paused()?"  ·  Пауза":"");
-        if (p==null || !demo && p.site.demo() && p.site.paused() && !p.launching()) {
+        if (p!=null && p.waitingForSite()) status+="  ·  Ждём сборку";
+        if (p==null || !demo && p.site.demo() && p.site.paused() && !p.showScheduled()
+                && !(p.waitingForSite() && service.installation!=null && service.installation.boundTo(p.run))) {
             actions.add(Action.START);
             labels.add(demo?"Запустить демо":"Запустить сезон");
         } else if (p.site.demo()==demo && p.site.gui()) {

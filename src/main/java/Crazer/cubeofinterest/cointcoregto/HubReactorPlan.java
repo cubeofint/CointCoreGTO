@@ -88,7 +88,8 @@ public final class HubReactorPlan {
         }
     }
 
-    record Result(int accepted, HubReactorPlan progress, boolean expedition) {
+    record Result(int accepted, HubReactorPlan progress, boolean expedition, HubReactorQuota quota) {
+        Result(int accepted, HubReactorPlan progress, boolean expedition) { this(accepted,progress,expedition,null); }
         Result(int accepted, HubReactorPlan progress) { this(accepted,progress,false); }
     }
 
@@ -123,6 +124,14 @@ public final class HubReactorPlan {
         return project == HubReactorChain.REACTOR && launch != null && launch.position() < HubReactorLaunch.DURATION;
     }
 
+    boolean waitingForSite() {
+        return project == HubReactorChain.REACTOR && launch != null && launch.waiting();
+    }
+
+    boolean showScheduled() {
+        return launching() && !waitingForSite();
+    }
+
     boolean reactorBuilt() {
         return site.gui() && (previous != null || complete());
     }
@@ -137,7 +146,7 @@ public final class HubReactorPlan {
     }
 
     boolean canResetDemo() {
-        if (!site.gui() || !site.demo() || !site.paused() || launching()) return false;
+        if (!site.gui() || !site.demo() || !site.paused() || showScheduled()) return false;
         if (previous != null) return true;
         // A small delivery can still display as 0% for custom quotas.
         for (int[] side : amounts) for (int count : side) if (count > 0) return true;
@@ -180,10 +189,14 @@ public final class HubReactorPlan {
     }
 
     int accept(Delivery delivery) {
+        return accept(delivery,delivery.amount());
+    }
+
+    int accept(Delivery delivery,int allowance) {
         if (!site.id().equals(delivery.project())) throw new IllegalArgumentException("Different project");
         int i=delivery.index(rows);
         if (site.paused() || i<0) return 0;
-        int take=Math.min(delivery.amount(),remaining(side(delivery.node()),i));
+        int take=Math.min(allowance,Math.min(delivery.amount(),remaining(side(delivery.node()),i)));
         credit(delivery.node(),i,take);
         return take;
     }
