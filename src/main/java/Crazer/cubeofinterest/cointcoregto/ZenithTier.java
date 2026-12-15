@@ -1,6 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto;
 
-/** Indices are also stored in the port's in-flight snapshot. Limits are per cargo line. */
+/** In-flight snapshots store ordinals. Sections share one payload in addition to their volume limits. */
 public enum ZenithTier {
     LUV("LuV", 600, 1, 1_024, 1_000_000, 0x13dfff),
     ZPM("ZPM", 600, 1, 4_096, 2_000_000, 0x40ff9c),
@@ -33,6 +33,16 @@ public enum ZenithTier {
     public int color() { return color; }
     public boolean automatic() { return ordinal() >= UEV.ordinal(); }
     public int capacity(String id) { return HubReactorMaterial.liquid(id) ? fluid : items; }
+
+    // Thousandths of a unit keep partial buckets exact, including across several lines.
+    public long payload() { return items * 1_000L; }
+    public static long mass(String resource, int weight, int amount) {
+        return (long) weight * amount * (HubReactorMaterial.liquid(resource) ? 1L : 1_000L);
+    }
+    public int loadLimit(String resource, int weight, long used) {
+        if (used < 0 || used >= payload()) return 0;
+        return (int) Math.min(capacity(resource), (payload() - used) / mass(resource, weight, 1));
+    }
     public static ZenithTier at(int index) {
         return index >= 0 && index < TIERS.length ? TIERS[index] : null;
     }

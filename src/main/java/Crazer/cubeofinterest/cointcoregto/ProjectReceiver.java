@@ -440,7 +440,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                 State state=authorization!=null ? (waiting ? State.WAITING : State.ACTIVE)
                         : reason.isEmpty() ? State.PAUSED : State.BLOCKED;
                 manifest=new Manifest(state,series.tier(),series.parcels().stream()
-                        .map(p->new Pending(p.actual(),p.left(),p.rate())).toList());
+                        .map(p->new Pending(p.actual(),p.left(),p.rate(),p.requirement().weight())).toList());
                 blocked=switch (state) {
                     case PAUSED -> pauseReason.isEmpty()?"Серия приостановлена.":pauseReason;
                     case BLOCKED -> reason;
@@ -468,7 +468,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                     int left=plan.remaining(side,i);
                     var l=line(grid,m,plan.site.id(),q==null?left:Math.min(left,q.left()));
                     lines.add(l);
-                    rows.add(new Row(l.actual,l.left,l.stock,false,daily?q:null));
+                    rows.add(new Row(l.actual,l.left,l.stock,false,daily?q:null,m.weight()));
                 }
                 var cargo=core.expeditions.panel(player.getUUID());
                 if (cargo!=null && cargo.phase()==HubReactorExpedition.Phase.LOAD) {
@@ -476,7 +476,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                         var m=cargo.rules().bill(cargo.route()).get(i);
                         var l=line(grid,m,cargo.mission(),cargo.remaining(plan.site.demo(),side,i));
                         lines.add(l);
-                        rows.add(new Row(l.actual,l.left,l.stock,true));
+                        rows.add(new Row(l.actual,l.left,l.stock,true,null,m.weight()));
                     }
                 }
             }
@@ -580,6 +580,8 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             var plan=core.progress();
             int side=plan.side(core.settings.node());
             if (!plan.site.gui() || side<0) return "Нет активного проекта.";
+            String problem=series.weightProblem(plan);
+            if (!problem.isEmpty()) return problem;
             var author=HubReactorTeams.capture(player);
             for (var parcel:series.parcels())
                 if (allowance(core,player,plan,side,parcel,author)>0) return "";
@@ -629,6 +631,11 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             if (plan==null || !plan.site.gui() || plan.side(core.settings.node())<0) {
                 if (repeat) pause("Нет активного проекта.");
                 return "Нет активного проекта.";
+            }
+            String problem=trip.weightProblem(plan);
+            if (!problem.isEmpty()) {
+                if (repeat) pause(problem);
+                return problem;
             }
             int side=plan.side(core.settings.node());
             var source=IActionSource.ofPlayer(player,this);

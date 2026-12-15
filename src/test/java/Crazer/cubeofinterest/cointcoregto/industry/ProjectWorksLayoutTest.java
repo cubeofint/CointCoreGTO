@@ -32,13 +32,14 @@ class ProjectWorksLayoutTest {
         check(OrbitalLayouts.collider(), 39, 21, 17);
         check(HorizonLayouts.heliosphere(), 37, 31, 35);
         check(HorizonLayouts.architect(), 39, 35, 35);
+        check(CompactorLayout.build(), 25, 19, 19);
     }
 
     private static ProjectWorksLayout[] layouts() {
         return new ProjectWorksLayout[]{ProjectWorksLayout.press(), ProjectWorksLayout.laser(),
                 ProjectWorksLayout.field(), WeavingLayouts.loom(), WeavingLayouts.forge(),
                 OrbitalLayouts.centrifuge(), OrbitalLayouts.collider(), HorizonLayouts.heliosphere(),
-                HorizonLayouts.architect()};
+                HorizonLayouts.architect(), CompactorLayout.build()};
     }
 
     private void check(ProjectWorksLayout layout, int width, int height, int depth) {
@@ -76,6 +77,35 @@ class ProjectWorksLayoutTest {
             }
         }
         assertTrue(solids.isEmpty(), () -> "Disconnected blocks: " + solids);
+    }
+
+    @Test
+    void compactorHasRoomForCounterRotatingHeadsAndSidePoles() {
+        var chamber = CompactorLayout.build();
+        for (int y = 3; y < 15; y++) {
+            for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) {
+                if (Math.hypot(x, z) <= 5.5 || Math.abs(z) <= 2 && y >= 7 && y <= 10)
+                    assertEquals('#', at(chamber, x, y, z));
+            }
+        }
+    }
+
+    @Test
+    void compactorCompressesOnceThenReleasesADensePlate() {
+        assertEquals(CompactorAnimation.Cycle.at(0), CompactorAnimation.Cycle.at(6));
+        float pitch = 1;
+        for (int tick = 0; tick < 120; tick++) {
+            var cycle = CompactorAnimation.Cycle.at(tick / 20f);
+            assertTrue(cycle.pitch() <= pitch && cycle.pitch() > 0);
+            pitch = cycle.pitch();
+            float insideFace = 4.55f - cycle.extension() - .58f;
+            assertTrue(insideFace > 4 * pitch * cycle.stock());
+            if (cycle.flash() > .5f) assertEquals(1f, cycle.stock());
+        }
+        var peak = CompactorAnimation.Cycle.at(3.2f);
+        assertEquals(1, peak.pressure(), .001);
+        assertEquals(1, peak.flash(), .001);
+        assertEquals(0, CompactorAnimation.Cycle.at(5.9f).stock());
     }
 
     @Test

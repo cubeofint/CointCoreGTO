@@ -137,6 +137,41 @@
     },
     {
       "type": "cointcoregto:project_press",
+      "id": "cointcoregto:project_compactor",
+      "duration": 400,
+      "eut": 30720,
+      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 4}, {"item": "cointcoregto:project/microbus", "count": 2}, {"item": "cointcoregto:project/seal", "count": 2}, {"item": "gtceu:luv_machine_hull", "count": 1}, {"item": "gtceu:luv_electric_piston", "count": 4}, {"item": "gtceu:luv_field_generator", "count": 1}],
+      "item_outputs": [{"item": "cointcoregto:project_compactor", "count": 1}]
+    },
+    {
+      "part": {"section": "reactor", "name": "Железная плита высокой плотности", "description": "64 железных слитка для несущих опор реактора.", "goal": 0},
+      "type": "cointcoregto:project_compactor",
+      "id": "cointcoregto:project/dense_iron",
+      "duration": 160,
+      "eut": 30720,
+      "item_inputs": [{"item": "minecraft:iron_ingot", "count": 64}],
+      "item_outputs": [{"item": "cointcoregto:project/dense_iron", "count": 1}]
+    },
+    {
+      "part": {"section": "reactor", "name": "Медная плита высокой плотности", "description": "64 медных слитка для токосъёмных шин реактора.", "goal": 0},
+      "type": "cointcoregto:project_compactor",
+      "id": "cointcoregto:project/dense_copper",
+      "duration": 160,
+      "eut": 30720,
+      "item_inputs": [{"item": "minecraft:copper_ingot", "count": 64}],
+      "item_outputs": [{"item": "cointcoregto:project/dense_copper", "count": 1}]
+    },
+    {
+      "part": {"section": "reactor", "name": "Стальная плита высокой плотности", "description": "64 стальные пластины для защитной оболочки реактора.", "goal": 0},
+      "type": "cointcoregto:project_compactor",
+      "id": "cointcoregto:project/dense_steel",
+      "duration": 240,
+      "eut": 30720,
+      "item_inputs": [{"item": "ad_astra:steel_plate", "count": 64}],
+      "item_outputs": [{"item": "cointcoregto:project/dense_steel", "count": 1}]
+    },
+    {
+      "type": "cointcoregto:project_press",
       "id": "cointcoregto:project_laser",
       "duration": 400,
       "eut": 30720,

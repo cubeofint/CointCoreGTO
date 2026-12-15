@@ -29,6 +29,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorAdminNetwork.*;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorRules.*;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.Action.*;
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactor.box;
+import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactorDraft.Row.WEIGHT;
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactorDraft.SETTINGS_PAGE;
 
 /** Keeps unsaved values local, including across resize and validation errors. */
@@ -63,7 +64,7 @@ public final class ClientHubReactorAdmin extends Screen {
     }
 
     private static final int TEXT=0xffeef5ff, MUTED=0xff9db2cf, CYAN=0xff61e2ff, GOLD=0xffffbd62,
-            GREEN=0xff6be8bb, ERR=0xffff9394, BORDER=0xff294566;
+            GREEN=0xff6be8bb, ERR=0xffff9394, BORDER=0xff294566, LILAC=0xffc7adff;
     private static final int ROWS=6;
     private enum Mode { EDIT, PREVIEW, EXIT, SWITCH, RELOAD, CONTROL, PICK, REMOVE, SITE }
     private Mode mode=Mode.EDIT;
@@ -111,32 +112,43 @@ public final class ClientHubReactorAdmin extends Screen {
 
     private List<ClientHubReactorDraft.Row> rows() { return draft.lists.get(page); }
 
+    private int weightWidth() { return Math.max(36,Math.min(50,(end-left)*14/100)); }
+    private int materialX(int index) { return end-weightWidth()-(WEIGHT-index)*col; }
+
     private void buildInputs() {
         boolean pair=page<SETTINGS_PAGE;
-        int inputCols=pair?2:draft.settingsColumns;
+        int inputCols=pair?3:draft.settingsColumns;
         start=POWER+(page-SETTINGS_PAGE)*6;
         int n=pair?Math.min(rows().size()-first,5):3;
         row=pair?Math.min(42,(h-126)/5):(h-108)/3;
-        col=pair?Math.min(85,(end-left)*27/100):(end-left-6*(inputCols-1))/inputCols;
+        col=pair?Math.min(72,(end-left-weightWidth())/4):(end-left-6*(inputCols-1))/inputCols;
         for (int i=0;i<n;i++) {
             int index=first+i;
             var material=pair?rows().get(index):null;
             int mid=top+31+i*row+row/2;
             if (pair) {
-                var edit=button(left,mid-row/2,end-left-col*2-4,row-2,material.name,()->pick(index),4);
+                var edit=button(left,mid-row/2,materialX(0)-left-4,row-2,material.name,()->pick(index),4);
                 edit.active=!frozen();
                 edit.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
                         material.info()+(frozen()?"":"\nЗаменить, выбрать тег или удалить"))));
             }
             for (int side=0;side<inputCols;side++) {
                 int key=pair?side:start+side*3+i;
-                int l=pair?end-(2-side)*col:left+side*(col+6);
-                var input=new EditBox(font,l+5,mid+(pair?-4:3),col-10,11,
-                        Component.literal(pair?material.name:FIELDS.get(key).label()));
+                boolean weight=pair && side==WEIGHT;
+                int l=pair?materialX(side):left+side*(col+6);
+                var input=new EditBox(font,l+5,mid+(pair?-4:3),(weight?weightWidth():col)-10,11,
+                        Component.literal(weight?material.name+" · Вес "+material.weightUnit():pair?material.name:FIELDS.get(key).label()));
                 input.setBordered(false);
-                input.setMaxLength(pair?16:7);
-                input.setFilter(v->pair?v.matches("[0-9]*([.,][0-9]*)?[kKкКmMмМ]?"):v.matches("[0-9]{0,7}"));
-                String[] values=pair?material.amounts:draft.draft;
+                if (weight) {
+                    input.setFilter(v->v.matches("[0-9]*"));
+                    input.setTooltip(Tooltip.create(Component.literal(material.name+" · Вес "+material.weightUnit()
+                            +"\nЦелое число от 1 до "+HubReactorMaterial.MAX_WEIGHT+" для обоих серверов."
+                            +"\nОграничивает один рейс «Зенита».\nСуточная квота сохраняется.")));
+                } else {
+                    input.setMaxLength(pair?16:7);
+                    input.setFilter(v->pair?v.matches("[0-9]*([.,][0-9]*)?[kKкКmMмМ]?"):v.matches("[0-9]{0,7}"));
+                }
+                String[] values=pair?material.inputs:draft.draft;
                 input.setValue(values[key]);
                 input.setResponder(value->{values[key]=value;notice="";validateDraft();});
                 input.setEditable(!frozen());
@@ -183,17 +195,19 @@ public final class ClientHubReactorAdmin extends Screen {
         String help=frozen()?"Этап завершён. Цели зафиксированы.":
                 page==9?"Проценты. Ноль отключает вариант со следующего цикла.":
                 page==10?"Секунды. Действуют со следующего голосования.":
-                "Нажмите на предмет для замены или удаления   ·   1K = 1 000    1M = 1 000 000";
-        int inputCols=pair?2:draft.settingsColumns;
+                (end-left<255?"Вес за 1 шт. или 1 000 мБ":"Вес за 1 шт. или 1 000 мБ   ·   Цели  1K = 1 000    1M = 1 000 000");
+        int inputCols=pair?3:draft.settingsColumns;
         for (int j=0;j<fields.size();j++) {
             var field=fields.get(j);
             int i=j/inputCols,side=j%inputCols,l=field.getX()-5;
+            boolean weight=pair && side==WEIGHT;
             int base=top+31+i*row,mid=base+row/2;
             int value,before,min=1,max=CAP;
             if (pair) {
                 var r=rows().get(first+i);
                 var old=draft.original(page,r.id);
-                before=old==null?0:old.goal(side);
+                before=old==null?0:weight?old.weight():old.goal(side);
+                if (weight) max=HubReactorMaterial.MAX_WEIGHT;
                 value=r.amount(side);
             } else {
                 int k=start+side*3+i;
@@ -205,13 +219,14 @@ public final class ClientHubReactorAdmin extends Screen {
                 box(g,l,base,col,row-2,0xff102039);
                 label(g,f.label()+(page==9?"  %":""),l+5,mid-11,col-9,TEXT,false);
             }
-            int tint=value<min || value>max?ERR:value!=before?GREEN:side==0?CYAN:GOLD;
+            int tint=value<min || value>max?ERR:value!=before?GREEN:weight?LILAC:side==0?CYAN:GOLD;
             field.setTextColor(tint);
-            int yy=field.getY()-3;
-            box(g,l,yy,col-2,14,field.isFocused()?tint:BORDER);
-            box(g,l+1,yy+1,col-4,12,0xff081628);
+            int yy=field.getY()-3,span=field.getWidth()+10;
+            box(g,l,yy,span-2,14,field.isFocused()?tint:BORDER);
+            box(g,l+1,yy+1,span-4,12,0xff081628);
             if (field.isMouseOver(mx,my) || field.isFocused()) {
-                help=pair?(side==0?"Normal":"Expert")+"   ·   "+(value<1?"Введите от 1 до 50M":"Итого  "+value)
+                if (weight) help="Вес "+rows().get(first+i).weightUnit()+"  ·  1–"+max+(before==0?"":"  ·  Было "+before);
+                else help=pair?(side==0?"Normal":"Expert")+"   ·   "+(value<1?"Введите от 1 до 50M":"Итого  "+value)
                         +(before==0?"":"    ·    Было  "+before):"От "+min+" до "+max+"   ·   Было "+before;
                 if (page==10 && value>=min && value<=max) help+="   ·   "+HubReactorGrid.timer(value*1000);
             }
@@ -256,7 +271,7 @@ public final class ClientHubReactorAdmin extends Screen {
                 return;
             }
         }
-        var entry=new ClientHubReactorDraft.Row(choice.id(),tag,editing<0?new String[]{"1","1"}:rows().get(editing).amounts);
+        var entry=ClientHubReactorDraft.Row.select(choice.id(),tag,editing<0?null:rows().get(editing));
         if (editing<0) {
             rows().add(entry);
             first=(rows().size()-1)/5*5;
@@ -727,9 +742,10 @@ public final class ClientHubReactorAdmin extends Screen {
         }
         boolean pair=page<SETTINGS_PAGE;
         if (pair) {
-            label(g,page<6?"Материал":"Груз",left+3,top+6,end-left-col*2-4,MUTED,false);
-            label(g,"Normal",end-col*2+5,top+6,col-6,CYAN,true);
-            label(g,"Expert",end-col+5,top+6,col-6,GOLD,true);
+            label(g,page<6?"Материал":"Груз",left+3,top+6,materialX(0)-left-7,MUTED,false);
+            label(g,"Normal",materialX(0)+5,top+6,col-6,CYAN,true);
+            label(g,"Expert",materialX(1)+5,top+6,col-6,GOLD,true);
+            label(g,"Вес",materialX(WEIGHT)+5,top+6,weightWidth()-6,LILAC,true);
         } else {
             label(g,"Реактор",left+5,top+6,col-7,CYAN,true);
             if (draft.settingsColumns==2) label(g,"Экспедиции",left+col+11,top+6,col-7,GOLD,true);
@@ -769,7 +785,7 @@ public final class ClientHubReactorAdmin extends Screen {
             label(g,change.title(),x+16,base+stride/2-5,split-19,TEXT,false);
             label(g,change.detail(),x+split,base+stride/2-5,w-split-16,change.remove()?ERR:GREEN,true);
         }
-        label(g,"Квоты обновятся сразу. Бонусы и время изменятся со следующего голосования.",
+        label(g,"Цели и вес обновятся сразу. Бонусы и время изменятся со следующего голосования.",
                 x+13,y+h-47,w-26,MUTED,false);
         if (draft.changed.size()>ROWS) label(g,(offset/ROWS+1)+" / "+((draft.changed.size()+ROWS-1)/ROWS),x+w/2-14,y+h-24,31,TEXT,false);
     }
@@ -791,8 +807,12 @@ public final class ClientHubReactorAdmin extends Screen {
             if (kind==4) {
                 var mat=rows().get(first+(getY()-top-31)/row);
                 ClientHubReactorCatalog.draw(g,mat.id,mat.icon,getX()+3,getY()+height/2-8);
-                label(g,mat.name,getX()+23,getY()+height/2-4,width-38,active?TEXT:MUTED,false);
-                if (active) label(g,mat.tag.isEmpty()?"›":"#",getX()+width-11,getY()+height/2-4,9,CYAN,false);
+                boolean marker=active && (width>=112 || !mat.tag.isEmpty());
+                int room=width-(marker?38:27);
+                var name=Component.literal(mat.name).withStyle(ClientHubTabFonts.body());
+                String title=font.width(name)>room*5/4?font.substrByWidth(name,Math.max(0,room-8)).getString()+"…":mat.name;
+                label(g,title,getX()+23,getY()+height/2-4,room,active?TEXT:MUTED,false);
+                if (marker) label(g,mat.tag.isEmpty()?"›":"#",getX()+width-11,getY()+height/2-4,9,CYAN,false);
                 return;
             }
             if (kind==5 && active) box(g,getX(),getY(),width,height,hover?0xffab4054:0xff762e45);

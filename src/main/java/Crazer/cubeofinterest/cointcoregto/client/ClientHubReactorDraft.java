@@ -15,24 +15,43 @@ final class ClientHubReactorDraft {
     static final class Row {
         final String id,tag,name;
         final ItemStack icon;
-        final String[] amounts;
+        static final int WEIGHT=2;
+        final String[] inputs;
         Row(HubReactorMaterial mat) {
-            this(mat.id(),mat.tag(),new String[]{""+mat.normal(),""+mat.expert()});
+            this(mat.id(),mat.tag(),new String[]{""+mat.normal(),""+mat.expert(),""+mat.weight()});
         }
-        Row(String id,String tag,String[] targets) {
+        static Row select(String id,String tag,Row previous) {
+            String[] values=previous==null?new String[]{"1","1",""}:previous.inputs.clone();
+            if (previous==null || !id.equals(previous.id)) values[WEIGHT]=Integer.toString(HubReactorMaterial.defaultWeight(id));
+            return new Row(id,tag,values);
+        }
+        private Row(String id,String tag,String[] inputs) {
             this.id=id;
             this.tag=tag;
             icon=ClientHubReactorCatalog.icon(id);
             name=ClientHubReactorCatalog.name(new HubReactorMaterial(id,tag,1,1),icon);
-            amounts=targets;
+            this.inputs=inputs;
         }
         HubReactorMaterial value() {
-            return new HubReactorMaterial(id,tag,HubReactorMaterial.quantity(amounts[0]),HubReactorMaterial.quantity(amounts[1]));
+            return new HubReactorMaterial(id,tag,amount(0),amount(1),amount(WEIGHT));
+        }
+        static int parseWeight(String input) {
+            if (input.isEmpty()) return -1;
+            int value=0;
+            for (int i=0;i<input.length();i++) {
+                char digit=input.charAt(i);
+                if (digit<'0' || digit>'9') return -1;
+                value=value*10+(digit-'0');
+                if (value>HubReactorMaterial.MAX_WEIGHT) return -1;
+            }
+            return value>0?value:-1;
         }
         int amount(int side) {
-            try { return HubReactorMaterial.quantity(amounts[side]); }
+            if (side==WEIGHT) return parseWeight(inputs[side]);
+            try { return HubReactorMaterial.quantity(inputs[side]); }
             catch (IllegalArgumentException ex) { return -1; }
         }
+        String weightUnit() { return HubReactorMaterial.liquid(id)?"за 1 000 мБ":"за 1 шт."; }
         String info() { return name+"\n"+HubReactorMaterial.registryId(id)+(tag.isEmpty()?"":"\n#"+tag); }
     }
 
@@ -100,6 +119,11 @@ final class ClientHubReactorDraft {
             for (var old:saved.bills().get(section)) if (rows.stream().noneMatch(r->r.id.equals(old.id())))
                 changed.add(new Change(title+old.id(),"Удалить",true));
             for (var row:rows) {
+                if (row.amount(Row.WEIGHT)<1) {
+                    if (invalid.isEmpty()) invalid=title+"вес от 1 до "+HubReactorMaterial.MAX_WEIGHT;
+                    changed.add(new Change(title+row.name,"Вес",false));
+                    continue;
+                }
                 try {
                     var r=row.value();
                     var old=original(section,r.id());
@@ -107,6 +131,8 @@ final class ClientHubReactorDraft {
                     if (old==null || !old.equals(r)) {
                         if (old==null || old.normal()!=r.normal() || old.expert()!=r.expert())
                             changed.add(new Change(title+row.name,(old==null?"Добавить   ":targets(old)+"  →  ")+targets(r),false));
+                        if (old==null || old.weight()!=r.weight())
+                            changed.add(new Change(title+row.name,"Вес "+(old==null?"":old.weight()+" → ")+r.weight()+" "+row.weightUnit(),false));
                         if (!r.tag().equals(old==null?"":old.tag()))
                             changed.add(new Change(title+row.name,r.tag().isEmpty()?"Убрать тег":"#"+r.tag(),false));
                     }

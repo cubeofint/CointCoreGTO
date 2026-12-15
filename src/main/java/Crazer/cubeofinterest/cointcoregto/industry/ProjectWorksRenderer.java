@@ -95,6 +95,7 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
                 case COLLIDER -> OrbitalAnimation.collider(draw);
                 case HELIOSPHERE -> HorizonAnimation.heliosphere(draw);
                 case ARCHITECT -> HorizonAnimation.architect(draw);
+                case COMPACTOR -> CompactorAnimation.render(draw);
             }
         } finally {
             pose.popPose();

@@ -9,29 +9,36 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProjectPartsTest {
+    private static final String COMPACTOR = "cointcoregto:project_compactor";
+    private static final Map<String, String> DENSE_PLATES = Map.of(
+            "cointcoregto:project/dense_iron", "minecraft:iron_ingot",
+            "cointcoregto:project/dense_copper", "minecraft:copper_ingot",
+            "cointcoregto:project/dense_steel", "ad_astra:steel_plate");
+
     @Test void onlyOurMultiblocksProducePartsAndLaterControllers() {
         var recipes = JsonParser.parseString(ProjectParts.RECIPES).getAsJsonObject().getAsJsonArray("recipes");
-        assertEquals(108, ProjectParts.ALL.size());
-        assertEquals(116, recipes.size());
+        assertEquals(111, ProjectParts.ALL.size());
+        assertEquals(120, recipes.size());
         var registered = ProjectParts.ALL.stream().collect(java.util.stream.Collectors.toMap(ProjectParts.Part::key, item -> item));
-        var machines = List.of("press", "laser", "field", "loom", "forge", "centrifuge", "collider",
+        var tiers = List.of("press", "laser", "field", "loom", "forge", "centrifuge", "collider",
                 "heliosphere", "architect").stream().map(k -> "cointcoregto:project_" + k).toList();
         int max = 0;
         var combinations = new HashSet<String>();
         var available = new HashSet<String>();
         var used = new HashSet<String>();
-        available.add(machines.get(0));
+        available.add(tiers.get(0));
         var production = new HashSet<String>();
         var firstAvailable = new java.util.HashMap<String, Integer>();
         for (int i = 0; i < recipes.size(); i++) {
             var recipe = recipes.get(i).getAsJsonObject();
             String id = recipe.get("id").getAsString();
             String machine = recipe.get("type").getAsString();
-            int tier = machines.indexOf(machine);
+            int tier = machine.equals(COMPACTOR) ? 0 : tiers.indexOf(machine);
             assertTrue(tier >= 0 && available.contains(machine), id);
             var output = recipe.getAsJsonArray("item_outputs").get(0).getAsJsonObject();
             assertEquals(id, output.get("item").getAsString());
@@ -45,7 +52,12 @@ class ProjectPartsTest {
                 firstAvailable.put(id, tier);
                 assertTrue(part.batch() > 0 && part.batch() <= 64);
                 assertFalse(part.name().isBlank() || part.description().isBlank() || part.title().isBlank());
-            } else assertEquals(tier + 1, machines.indexOf(id), id);
+            } else if (id.equals(COMPACTOR)) {
+                assertEquals(tiers.get(0), machine);
+            } else {
+                assertNotEquals(COMPACTOR, machine);
+                assertEquals(tier + 1, tiers.indexOf(id), id);
+            }
             var keys = new java.util.TreeSet<String>();
             var inputs = recipe.getAsJsonArray("item_inputs");
             assertTrue(inputs.size() > 0 && inputs.size() <= 8);
@@ -62,11 +74,38 @@ class ProjectPartsTest {
             assertTrue(available.add(id));
         }
         assertTrue(available.containsAll(registered.keySet()));
-        assertEquals(new HashSet<>(machines), production);
+        assertTrue(production.remove(COMPACTOR));
+        assertEquals(new HashSet<>(tiers), production);
         assertEquals(0, firstAvailable.get("cointcoregto:project/reactor_nucleus"));
         assertEquals(8, firstAvailable.get("cointcoregto:project/portal_nucleus"));
         assertEquals(2013265920, max);
-        for (var part : ProjectParts.ALL) if (part.goal() == 0) assertTrue(used.contains(part.key()));
+        var reactor = HubReactorRules.defaults(false).forNewSeason(true).bill(HubReactorChain.REACTOR);
+        reactor.forEach(row -> used.add(row.id()));
+        for (var part : ProjectParts.ALL) if (part.goal() == 0) assertTrue(used.contains(part.key()), part.key());
+    }
+
+    @Test void compactorOnlyTurnsFullStacksIntoDenseReactorPlates() {
+        var recipes = JsonParser.parseString(ProjectParts.RECIPES).getAsJsonObject().getAsJsonArray("recipes");
+        var produced = new HashSet<String>();
+        for (var entry : recipes) {
+            var recipe = entry.getAsJsonObject();
+            if (!COMPACTOR.equals(recipe.get("type").getAsString())) continue;
+            String id = recipe.get("id").getAsString();
+            assertTrue(produced.add(id), id);
+            assertEquals("reactor", recipe.getAsJsonObject("part").get("section").getAsString());
+            assertEquals(0, recipe.getAsJsonObject("part").get("goal").getAsInt());
+            var inputs = recipe.getAsJsonArray("item_inputs");
+            var outputs = recipe.getAsJsonArray("item_outputs");
+            assertEquals(1, inputs.size());
+            assertEquals(1, outputs.size());
+            var input = inputs.get(0).getAsJsonObject();
+            assertEquals(DENSE_PLATES.get(id), input.get("item").getAsString());
+            assertEquals(64, input.get("count").getAsInt());
+            assertEquals(1, outputs.get(0).getAsJsonObject().get("count").getAsInt());
+        }
+        assertEquals(DENSE_PLATES.keySet(), produced);
+        var fresh = HubReactorRules.defaults(false).forNewSeason(true).bill(HubReactorChain.REACTOR);
+        assertTrue(fresh.stream().map(HubReactorMaterial::id).toList().containsAll(produced));
     }
 
     @Test void newSeasonRequiresAnActualProductFromEachServerWithoutRewritingLegacyBills() {

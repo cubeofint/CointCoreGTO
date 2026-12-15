@@ -496,7 +496,8 @@ public final class ClientHubReactor extends Screen {
     }
     private String description(HubReactorMaterial row) {
         return name(row)+"\n"+HubReactorMaterial.registryId(row.id())+(row.tag().isEmpty()?"":"\n#"+row.tag())
-                +"\nNormal  "+num(row.normal())+"    Expert  "+num(row.expert());
+                +"\nNormal  "+num(row.normal())+"    Expert  "+num(row.expert())
+                +"\nВес для «Зенита»  "+num(row.weight())+(row.liquid()?" за 1 000 мБ":" за 1 шт.");
     }
     private int points(HubReactorMaterial mat, int side, int amount) {
         int weight=HubReactorMaterial.weight(materials().indexOf(mat),materials().size());

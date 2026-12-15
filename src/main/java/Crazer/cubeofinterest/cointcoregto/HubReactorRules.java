@@ -67,10 +67,23 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
         for (var stage : HubReactorChain.ALL) {
             if (!factorySettings && stage != HubReactorChain.REACTOR) continue;
             var rows = new ArrayList<>(bill(stage));
-            if (HubReactorMaterial.index(rows, nucleus(stage)) >= 0) continue;
-            if (rows.size() == HubReactorMaterial.LIMIT)
-                throw new IllegalArgumentException("Освободите строку для термоядерной капсулы LuV в настройках реактора");
-            rows.add(new HubReactorMaterial(nucleus(stage), "", 2, 2));
+            if (factorySettings && stage == HubReactorChain.REACTOR) {
+                rows.replaceAll(row -> {
+                    if (!row.tag().isEmpty()) return row;
+                    String dense = switch (row.id()) {
+                        case "minecraft:iron_ingot" -> HubReactorMaterial.DENSE_IRON;
+                        case "minecraft:copper_ingot" -> HubReactorMaterial.DENSE_COPPER;
+                        case HubReactorMaterial.STEEL -> HubReactorMaterial.DENSE_STEEL;
+                        default -> null;
+                    };
+                    return dense == null ? row : new HubReactorMaterial(dense, "", row.normal(), row.expert());
+                });
+            }
+            if (HubReactorMaterial.index(rows, nucleus(stage)) < 0) {
+                if (rows.size() == HubReactorMaterial.LIMIT)
+                    throw new IllegalArgumentException("Освободите строку для термоядерной капсулы LuV в настройках реактора");
+                rows.add(new HubReactorMaterial(nucleus(stage), "", 2, 2));
+            }
             next.set(stage.ordinal(), rows);
         }
         return new HubReactorRules(values, next);
@@ -159,13 +172,13 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
 
     String serialize() {
         boolean v1=bills.equals(legacy(values));
-        var out=new StringJoiner(",",v1?"v1:":"v2:","");
+        var out=new StringJoiner(",",v1?"v1:":"v3:","");
         for (int i=v1?0:POWER;i<values.size();i++) out.add(values.get(i).toString());
         if (v1) return out.toString();
         var text=new StringBuilder(out.toString());
         for (var rows:bills) {
             var section=new StringJoiner(";");
-            for (var r:rows) section.add(r.id()+","+r.tag()+","+r.normal()+","+r.expert());
+            for (var r:rows) section.add(r.id()+","+r.tag()+","+r.normal()+","+r.expert()+","+r.weight());
             text.append('|').append(section);
         }
         if (text.length()>MAX_BYTES) throw new IllegalArgumentException("Слишком большой список материалов");
@@ -173,7 +186,8 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
     }
     static HubReactorRules parse(String data) {
         boolean v1=data.startsWith("v1:");
-        if ((!v1 && !data.startsWith("v2:")) || data.length()>MAX_BYTES) throw new IllegalArgumentException("Project rules version");
+        boolean weighted=data.startsWith("v3:");
+        if ((!v1 && !weighted && !data.startsWith("v2:")) || data.length()>MAX_BYTES) throw new IllegalArgumentException("Project rules version");
         String[] parts=data.substring(3).split("\\|",11);
         if (parts.length!=(v1?1:10)) throw new IllegalArgumentException("Project sections");
         var list=new ArrayList<Integer>();
@@ -184,9 +198,10 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
         for (int i=1;i<parts.length;i++) {
             var rows=new ArrayList<HubReactorMaterial>();
             for (var line:parts[i].split(";",HubReactorMaterial.LIMIT+1)) {
-                var f=line.split(",",5);
-                if (f.length!=4) throw new IllegalArgumentException("Project material");
-                rows.add(new HubReactorMaterial(f[0],f[1],Integer.parseInt(f[2]),Integer.parseInt(f[3])));
+                var f=line.split(",",6);
+                if (f.length!=(weighted?5:4)) throw new IllegalArgumentException("Project material");
+                int weight=weighted?Integer.parseInt(f[4]):HubReactorMaterial.defaultWeight(f[0]);
+                rows.add(new HubReactorMaterial(f[0],f[1],Integer.parseInt(f[2]),Integer.parseInt(f[3]),weight));
             }
             bills.add(rows);
         }

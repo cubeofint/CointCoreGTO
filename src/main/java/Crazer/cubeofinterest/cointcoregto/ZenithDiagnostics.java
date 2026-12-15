@@ -150,6 +150,8 @@ final class ZenithDiagnostics {
         if (side<0 || !plan.site.gui() || plan.site.paused()) return new Advice(BLOCKED,"Сбор закрыт. Дождись открытия проекта.");
         if (!plan.site.demo() && !plan.complete() && author==null)
             return new Advice(WAITING,"Проверяем состав команды FTB. Подожди немного.");
+        String problem=series.weightProblem(plan);
+        if (!problem.isEmpty()) return new Advice(BLOCKED,problem);
         boolean changed=false, exhausted=false, filled=false, eligible=false, stocked=false;
         for (var parcel:series.parcels()) {
             if (parcel.target().equals(plan.site.id())) {

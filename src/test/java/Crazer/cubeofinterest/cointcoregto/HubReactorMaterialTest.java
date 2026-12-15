@@ -131,7 +131,7 @@ class HubReactorMaterialTest {
         var rows=new ArrayList<HubReactorMaterial>();
         for (int i=0;i<LIMIT;i++) {
             var id="x:"+"a".repeat(124)+String.format(java.util.Locale.ROOT,"%02d",i);
-            rows.add(new HubReactorMaterial(id,id,HubReactorRules.CAP,HubReactorRules.CAP));
+            rows.add(new HubReactorMaterial(id,id,HubReactorRules.CAP,HubReactorRules.CAP,MAX_WEIGHT));
         }
         var config=new HubReactorRules(DEMO_RULES.values(),Collections.nCopies(9,rows));
         assertEquals(config,HubReactorRules.parse(config.serialize()));

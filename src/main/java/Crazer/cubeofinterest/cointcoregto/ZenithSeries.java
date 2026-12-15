@@ -40,6 +40,23 @@ record ZenithSeries(UUID id, ZenithTier tier, List<Parcel> parcels) {
         }
     }
 
+    long mass() {
+        long total = 0;
+        for (var p : parcels) total += ZenithTier.mass(p.actual, p.requirement.weight(), p.rate);
+        return total;
+    }
+
+    // Keep old orders readable and cancellable even if their rates no longer fit.
+    String weightProblem(HubReactorPlan plan) {
+        for (var p : parcels) {
+            if (!p.target.equals(plan.site.id())) continue;
+            int i = plan.index(p.requirement.id());
+            if (i >= 0 && plan.rows.get(i).weight() != p.requirement.weight())
+                return "Вес ресурса изменился. Составь новый заказ.";
+        }
+        return mass() > tier.payload() ? "Превышен вес рейса. Уменьши груз в заказе." : "";
+    }
+
     // The simulated amount may differ from the actual extraction on a busy or depleted grid.
     static List<Parcel> outstanding(List<Parcel> approved, Map<String,Integer> debited) {
         var next = new ArrayList<Parcel>();
@@ -64,6 +81,7 @@ record ZenithSeries(UUID id, ZenithTier tier, List<Parcel> parcels) {
             line.putString("Tag",p.requirement.tag());
             line.putInt("Normal",p.requirement.normal());
             line.putInt("Expert",p.requirement.expert());
+            line.putInt("Weight",p.requirement.weight());
             line.putInt("Left",p.left);
             line.putInt("Rate",p.rate);
             lines.add(line);
@@ -81,8 +99,9 @@ record ZenithSeries(UUID id, ZenithTier tier, List<Parcel> parcels) {
         var parcels = new ArrayList<Parcel>();
         for (int i=0;i<lines.size();i++) {
             var line = lines.getCompound(i);
-            var mat = new HubReactorMaterial(line.getString("Requirement"),line.getString("Tag"),
-                    line.getInt("Normal"),line.getInt("Expert"));
+            String id = line.getString("Requirement");
+            var mat = new HubReactorMaterial(id,line.getString("Tag"),line.getInt("Normal"),line.getInt("Expert"),
+                    line.contains("Weight") ? line.getInt("Weight") : HubReactorMaterial.defaultWeight(id));
             parcels.add(new Parcel(mat,line.getString("Resource"),line.getUUID("Target"),
                     line.getInt("Left"),line.getInt("Rate")));
         }

@@ -59,8 +59,8 @@ class ProjectReceiverTest {
 
     @Test void pausedSeriesAndPendingFlightLimitsRoundTrip() {
         var buf=new FriendlyByteBuf(Unpooled.buffer());
-        var lines=List.of(new Pending("minecraft:iron_ingot",100000,10000),
-                new Pending("fluid@minecraft:water",50000000,4000000));
+        var lines=List.of(new Pending("minecraft:iron_ingot",100000,10000,2),
+                new Pending("fluid@minecraft:water",50000000,4000000,3));
         try {
             for (var state:State.values()) {
                 var manifest=new Manifest(state,ZenithTier.UEV,lines);
@@ -130,7 +130,9 @@ class ProjectReceiverTest {
     @Test void quotesBoundedByAvailableStockAndRemainingTarget() {
         var token=UUID.randomUUID();
         var pos=new BlockPos(-37,54,10);
-        var a=new Row("fluid@minecraft:water",50000000,Long.MAX_VALUE,false);
+        var a=new Row("fluid@minecraft:water",50000000,Long.MAX_VALUE,false,null,43);
+        assertThrows(DecoderException.class,()->new Row(a.id(),50,1,false,null,0));
+        assertThrows(DecoderException.class,()->new Pending(a.id(),50,1,1025));
         var b=new Row("cointcoregto:project/matrix",1000000,500,true);
         assertEquals(50000000,a.limit());
         assertEquals(500,b.limit());

@@ -6,18 +6,35 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /** Items retain their historical IDs. A fluid and a block can have identical registry names. */
-public record HubReactorMaterial(String id, String tag, int normal, int expert) {
+public record HubReactorMaterial(String id, String tag, int normal, int expert, int weight) {
     // Even 9 full manifests with maximum-length IDs and tags fit a Forge serverbound packet.
     public static final int LIMIT = 12;
+    public static final int MAX_WEIGHT = 1_024;
+    public static final String DENSE_IRON = "cointcoregto:project/dense_iron",
+            DENSE_COPPER = "cointcoregto:project/dense_copper", DENSE_STEEL = "cointcoregto:project/dense_steel";
     private static final Pattern KEY = Pattern.compile("[a-z0-9._-]+:[a-z0-9_./-]+");
     private static final Pattern QUANTITY = Pattern.compile("([0-9]+(?:[.,][0-9]+)?)([kKкКmMмМ]?)");
     public static final String STEEL = "gtceu:steel_plate", OTHER_STEEL = "ad_astra:steel_plate";
+
+    public HubReactorMaterial(String id, String tag, int normal, int expert) {
+        this(id, tag, normal, expert, defaultWeight(id));
+    }
+
+    /** Whole units per item or per 1,000 mB. Also used for pre-weight saves. */
+    public static int defaultWeight(String id) {
+        return switch (id) {
+            case DENSE_IRON, DENSE_COPPER, DENSE_STEEL -> 8;
+            default -> projectComponent(id) && id.endsWith("_nucleus") ? 64 : 1;
+        };
+    }
 
     public HubReactorMaterial {
         if (!resource(id) || !tag.isEmpty() && (liquid(id) || !valid(tag)))
             throw new IllegalArgumentException("Проверьте ID ресурса и тег");
         if (normal<1 || expert<1 || normal>HubReactorRules.CAP || expert>HubReactorRules.CAP)
             throw new IllegalArgumentException("Количество от 1 до 50M на сервер");
+        if (weight<1 || weight>MAX_WEIGHT)
+            throw new IllegalArgumentException("Вес от 1 до "+MAX_WEIGHT+" за штуку или 1 000 мБ");
     }
 
     public static boolean valid(String key) { return key.length()<=128 && KEY.matcher(key).matches(); }
@@ -54,6 +71,10 @@ public record HubReactorMaterial(String id, String tag, int normal, int expert) 
     public boolean sameItem(HubReactorMaterial other) { return id.equals(other.id) && tag.equals(other.tag); }
     public String label() {
         if (liquid()) return registryId(id)+" · мБ";
+        // The lightweight hub has no registry entries for the game nodes' project items.
+        if (id.equals(DENSE_IRON)) return "Железная плита высокой плотности";
+        if (id.equals(DENSE_COPPER)) return "Медная плита высокой плотности";
+        if (id.equals(DENSE_STEEL)) return "Стальная плита высокой плотности";
         for (var m: HubReactorPlan.Material.values()) if (id.equals(m.ids.get(0))) return m.label;
         return id;
     }

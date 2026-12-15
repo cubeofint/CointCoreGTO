@@ -49,7 +49,9 @@ public enum ProjectWorks {
     HELIOSPHERE("project_heliosphere", "Гелиосфера", 13, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
             HorizonLayouts.heliosphere()),
     ARCHITECT("project_architect", "Архитектор горизонта", 14, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
-            HorizonLayouts.architect());
+            HorizonLayouts.architect()),
+    COMPACTOR("project_compactor", "Гравитационный уплотнитель", 6, () -> GTBlocks.CASING_STEEL_SOLID.get(),
+            CompactorLayout.build());
 
     public final String id;
     public final String title;
@@ -71,7 +73,7 @@ public enum ProjectWorks {
         return switch (code) {
             case 'C' -> casing.get();
             case 'G' -> switch (this) {
-                case PRESS -> GTBlocks.CASING_STEEL_GEARBOX.get();
+                case PRESS, COMPACTOR -> GTBlocks.CASING_STEEL_GEARBOX.get();
                 case LASER -> GTBlocks.CASING_STAINLESS_STEEL_GEARBOX.get();
                 case FIELD, LOOM, FORGE, CENTRIFUGE, COLLIDER, HELIOSPHERE, ARCHITECT ->
                         GTBlocks.CASING_TITANIUM_GEARBOX.get();

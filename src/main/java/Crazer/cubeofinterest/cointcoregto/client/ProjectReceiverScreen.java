@@ -74,7 +74,7 @@ public final class ProjectReceiverScreen extends Screen {
                     int i=load.index();
                     if (i>=data.rows().size()) continue;
                     Row before=old.data.rows().get(i),after=data.rows().get(i);
-                    if (before.id().equals(after.id()) && before.cargo()==after.cargo()
+                    if (before.id().equals(after.id()) && before.cargo()==after.cargo() && before.weight()==after.weight()
                             && load.amount()<=after.left() && load.perFlight()<=after.stock()) screen.freight.put(i,load);
                 }
             }
@@ -88,9 +88,25 @@ public final class ProjectReceiverScreen extends Screen {
     }
 
     private Row selected() { return data.rows().get(index); }
+    private long massExcept(int skip) {
+        long total=0;
+        for (var load:freight.values()) {
+            if (load.index()==skip) continue;
+            var row=data.rows().get(load.index());
+            total+=ZenithTier.mass(row.id(),row.weight(),load.perFlight());
+        }
+        return total;
+    }
+
+    private long draftMass() {
+        if (amount.isBlank() && rate.isBlank()) return massExcept(-1);
+        int per=automatic ? (rate.isBlank()?Math.min(parse(amount),capacity()):parse(rate)) : parse(amount);
+        return massExcept(index)+ZenithTier.mass(selected().id(),selected().weight(),per);
+    }
+
     private int capacity() {
         var row=selected();
-        return Math.min(row.limit(),data.tier().capacity(row.id()));
+        return Math.min(row.limit(),data.tier().loadLimit(row.id(),row.weight(),massExcept(index)));
     }
     private int totalLimit() { return automatic ? selected().left() : capacity(); }
     private static int parse(String value) {
@@ -126,7 +142,7 @@ public final class ProjectReceiverScreen extends Screen {
     private void checkOrder() {
         var line=draft();
         if (line!=null) freight.put(index,line);
-        if (freight.isEmpty()) return;
+        if (freight.isEmpty() || massExcept(-1)>data.tier().payload()) return;
         reviewing=true;
         reviewPage=0;
         rebuildWidgets();
@@ -279,6 +295,20 @@ public final class ProjectReceiverScreen extends Screen {
         return false;
     }
     private static String num(long n) { return String.format(Locale.ROOT,"%,d",n).replace(',',' '); }
+
+    private void weightBar(GuiGraphics g, ZenithTier tier, long mass) {
+        int top=y+h-89, right=x+w-12;
+        String units=num(mass/1000);
+        if (mass%1000!=0) units+=","+Long.toString(1000+mass%1000).substring(1).replaceFirst("0+$","");
+        boolean over=mass>tier.payload();
+        int color=over?0xffff7979:mass==tier.payload()?GOLD:GREEN;
+        String label=(over?"Перегруз":"Вес рейса")+"  "+units+" / "+num(tier.items());
+        int start=x+12+font.width(label)+12;
+        text(g,label,x+12,top,w-24,color);
+        if (start+16>right) return;
+        g.fill(start,top+2,right,top+6,0xff26466b);
+        g.fill(start,top+2,start+(int)((right-start)*Math.min(mass,tier.payload())/tier.payload()),top+6,color);
+    }
     private void text(GuiGraphics g,String value,int x,int y,int width,int color) {
         shortened(g,font,Component.literal(value),x,y,width,color);
     }
@@ -328,6 +358,9 @@ public final class ProjectReceiverScreen extends Screen {
             text(g,num(pending.left())+units,right-2*col,top+8,col-4,BLUE);
             text(g,num(pending.rate())+units,right-col,top+8,col-4,GOLD);
         }
+        long mass=0;
+        for (var p:manifest.lines()) mass+=ZenithTier.mass(p.id(),p.weight(),p.rate());
+        weightBar(g,manifest.tier(),mass);
         int last=(manifest.lines().size()-1)/rows;
         if (last>0) text(g,(reviewPage+1)+" / "+(last+1),x+38,base-20,40,TEXT);
         int margin=last>0?107:12;
@@ -343,7 +376,7 @@ public final class ProjectReceiverScreen extends Screen {
         int right=x+w-12;
         text(g,"Ярусы",x+14,y+46,50,MUTED);
         text(g,"Грузов",x+67,y+46,48,MUTED);
-        text(g,"Штук",x+118,y+46,67,MUTED);
+        text(g,"Вес рейса",x+118,y+46,67,MUTED);
         text(g,"мБ",x+190,y+46,60,MUTED);
         text(g,"Рейс",right-39,y+46,39,MUTED);
         for (var t:ZenithTier.values()) {
@@ -386,6 +419,7 @@ public final class ProjectReceiverScreen extends Screen {
             text(g,(row.cargo()?"↗ ":"")+entry.name(),x+39,top+8,w-56-col,TEXT);
             text(g,count,right-col,top+8,col-4,BLUE);
         }
+        weightBar(g,data.tier(),massExcept(-1));
         text(g,automatic?"Отправка, пока ты онлайн в этом мире и порт загружен.":"Принятый груз зачисляется после проверки.",x+12,y+h-72,w-24,MUTED);
         text(g,automatic?"Пауза при выходе. Продолжить можно вручную.":"Подтверди списание  ·  "+freight.size()+" поз.",x+12,y+h-56,w-24,GOLD);
     }
@@ -405,6 +439,8 @@ public final class ProjectReceiverScreen extends Screen {
         if (q!=null && q.changed()) return q.status();
         if (q!=null && q.left()==0) return "Квота сдана · завтра "+q.tomorrow()+"% с 00:00 МСК";
         if (selected().left()==0) return "Материал собран.";
+        if (selected().stock()>0 && capacity()==0) return "Нет места по весу. Уменьши другой груз.";
+        if (draftMass()>data.tier().payload()) return "По весу до "+num(capacity())+selected().unit()+" за рейс";
         if (q!=null && amount.isBlank()) return q.status();
         if (selected().stock()==0) return "Ресурса нет в МЭ-сети.";
         if (!freight.containsKey(index) && freight.size()>=data.tier().slots()) return "Список заполнен.";
@@ -446,6 +482,7 @@ public final class ProjectReceiverScreen extends Screen {
             text(g,"В МЭ-сети",right-2*col,y+48,col,BLUE);
             text(g,!entries.isEmpty() && selected().quota()!=null?"На сегодня":"Осталось",right-col,y+48,col,GOLD);
             if (entries.isEmpty()) text(g,"Нет доступных отправок.",x+18,y+69,w-36,MUTED);
+            else if (data.canSend()) weightBar(g,tier,draftMass());
             int margin=entries.size()>rows?107:12;
             if (margin==107) text(g,(first/rows+1)+" / "+((entries.size()+rows-1)/rows),x+38,base-20,40,TEXT);
             text(g,notice(),x+margin,base-20,w-margin-(data.owner()&&tier.automatic()&&data.canSend()?88:12),data.canSend()?BLUE:GOLD);
@@ -464,6 +501,8 @@ public final class ProjectReceiverScreen extends Screen {
             var r=data.rows().get(i);
             setTooltip(Tooltip.create(Component.literal((r.cargo()?"Экспедиция":data.title())+" · "+getMessage().getString()
                     +"\n"+HubReactorMaterial.registryId(r.id())+"\nВ МЭ-сети  "+num(r.stock())+r.unit()
+                    +"\nВес  "+num(r.weight())+(HubReactorMaterial.liquid(r.id())?" за 1 000 мБ":" за 1 шт.")
+                    +"\nЗа рейс до "+num(data.tier().loadLimit(r.id(),r.weight(),massExcept(i)))+r.unit()+" по весу и объёму"
                     +(r.quota()==null?"":"\n"+r.quota().hint()))));
         }
         @Override public void onPress() {
