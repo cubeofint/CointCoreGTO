@@ -131,7 +131,17 @@ public final class HubReactorCommands {
                 return 1;
             }));
         }
-        event.getDispatcher().register(root);
+        var dock = Commands.literal("dock").requires(HubReactorCommands::admin)
+                .executes(ctx -> dock(ctx.getSource(), "status"));
+        for (String action : new String[]{"status","set","auto","off","preview"})
+            dock.then(Commands.literal(action).executes(ctx -> dock(ctx.getSource(), action)));
+        event.getDispatcher().register(root.then(dock));
+    }
+
+    private static int dock(CommandSourceStack source,String action) {
+        var service=HubReactor.get(source.getServer());
+        if (!admin(source) || service==null || service.freight==null) return 0;
+        return reply(source,service.freight.control(service,source,action));
     }
 
     static boolean admin(CommandSourceStack source) {

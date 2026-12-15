@@ -65,6 +65,7 @@ public final class HubReactor {
     final HubReactorNetwork.Views views = new HubReactorNetwork.Views();
     final HubReactorGridService grid;
     final HubReactorExpeditionService expeditions;
+    final HubReactorFreight freight;
 
     private HubReactor(MinecraftServer server, HubConfig.Settings settings, ClusterConfig cluster) {
         this.server = server;
@@ -72,6 +73,7 @@ public final class HubReactor {
         this.builder = settings.lobby() ? HubReactorSite.get(server.overworld()) : null;
         this.installation = settings.lobby() ? HubReactorWorldSite.get(server.overworld()) : null;
         this.architect = settings.lobby() ? new HubReactorArchitect(this) : null;
+        this.freight = settings.lobby() ? HubReactorFreight.get(server.overworld()) : null;
         this.store = new HubReactorStore(() -> HubStore.connect(cluster), settings.hub(), settings.defaultGame(), settings.expert());
         this.grid = new HubReactorGridService(this, new HubReactorGridStore(store));
         this.expeditions = new HubReactorExpeditionService(this,new HubReactorExpeditionStore(store));
@@ -138,6 +140,7 @@ public final class HubReactor {
         expeditions.tick();
         if (installation != null) installation.tick(this, changing);
         if (architect != null) architect.tick(changing);
+        if (freight != null) freight.tick(this);
         if (!fresh()) return;
         if (builder != null) {
             if (tick % 4 == 0 && !changing && progress != null && !progress.site.gui() && !progress.site.paused())

@@ -5,6 +5,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 import java.util.UUID;
 
 import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.*;
@@ -14,6 +15,7 @@ final class HubReactorStore {
     @FunctionalInterface interface Connections { Connection open() throws SQLException; }
     private final Connections connections;
     private final String hub, normal, expert;
+    private final HubReactorFreightStore freight = new HubReactorFreightStore();
     final HubReactorRulesStore rules;
     private boolean ready;
 
@@ -83,6 +85,7 @@ final class HubReactorStore {
                     """);
         }
         HubReactorExpeditionStore.initialize(db);
+        HubReactorFreightStore.initialize(db);
         HubReactorRulesStore.initialize(db);
         ready = true;
     }
@@ -198,6 +201,10 @@ final class HubReactorStore {
     }
 
     HubReactorPlan read() throws SQLException { return transaction(db -> read(db, false)); }
+
+    List<HubReactorFreightStore.Arrival> arrivals(UUID run, long after) throws SQLException {
+        return transaction(db -> freight.arrivals(db, run, after));
+    }
 
     // The original GUI row owns the run and its pause switch. Lock it just like a hand-in,
     // recheck both servers' quotas and require the exact successor requested by the operator.
@@ -376,6 +383,7 @@ final class HubReactorStore {
                 p.setInt(7, accepted);
                 p.executeUpdate();
             }
+            HubReactorFreightStore.appendIfEligible(db, plan, op, accepted);
             if (accepted > 0) {
                 try (var p = db.prepareStatement("""
                         INSERT INTO coint_gto_reactor_authors (operation_id, player_name, team_id, team_name)

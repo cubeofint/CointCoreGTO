@@ -131,6 +131,18 @@ final class HubReactorLibrary {
         for (var entry:library) if (entry.mount!=null && entry.mount.run.equals(run)) return true;
         return false;
     }
+    HubReactorFreight.Anchor dock(UUID run,HubReactorChain project) {
+        for (var entry:library) {
+            var m=entry.mount;
+            if (entry.project==project && m!=null && !m.removing && m.run.equals(run)) {
+                int depth=entry.template.depth();
+                int front=m.turns==0 || m.turns==3 ? (depth-1)/2 : depth/2;
+                return HubReactorFreight.Anchor.front(m.center,m.turns,front);
+            }
+        }
+        return null;
+    }
+
     List<Card> cards() { return library.stream().map(Entry::card).toList(); }
     Entry find(UUID id) {
         for (var entry:library) if (entry.id.equals(id)) return entry;

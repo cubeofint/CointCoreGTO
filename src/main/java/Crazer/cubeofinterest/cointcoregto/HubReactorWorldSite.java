@@ -56,6 +56,11 @@ final class HubReactorWorldSite extends SavedData {
     private final Map<ServerPlayer,Permit> permits=new HashMap<>();
     private final Map<ServerPlayer,Long> cooldown=new HashMap<>();
 
+    HubReactorFreight.Anchor dock(UUID current) {
+        return current.equals(run) && !removing && !incompatible
+                ? HubReactorFreight.Anchor.front(center,turns,RADIUS) : null;
+    }
+
     static HubReactorWorldSite get(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(HubReactorWorldSite::load,HubReactorWorldSite::new,FILE);
     }

@@ -1,0 +1,239 @@
+package Crazer.cubeofinterest.cointcoregto.client;
+
+import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Flight;
+import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Frame;
+import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Port;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.network.Connection;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import org.joml.Matrix4f;
+
+import java.util.Locale;
+
+import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.DURATION;
+
+/** Hub scenery only. A container here never contains real items or interacts with a world. */
+@Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,value=Dist.CLIENT)
+public final class ClientHubFreight {
+    private static final int CYAN=0xffabe0db, AMBER=0xffead5a9;
+    private static MultiBufferSource.BufferSource buffers;
+    private static Scene scene;
+    private record Scene(Connection connection,ClientLevel level,long received,Pad normal,Pad expert) {}
+
+    private static final class Pad {
+        final Port port;
+        final long start;
+        final String heading, sender, payload;
+        int previous;
+        Pad(Port port,long now) {
+            this.port=port;
+            Flight f=port.flight();
+            previous=f==null ? -1 : f.elapsed();
+            start=now-previous;
+            if (f==null) {
+                heading=sender=payload="";
+            } else {
+                heading=f.preview()?"ПРОБНЫЙ РЕЙС":"ГРУЗОВОЙ РЕЙС №"+f.id();
+                sender=(f.player().isBlank()?"Участник проекта":f.player())+(f.more()==0?"":"  ·  ещё "+f.more());
+                String quantity=String.format(Locale.ROOT,"%,d",f.amount()).replace(',', ' ');
+                payload=quantity+" × "+ClientHubReactorCatalog.entry(f.resource()).name();
+            }
+        }
+
+        static Pad sync(Pad old,Port port,long now) {
+            if (port==null) return null;
+            if (old!=null) {
+                Port p=old.port;
+                if (p.equals(port) && port.flight()==null) return old;
+                var a=p.flight();
+                var b=port.flight();
+                if (a!=null && b!=null && a.id()==b.id() && a.preview()==b.preview() && p.center().equals(port.center())
+                        && p.turns()==port.turns() && p.project().equals(port.project())
+                        && Math.abs(now-old.start-b.elapsed())<450) return old;
+            }
+            return new Pad(port,now);
+        }
+
+        void sound(ClientLevel level,long now) {
+            if (port.flight()==null || previous>=DURATION) return;
+            int at=(int)(now-start), from=previous;
+            previous=at;
+            if (at-from>500) return;
+            var pos=port.center();
+            if (!level.hasChunkAt(pos)) return;
+            var sound=from<4930 && at>=4930 ? SoundEvents.PISTON_EXTEND :
+                    from<8970 && at>=8970 ? SoundEvents.IRON_TRAPDOOR_OPEN :
+                    from<10450 && at>=10450 ? SoundEvents.PISTON_CONTRACT :
+                    from<15950 && at>=15950 ? SoundEvents.ANVIL_PLACE : null;
+            if (sound!=null) {
+                var point=at<15000 ? pos : pos.relative(net.minecraft.core.Direction.from2DDataValue(port.turns()+2),14);
+                level.playLocalSound(point.getX()+.5,point.getY()+2,point.getZ()+.5,sound,
+                        SoundSource.BLOCKS,.38f,at<15000?.75f:1.28f,false);
+            }
+        }
+    }
+
+    public static void receive(Connection connection,Frame frame) {
+        if (connection==null || connection!=ClientHub.connection()) return;
+        var level=Minecraft.getInstance().level;
+        if (level==null || level.dimension()!=Level.OVERWORLD || frame.normal()==null && frame.expert()==null) {
+            scene=null;
+            return;
+        }
+        long now=Util.getMillis();
+        boolean same=scene!=null && scene.connection==connection && scene.level==level;
+        scene=new Scene(connection,level,now,Pad.sync(same?scene.normal:null,frame.normal(),now),
+                Pad.sync(same?scene.expert:null,frame.expert(),now));
+    }
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        if (scene!=null && (event.getConnection()==null || scene.connection==event.getConnection())) scene=null;
+    }
+
+    @SubscribeEvent
+    public static void unload(LevelEvent.Unload event) {
+        if (scene!=null && scene.level==event.getLevel()) scene=null;
+    }
+
+    @SubscribeEvent
+    public static void tick(TickEvent.ClientTickEvent event) {
+        if (event.phase!=TickEvent.Phase.END || scene==null) return;
+        long now=Util.getMillis();
+        if (scene.level!=Minecraft.getInstance().level || scene.connection!=ClientHub.connection()
+                || !scene.connection.isConnected() || now-scene.received>12_000) {
+            scene=null;
+            return;
+        }
+        if (scene.normal!=null) scene.normal.sound(scene.level,now);
+        if (scene.expert!=null) scene.expert.sound(scene.level,now);
+    }
+
+    @SubscribeEvent
+    public static void render(RenderLevelStageEvent event) {
+        if (scene==null || event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES
+                || scene.level!=Minecraft.getInstance().level) return;
+        long now=Util.getMillis();
+        var normal=draw(event,scene.normal,0,now);
+        var expert=draw(event,scene.expert,1,now);
+        if (normal!=null && expert!=null && normal.overlaps(expert)) {
+            if (normal.depth()<=expert.depth()) expert=null;
+            else normal=null;
+        }
+        if (normal!=null) label(event.getPoseStack(),normal);
+        if (expert!=null) label(event.getPoseStack(),expert);
+    }
+
+    // Camera-facing signs share a projection. Compare their extents after dividing
+    // by depth so changing GUI scale, aspect ratio or FOV requires no special case.
+    private record Label(Matrix4f matrix,Pad pad,int side,float age,float scale) {
+        float depth() { return -matrix.m32(); }
+
+        boolean overlaps(Label other) {
+            float a=1/depth(), b=1/other.depth();
+            float size=scale*a+other.scale*b;
+            return Math.abs(matrix.m30()*a-other.matrix.m30()*b)<118*size
+                    && Math.abs(matrix.m31()*a-other.matrix.m31()*b)<27*size;
+        }
+    }
+
+    private static Label draw(RenderLevelStageEvent event,Pad pad,int side,long now) {
+        if (pad==null) return null;
+        var p=pad.port;
+        var pos=p.center();
+        var camera=event.getCamera();
+        var eye=camera.getPosition();
+        double x=pos.getX()+.5,y=pos.getY(),z=pos.getZ()+.5;
+        double distance=eye.distanceToSqr(x,y+5,z);
+        if (distance>144*144 || !scene.level.hasChunkAt(pos)
+                || !event.getFrustum().isVisible(new AABB(x-18,y-1,z-18,x+18,y+50,z+18))) return null;
+        float age=pad.port.flight()==null || now-pad.start>=DURATION ? -1 : (now-pad.start)*.001f;
+        if (buffers==null) buffers=MultiBufferSource.immediate(new BufferBuilder(262144));
+        var pose=event.getPoseStack();
+        pose.pushPose();
+        try {
+            pose.translate(x-eye.x,y-eye.y,z-eye.z);
+            pose.mulPose(Axis.YP.rotationDegrees(-90*p.turns()));
+            var mesh=buffers.getBuffer(ClientHubFreightAtlas.steel());
+            ClientHubFreightModel.draw(pose,mesh,side,age,(now%600_000)*.001f,distance<66*66);
+            buffers.endBatch();
+            if (age>=0 && age<19 && distance<84*84) {
+                float cargoZ=ClientHubFreightModel.freightZ(age);
+                float labelY=Math.max(12.65f,8.35f+ClientHubFreightModel.altitude(age));
+                pose.translate(0,labelY,cargoZ+1.82);
+                pose.mulPose(Axis.YP.rotationDegrees(90*p.turns()));
+                pose.mulPose(camera.rotation());
+                float scale=(float)Math.min(.041,Math.max(.019,Math.sqrt(distance)*.0024));
+                pose.scale(-scale,-scale,scale);
+                var matrix=pose.last().pose();
+                if (matrix.m32()<-.1f) return new Label(new Matrix4f(matrix),pad,side,age,scale);
+            }
+            return null;
+        } finally {
+            pose.popPose();
+        }
+    }
+
+    private static void label(PoseStack pose,Label label) {
+        pose.pushPose();
+        try {
+            pose.last().pose().set(label.matrix);
+            var pad=label.pad;
+            int side=label.side;
+            float age=label.age;
+            int color=side==0?CYAN:AMBER;
+            String phase=age<5?"Прибытие":age<7.8?"Отстыковка":age<10.5?"Подъём":age<14.5?"Перевозка":"Приём груза";
+            var font=Minecraft.getInstance().font;
+            var board=buffers.getBuffer(RenderType.debugQuads());
+            panel(pose,board,-116,-25,116,24,0xd8151819);
+            panel(pose,board,-116,-25,116,-24,color);
+            buffers.endBatch();
+            line(pose,font,pad.heading,-21,color);
+            line(pose,font,(side==0?"Normal":"Expert")+" · "+pad.sender,-10,0xffffffff);
+            line(pose,font,pad.payload,1,0xfff0eee7);
+            line(pose,font,phase+"  /  "+pad.port.project(),12,color);
+            buffers.endBatch();
+        } finally {
+            pose.popPose();
+        }
+    }
+
+    private static void panel(PoseStack pose,VertexConsumer mesh,int x,int y,int r,int b,int color) {
+        var m=pose.last().pose();
+        mesh.vertex(m,x,y,0).color(color).endVertex();
+        mesh.vertex(m,x,b,0).color(color).endVertex();
+        mesh.vertex(m,r,b,0).color(color).endVertex();
+        mesh.vertex(m,r,y,0).color(color).endVertex();
+    }
+
+    private static void line(PoseStack pose,Font font,String text,int y,int color) {
+        if (font.width(text)>218) text=font.plainSubstrByWidth(text,207)+"…";
+        pose.pushPose();
+        pose.translate(0,0,-.08);
+        font.drawInBatch(text,-font.width(text)/2f,y,color,false,pose.last().pose(),buffers,
+                Font.DisplayMode.NORMAL,0,LightTexture.FULL_BRIGHT);
+        pose.popPose();
+    }
+}
