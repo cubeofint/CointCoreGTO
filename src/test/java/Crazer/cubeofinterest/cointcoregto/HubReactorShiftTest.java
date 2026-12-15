@@ -34,26 +34,109 @@ class HubReactorShiftTest {
         }
     }
 
-    @Test void fullSeasonHasTimeForIgnitionWithoutExceedingEditBudget() {
-        for(int total:new int[]{13403,23760,23761,26400,40000}) {
+    private static int flight(HubReactorConstruction.Route route, BitSet placed, int tick) {
+        assertTrue(route.schedule((6000L-tick)*50));
+        int before=placed.cardinality();
+        for (int lane=0;lane<4;lane++) for (int index:route.take(lane)) {
+            assertFalse(placed.get(index));
+            placed.set(index);
+        }
+        assertTrue(placed.cardinality()-before<=48);
+        assertTrue(route.ticks>=6 && route.ticks<=20);
+        assertTrue(tick+route.ticks<6000);
+        return tick+route.ticks;
+    }
+
+    @Test void fullSeasonUsesTheWholeWindowWithoutExceedingEditBudget() {
+        for(int total:new int[]{1,2,29,13403,26356,26357,40000}) {
             var route=new HubReactorConstruction.Route(total,new BitSet(),BlockPos.ZERO,0,
                     i->new BlockPos(i%32,i/1024,i/32%32),false);
             var placed=new BitSet();
             route.refresh(placed,i->true);
             int ticks=0;
             while(route.hasWork()) {
-                int edits=0;
-                for(int lane=0;lane<4;lane++) for(int index:route.take(lane)) {
-                    assertFalse(placed.get(index));
-                    placed.set(index);
-                    edits++;
-                }
-                assertTrue(edits>0 && edits<=48);
-                ticks+=route.ticks;
+                ticks=flight(route,placed,ticks);
+                assertEquals((double)total*ticks/6000,placed.cardinality(),48);
             }
             assertEquals(total,placed.cardinality());
-            assertEquals(HubReactorConstruction.SHIFT_WORK,ticks);
-            assertTrue(ticks*50+HubReactorLaunch.SYNC_LEAD+HubReactorLaunch.DURATION<300000);
+            assertTrue(ticks>=5980);
         }
+    }
+
+    private static HubReactorConstruction.Route hull(BitSet placed,int normal,int expert) {
+        var parts=HubReactorShell.INDUSTRIAL.parts;
+        var route=new HubReactorConstruction.Route(parts.size(),new BitSet(),BlockPos.ZERO,0,
+                i->HubReactorWorldSite.position(BlockPos.ZERO,0,parts.get(i)),false);
+        route.refresh(placed,i->parts.get(i).earned(normal,expert));
+        return route;
+    }
+
+    @Test void tenPercentKeepsDronesFlyingForFiveMinutesEvenWithAsymmetricFunding() {
+        var parts=HubReactorShell.INDUSTRIAL.parts;
+        for(int expert:new int[]{1000,0}) {
+            var placed=new BitSet();
+            var route=hull(placed,1000,expert);
+            var funded=new BitSet();
+            for(int i=0;i<parts.size();i++) if(parts.get(i).earned(1000,expert)) funded.set(i);
+            int tick=0;
+            while(route.hasWork()) {
+                int before=placed.cardinality();
+                tick=flight(route,placed,tick);
+                assertTrue(placed.cardinality()>before);
+                assertEquals(funded.cardinality()*tick/6000.0,placed.cardinality(),12);
+            }
+            assertTrue(tick>=5980);
+            assertEquals(funded,placed);
+        }
+    }
+
+    @Test void restartsAndMidShiftDeliveriesUseOnlyTheRemainingTimeAndCells() {
+        var placed=new BitSet();
+        var route=hull(placed,1000,1000);
+        int tick=0;
+        while(tick<1200) tick=flight(route,placed,tick);
+        int before=placed.cardinality();
+        route=hull(placed,1000,1000);
+        tick=1800; // 30 seconds unavailable
+        while(tick<3000) tick=flight(route,placed,tick);
+        var parts=HubReactorShell.INDUSTRIAL.parts;
+        long funded=parts.stream().filter(p->p.earned(1000,1000)).count();
+        assertEquals(before+(funded-before)*(tick-1800)/4200.0,placed.cardinality(),12);
+        int changed=tick, initial=placed.cardinality();
+        while(route.hasWork()) {
+            route.refresh(placed,i->true); // Re-polling must not restart the shift.
+            tick=flight(route,placed,tick);
+            assertEquals(initial+(double)(parts.size()-initial)*(tick-changed)/(6000-changed),placed.cardinality(),40);
+        }
+        assertTrue(tick>=5980);
+        assertEquals(parts.size(),placed.cardinality());
+    }
+
+    @Test void aDelayedFinalFlightCanUseTheMarginButNeverCrossClosingTime() {
+        var route=new HubReactorConstruction.Route(80,new BitSet(),BlockPos.ZERO,0,
+                i->new BlockPos(i%8,0,i/8),false);
+        var placed=new BitSet();
+        route.refresh(placed,i->true);
+        int tick=flight(route,placed,5983);
+        assertEquals(40,placed.cardinality());
+        tick=flight(route,placed,tick+2); // 100 ms of server jitter
+        assertEquals(80,placed.cardinality());
+        assertTrue(tick<6000);
+        assertFalse(route.schedule(300));
+    }
+
+    @Test void lastSecondDeliveryIsBoundedAndTheRestCarriesToTheNextShift() {
+        var placed=new BitSet();
+        var route=hull(placed,10000,10000);
+        int tick=5980;
+        while(6000-tick>6) tick=flight(route,placed,tick);
+        assertFalse(route.schedule((6000L-tick)*50));
+        assertTrue(placed.cardinality()>0 && placed.cardinality()<=3*48);
+        assertTrue(route.hasWork());
+        route=hull(placed,10000,10000);
+        tick=0;
+        while(route.hasWork()) tick=flight(route,placed,tick);
+        assertTrue(tick>=5980);
+        assertEquals(HubReactorShell.INDUSTRIAL.parts.size(),placed.cardinality());
     }
 }

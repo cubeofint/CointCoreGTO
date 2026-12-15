@@ -23,16 +23,21 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorConstructionNetwork.*
 /** A build pass is a promise to try, never a reservation. Only successful world edits survive a restart. */
 final class HubReactorConstruction {
     static final int DURATION=HubReactorShift.WINDOW_SECONDS*20;
-    // Leave room for the 24-second ignition and server tick jitter in a full shift.
-    static final int SHIFT_WORK=DURATION-30*20;
+    private static final int PASS_LIMIT=48;
+    private static final int MIN_FLIGHT=6, MAX_FLIGHT=20, LANDING_MARGIN=5;
     private static final int FLAGS=Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 
     /** Work in blueprint coordinates. Preserve the stable bit indices used for ownership and removal. */
     static final class Route {
-        final int ticks, total, steps;
+        final int total;
+        int ticks;
+        private final boolean demo;
+        private final int demoSteps;
         private final int[][] lanes=new int[4][];
-        private final int[] carry=new int[4];
+        private final int[] demoCarry=new int[4], batch=new int[4];
+        private final double[] credit=new double[4];
         private final BitSet[] ready=new BitSet[4];
+        private boolean started;
 
         Route(int size,BitSet animated,BlockPos center,int turns,IntFunction<BlockPos> position) {
             this(size,animated,center,turns,position,true);
@@ -40,10 +45,9 @@ final class HubReactorConstruction {
 
         Route(int size,BitSet animated,BlockPos center,int turns,IntFunction<BlockPos> position,boolean demo) {
             total=size-animated.cardinality();
-            // Reserve four round-up slots. Even a 40k template fits into 900 six-tick passes.
-            int duration=demo?DURATION:SHIFT_WORK;
-            ticks=total<=44*(duration/10)?10:6;
-            steps=duration/ticks;
+            this.demo=demo;
+            ticks=total<=(PASS_LIMIT-4)*(DURATION/10)?10:MIN_FLIGHT;
+            demoSteps=DURATION/ticks;
             long[] order=new long[total];
             int[] counts=new int[4];
             int n=0;
@@ -83,13 +87,53 @@ final class HubReactorConstruction {
             return false;
         }
 
+        /** Spread only the outstanding funded blocks over the time left on the hub clock. */
+        boolean schedule(long remainingMs) {
+            if (demo) return true;
+            int untilClose=(int)(remainingMs/50);
+            if (untilClose<=MIN_FLIGHT) return false;
+            // Aim five ticks early, but allow a delayed last flight to use that margin.
+            int time=Math.max(MIN_FLIGHT,untilClose-LANDING_MARGIN);
+            int left=0;
+            for (int lane=0;lane<4;lane++) {
+                batch[lane]=ready[lane].cardinality();
+                left+=batch[lane];
+            }
+            // Slower flights keep the four drones visible on lightly funded shifts.
+            // Reserve one rounding slot per lane even for late deliveries and large templates.
+            int capacity=PASS_LIMIT-lanes.length;
+            int required=left<=PASS_LIMIT?1:(left+capacity-1)/capacity;
+            int interval=left<lanes.length*(time/10)?MAX_FLIGHT:left<=capacity*(time/10)?10:MIN_FLIGHT;
+            int flights=Math.max((time+MAX_FLIGHT-1)/MAX_FLIGHT,time/interval);
+            ticks=flights<required?MIN_FLIGHT:time/flights;
+            // Use the actual fraction of time consumed, including incomplete intervals.
+            // Repeatedly rounding down the remaining flight count would front-load deliveries.
+            double slots=Math.max(required,Math.min((double)time/ticks,time/MIN_FLIGHT));
+            for (int lane=0;lane<4;lane++) {
+                int n=batch[lane];
+                if (n==0) continue;
+                credit[lane]+=(double)n/slots;
+                int amount=(int)credit[lane];
+                credit[lane]-=amount;
+                // Sparse lanes may skip a flight. Keep a last block for the closing pass.
+                if (!started && n>1) amount=Math.max(1,amount);
+                batch[lane]=slots==1?n:Math.min(n-1,amount);
+            }
+            started=true;
+            return true;
+        }
+
         int[] take(int lane) {
             var bits=ready[lane];
             int at=bits.nextSetBit(0);
             if (at<0) return new int[0];
-            carry[lane]+=Math.max(steps,lanes[lane].length);
-            int[] result=new int[carry[lane]/steps];
-            carry[lane]%=steps;
+            // Unscheduled demos keep their original, immediately available build speed.
+            if (demo) {
+                demoCarry[lane]+=Math.max(demoSteps,lanes[lane].length);
+                batch[lane]=demoCarry[lane]/demoSteps;
+                demoCarry[lane]%=demoSteps;
+            }
+            int[] result=new int[batch[lane]];
             int n=0;
             while (at>=0 && n<result.length) {
                 result[n++]=lanes[lane][at];
@@ -109,7 +153,7 @@ final class HubReactorConstruction {
     private final IntFunction<BlockState> state;
     private final IntPredicate earned;
     private final HubReactorAssembly assembly;
-    private final int[] pending=new int[48];
+    private final int[] pending=new int[PASS_LIMIT];
     private int count;
     private boolean refresh=true;
     private String obstruction="";
@@ -196,12 +240,12 @@ final class HubReactorConstruction {
         boolean finishedPass=count!=0;
         count=0;
         // A pending pass may land until closing. Never advertise a new one across the boundary.
-        if (remainingMs<=route.ticks*50L) {
+        refreshRoute();
+        if (!route.schedule(remainingMs)) {
             if (finishedPass) send(level,new Frame(center,turns,route.ticks,owned.cardinality(),route.total,List.of()));
             due=tick+route.ticks;
             return edited;
         }
-        refreshRoute();
         var passes=new ArrayList<Pass>(4);
         for (int lane=0;lane<4;lane++) {
             int[] indices=route.take(lane);
