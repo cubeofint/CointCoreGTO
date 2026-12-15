@@ -26,7 +26,7 @@ final class ClientHubFreightModel {
     private float clip;
     private int light=LightTexture.pack(8,15);
 
-    private ClientHubFreightModel(PoseStack pose,VertexConsumer mesh,int side,float seconds,float clock,boolean detail) {
+    ClientHubFreightModel(PoseStack pose,VertexConsumer mesh,int side,float seconds,float clock,boolean detail) {
         this.matrix=pose.last().pose();
         this.mesh=mesh;
         this.detail=detail;
@@ -42,7 +42,7 @@ final class ClientHubFreightModel {
     }
 
     // Quintic endpoints make the lifting block settle before horizontal movement starts.
-    private static float ease(float t,float a,float b) {
+    static float ease(float t,float a,float b) {
         float k=min(1,max(0,(t-a)/(b-a)));
         return k*k*k*(10+k*(6*k-15));
     }
@@ -280,18 +280,20 @@ final class ClientHubFreightModel {
         }
     }
 
-    private void lamp(float x,float y,float z,float w,float h,float d,int color) {
+    void lamp(float x,float y,float z,float w,float h,float d,int color) {
         int prior=light;
         light=LightTexture.FULL_BRIGHT;
         box(x,y,z,w,h,d,color,LAMP);
         light=prior;
     }
 
-    private void box(float x,float y,float z,float w,float h,float d,int color) {
+    void box(float x,float y,float z,float w,float h,float d,int color) {
         box(x,y,z,w,h,d,color,METAL);
     }
 
-    private void box(float x,float y,float z,float w,float h,float d,int color,int tile) {
+    void clipBelow(float y) { clip=y; }
+
+    void box(float x,float y,float z,float w,float h,float d,int color,int tile) {
         if (clip>0 && y-h*.5f<clip) {
             h=y+h*.5f-clip;
             if (h<=0) return;
@@ -300,13 +302,24 @@ final class ClientHubFreightModel {
         prism(x,y,z,w*.5f,0,0,0,h*.5f,0,0,0,d*.5f,color,tile);
     }
 
-    private void beam(float ax,float ay,float az,float bx,float by,float bz,float w,int color) {
+    void beam(float ax,float ay,float az,float bx,float by,float bz,float w,int color) {
+        rod(ax,ay,az,bx,by,bz,w,color,METAL);
+    }
+
+    void arc(float ax,float ay,float az,float bx,float by,float bz,float w,int color) {
+        int prior=light;
+        light=LightTexture.FULL_BRIGHT;
+        rod(ax,ay,az,bx,by,bz,w,color,LAMP);
+        light=prior;
+    }
+
+    private void rod(float ax,float ay,float az,float bx,float by,float bz,float w,int color,int tile) {
         float dx=bx-ax,dy=by-ay,dz=bz-az;
         float xy=(float)sqrt(dx*dx+dy*dy),len=(float)sqrt(dx*dx+dy*dy+dz*dz);
         if (len<.0001f) return;
         float u=xy<.0001f?1:dy/xy, b=xy<.0001f?0:-dx/xy, r=w*.5f;
         prism((ax+bx)*.5f,(ay+by)*.5f,(az+bz)*.5f,
-                u*r,b*r,0,dx*.5f,dy*.5f,dz*.5f,b*dz*r/len,-u*dz*r/len,xy*r/len,color,METAL);
+                u*r,b*r,0,dx*.5f,dy*.5f,dz*.5f,b*dz*r/len,-u*dz*r/len,xy*r/len,color,tile);
     }
 
     // Top left, bottom left, bottom right, top right. Mirrored faces keep their lettering upright.

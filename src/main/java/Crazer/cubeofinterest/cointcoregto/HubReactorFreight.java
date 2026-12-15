@@ -23,6 +23,50 @@ final class HubReactorFreight extends SavedData {
     private boolean reading;
     private long nextRead, nextFrame;
     private Frame last=new Frame(null,null);
+    private final Dispatch[] workers=new Dispatch[2];
+    private Ceremony ceremony=new Ceremony();
+
+    /** Only celebrate a transition witnessed on this hub. Loading a finished season is silent. */
+    static final class Ceremony {
+        private UUID stage;
+        private boolean complete;
+        private long at=-1;
+
+        void observe(UUID id,boolean done,long now) {
+            if (!Objects.equals(stage,id)) at=-1;
+            else if (done && !complete) at=now;
+            stage=id;
+            complete=done;
+        }
+
+        void preview(long now) { at=now+DISPATCH+ASSEMBLY-FINALE; }
+
+        int elapsed(long now) {
+            return at>=0 && now>=at && now-at<FINALE ? (int)(now-at) : -1;
+        }
+    }
+
+    // Keep a short visual tail on the pad even when the next crane cycle has already started.
+    record Dispatch(long start,BlockPos pad,int turns,String project,Job destination) {
+        static Dispatch launch(Port port,int side,long now,BlockPos target) {
+            long start=now-port.flight().elapsed()+DISPATCH;
+            Job destination=new Job(0,0,0,0);
+            if (target!=null) {
+                var delta=target.subtract(port.center());
+                var local=Anchor.offset(BlockPos.ZERO,(4-port.turns())&3,delta.getX(),delta.getZ());
+                var candidate=new Job(0,local.getX(),delta.getY(),local.getZ());
+                if (candidate.valid(side)) destination=candidate;
+            }
+            return new Dispatch(start,port.center(),port.turns(),port.project(),destination);
+        }
+
+        Job at(Port port,long now) {
+            long elapsed=now-start;
+            if (port==null || elapsed<0 || elapsed>=ASSEMBLY || !pad.equals(port.center())
+                    || turns!=port.turns() || !project.equals(port.project())) return null;
+            return new Job((int)elapsed,destination.x(),destination.y(),destination.z());
+        }
+    }
 
     record Anchor(BlockPos center,int turns) {
         static Anchor front(BlockPos base,int turns,int depth) {
@@ -96,6 +140,8 @@ final class HubReactorFreight extends SavedData {
     private void reset(UUID id) {
         run=id;
         queue=new HubReactorFreightQueue();
+        workers[0]=workers[1]=null;
+        ceremony=new Ceremony();
         nextRead=nextFrame=0;
     }
 
@@ -126,9 +172,11 @@ final class HubReactorFreight extends SavedData {
         if (position==null) return "У проекта нет площадки. Встань между доками лицом к проекту и введи /project dock set.";
         if (!position.fits(service.server.overworld())) return "Недостаточно места до границы мира. Перенеси док через /project dock set.";
         if ("preview".equals(action)) {
-            if (!queue.preview(project,Util.getMillis())) return "Дождись завершения текущего рейса.";
+            long now=Util.getMillis();
+            if (!queue.preview(project,now)) return "Дождись завершения текущего рейса.";
+            ceremony.preview(now);
             nextFrame=0;
-            return "Пробный рейс Normal и Expert · 20 секунд · без списаний и вклада.";
+            return "Пробный рейс Normal и Expert · 20 с разгрузки · дроны вернутся на 30-й секунде · без списаний и вклада.";
         }
         return "Док · "+(manual==null?"Авто":"Вручную")+" · "+project.title+" · Normal "+position.pad(0).toShortString()
                 +" · Expert "+position.pad(1).toShortString()+" · /project dock preview";
@@ -156,9 +204,18 @@ final class HubReactorFreight extends SavedData {
             });
         }
         long now=Util.getMillis();
+        if (!disabled && plan!=null && service.fresh())
+            ceremony.observe(plan.site.id(),plan.complete()
+                    && (plan.project!=HubReactorChain.REACTOR || !service.installation.unfinished(plan.run))
+                    && !service.architect.library.unfinished(plan.run,plan.project),now);
         queue.advance(now);
-        var frame=new Frame(port(service,0,now),port(service,1,now));
-        if (tick<nextFrame && same(last.normal(),frame.normal()) && same(last.expert(),frame.expert())) return;
+        var normal=port(service,0,now);
+        var expert=port(service,1,now);
+        var frame=new Frame(normal,expert,job(service,normal,0,now),job(service,expert,1,now),ceremony.elapsed(now));
+        if (tick<nextFrame && same(last.normal(),normal) && same(last.expert(),expert)
+                && (last.normalJob()==null)==(frame.normalJob()==null)
+                && (last.expertJob()==null)==(frame.expertJob()==null)
+                && (last.finale()<0)==(frame.finale()<0)) return;
         nextFrame=tick+40;
         var previous=last;
         last=frame;
@@ -171,6 +228,21 @@ final class HubReactorFreight extends SavedData {
         var anchor=anchor(service,project);
         if (anchor==null || !anchor.fits(service.server.overworld())) return null;
         return new Port(anchor.pad(side),anchor.turns,project.title,queue.flight(side,now));
+    }
+
+    private Job job(HubReactor service,Port port,int side,long now) {
+        var worker=workers[side];
+        if (worker!=null) {
+            Job current=worker.at(port,now);
+            if (current!=null) return current;
+            workers[side]=null;
+        }
+        if (port==null || port.flight()==null || port.flight().elapsed()<DISPATCH) return null;
+        var project=queue.project(side,current(service));
+        var position=anchor(service,project);
+        var target=position==null?null:HubReactorAssembly.target(service,project,side,position);
+        workers[side]=Dispatch.launch(port,side,now,target);
+        return workers[side].at(port,now);
     }
 
     private static boolean same(Port a,Port b) {

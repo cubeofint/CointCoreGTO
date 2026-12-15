@@ -7,9 +7,6 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -39,6 +36,9 @@ final class HubReactorWorldSite extends SavedData {
     private BlockPos center=BlockPos.ZERO;
     private int turns;
     private final BitSet owned=new BitSet();
+    private HubReactorAssembly assembly=new HubReactorAssembly();
+    private HubReactorConstruction builders;
+    private long localIgnition=-1;
     private boolean paused, removing, incompatible;
     private boolean occupied;
     private CompoundTag original;
@@ -59,6 +59,15 @@ final class HubReactorWorldSite extends SavedData {
     HubReactorFreight.Anchor dock(UUID current) {
         return current.equals(run) && !removing && !incompatible
                 ? HubReactorFreight.Anchor.front(center,turns,RADIUS) : null;
+    }
+
+    BlockPos weldTarget(HubReactor service,int side,HubReactorFreight.Anchor anchor) {
+        if (paused || removing || incompatible || !paletteChecked || occupied) return null;
+        return assembly.find(service,anchor,side,center.offset(-RADIUS,0,-RADIUS),center.offset(RADIUS,HEIGHT-1,RADIUS),
+                owned,i->{
+                    var part=shell.parts.get(i);
+                    return part.side()==side ? position(center,turns,part) : null;
+                },i->block(shell.parts.get(i)));
     }
 
     static HubReactorWorldSite get(ServerLevel level) {
@@ -220,6 +229,7 @@ final class HubReactorWorldSite extends SavedData {
                 }
                 permits.clear();
                 issue="";
+                if (builders!=null) builders.suspend();
                 nextWork=0;
                 setDirty();
             }
@@ -274,6 +284,9 @@ final class HubReactorWorldSite extends SavedData {
         nextWork=0;
         permits.clear();
         owned.clear();
+        assembly=new HubReactorAssembly();
+        builders=null;
+        localIgnition=-1;
         palette.clear();
         paletteChecked=false;
         shell=HubReactorShell.CLASSIC;
@@ -281,6 +294,10 @@ final class HubReactorWorldSite extends SavedData {
     }
 
     boolean bound() { return run!=null; }
+
+    boolean unfinished(UUID id) {
+        return id.equals(run) && !removing && !incompatible && owned.cardinality()<shell.parts.size();
+    }
 
     String status() {
         if (run==null) return "";
@@ -320,27 +337,39 @@ final class HubReactorWorldSite extends SavedData {
             if (n!=normal || e!=expert) {
                 normal=n;
                 expert=e;
+                if (builders!=null) builders.suppliesChanged();
                 nextWork=0;
             }
         }
+        boolean building=unfinished(run);
         if (halted) {
+            if (builders!=null) builders.suspend();
             issue=!online?"Ждём базу":project==null?"Другой сезон":current.site.paused()?"Сбор на паузе":"";
         } else if (tick>=nextWork && (removing || normal+expert>0)) {
             String boundary=bounds(level,center);
             if (boundary.isEmpty()) advance(level,tick);
             else {
+                if (builders!=null) builders.suspend();
                 issue=boundary;
                 nextWork=tick+40;
             }
         }
         boolean active=run!=null && project!=null && !removing;
         boolean ready=active && normal==10000 && expert==10000 && owned.cardinality()==shell.parts.size();
-        int at=ready ? (current.launch==null ? HubReactorLaunch.DURATION : Math.max(-1,current.launch.position())) : -1;
+        int at=ready ? (project.launch==null ? HubReactorLaunch.DURATION : Math.max(-1,project.launch.position())) : -1;
+        // A bulk donation can finish the shared countdown before the last physical course.
+        // Ignite locally once on the final edit, without delaying rewards or replaying on load.
+        if (ready && building && at>=0) localIgnition=tick;
+        if (ready && localIgnition>=0)
+            at=(int)Math.min(HubReactorLaunch.DURATION,(tick-localIgnition)*50);
         if (tick%40==0 || active!=last.active() || ready!=last.built() || halted!=last.paused() || occupied!=last.occupied()
                 || normal!=last.normal() || expert!=last.expert() || (at>=0)!=(last.launch()>=0)) {
             if (!active && !last.active()) return;
             last=active ? new State(true,center,turns,normal,expert,ready,at,halted,occupied) : State.HIDDEN;
             for (var player:level.players()) send(player,last);
+            if (active && !ready && (halted || occupied || builders==null || !builders.flying()))
+                HubReactorConstructionNetwork.send(level,new HubReactorConstructionNetwork.Frame(
+                        center,turns,10,owned.cardinality(),shell.parts.size(),java.util.List.of()));
         }
     }
 
@@ -358,24 +387,21 @@ final class HubReactorWorldSite extends SavedData {
                 BuiltInRegistries.BLOCK.get(ResourceLocation.tryParse(id)).defaultBlockState());
     }
 
-    // Skipping just one occupied cube would allow a later layer to wall a player or mob in.
-    private boolean occupied(ServerLevel level) {
-        var area=new AABB(center.offset(-RADIUS,0,-RADIUS),center.offset(RADIUS+1,HEIGHT,RADIUS+1));
-        var inside=level.getEntitiesOfClass(LivingEntity.class,area,e->e.isAlive() && !e.isSpectator());
-        occupied=!inside.isEmpty();
-        if (occupied) {
-            issue="Освободи площадку · "+inside.get(0).blockPosition().toShortString();
-            for (var entity:inside) if (entity instanceof ServerPlayer player)
-                player.displayClientMessage(Component.literal("Выйди за границы площадки, чтобы продолжить монтаж реактора."),true);
-        }
-        return occupied;
-    }
-
-    // Only the bits set by a successful setBlock can ever be removed. Never erase a replacement.
     private void advance(ServerLevel level,long tick) {
-        int edits=0;
-        boolean checkedArea=false;
-        for (int checked=0; checked<SCAN && edits<BATCH; checked++) {
+        if (!removing) {
+            if (builders==null) builders=new HubReactorConstruction(shell.parts.size(),new BitSet(),center,turns,
+                    boundsAt(center),owned,i->position(center,turns,shell.parts.get(i)),i->block(shell.parts.get(i)),
+                    i->shell.parts.get(i).earned(normal,expert),assembly);
+            if (builders.busy()) {
+                if (builders.advance(level,tick)) setDirty();
+                occupied=builders.occupied;
+                issue=builders.issue;
+                nextWork=builders.due();
+                if (builders.busy()) return;
+            }
+        }
+        // Audit existing bits in bounded slices. Missing blocks must go back through a drone pass.
+        for (int checked=0,edits=0; checked<SCAN && edits<BATCH; checked++) {
             if (cursor>=shell.parts.size()) {
                 cursor=0;
                 if (removing && owned.isEmpty()) {
@@ -385,6 +411,7 @@ final class HubReactorWorldSite extends SavedData {
                 issue=obstruction;
                 obstruction="";
                 nextWork=tick+(issue.isEmpty()?100:20);
+                if (!removing && !issue.isEmpty()) builders.suppliesChanged();
                 return;
             }
             int i=removing ? shell.parts.size()-1-cursor++ : cursor++;
@@ -412,29 +439,8 @@ final class HubReactorWorldSite extends SavedData {
                 owned.clear(i);
                 setDirty();
             }
-            if (removing || !part.earned(normal,expert)) continue;
-            if (!checkedArea) {
-                if (occupied(level)) {
-                    cursor--;
-                    nextWork=tick+20;
-                    return;
-                }
-                checkedArea=true;
-                issue="";
-            }
-            if (!actual.isAir() || level.getBlockEntity(pos)!=null) {
-                obstruction="Занято "+pos.toShortString();
-                continue;
-            }
-            if (!level.getEntities((Entity)null,new AABB(pos),e->e.isAlive() && !e.isSpectator()).isEmpty()) {
-                obstruction="Кто-то на "+pos.toShortString();
-                continue;
-            }
-            if (level.setBlock(pos,expected,FLAGS)) {
-                edits++;
-                owned.set(i);
-                setDirty();
-            } else obstruction="Не удалось поставить "+pos.toShortString();
+            if (!removing && part.earned(normal,expert))
+                obstruction=actual.isAir()?"Ожидание монтажа":"Занято "+pos.toShortString();
         }
     }
 }

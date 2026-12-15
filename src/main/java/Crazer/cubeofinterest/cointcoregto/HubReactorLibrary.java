@@ -127,20 +127,33 @@ final class HubReactorLibrary {
     }
 
     boolean unavailable() { return unavailable; }
+    boolean unfinished(UUID run,HubReactorChain project) {
+        if (unavailable) return false;
+        for (var entry:library) {
+            var m=entry.mount;
+            if (entry.project==project && m!=null && !m.removing && m.run.equals(run)
+                    && m.owned.cardinality()+m.animated.cardinality()<m.template.size()) return true;
+        }
+        return false;
+    }
     boolean hasMount(UUID run) {
         for (var entry:library) if (entry.mount!=null && entry.mount.run.equals(run)) return true;
         return false;
     }
-    HubReactorFreight.Anchor dock(UUID run,HubReactorChain project) {
+    HubReactorMount freightMount(UUID run,HubReactorChain project) {
         for (var entry:library) {
             var m=entry.mount;
-            if (entry.project==project && m!=null && !m.removing && m.run.equals(run)) {
-                int depth=entry.template.depth();
-                int front=m.turns==0 || m.turns==3 ? (depth-1)/2 : depth/2;
-                return HubReactorFreight.Anchor.front(m.center,m.turns,front);
-            }
+            if (entry.project==project && m!=null && !m.removing && m.run.equals(run)) return m;
         }
         return null;
+    }
+
+    HubReactorFreight.Anchor dock(UUID run,HubReactorChain project) {
+        var m=freightMount(run,project);
+        if (m==null) return null;
+        int depth=m.template.depth();
+        int front=m.turns==0 || m.turns==3 ? (depth-1)/2 : depth/2;
+        return HubReactorFreight.Anchor.front(m.center,m.turns,front);
     }
 
     List<Card> cards() { return library.stream().map(Entry::card).toList(); }

@@ -25,6 +25,7 @@ import java.util.function.Supplier;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubReactorFreightNetwork {
     public static final int DURATION = 20_000;
+    public static final int DISPATCH = 18_000, ASSEMBLY = 12_000, FINALE = 4_000;
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID+":project_freight"),()->"1",
             HubReactorFreightNetwork::compatible,HubReactorFreightNetwork::compatible);
@@ -65,12 +66,51 @@ public final class HubReactorFreightNetwork {
         }
     }
 
-    public record Frame(Port normal,Port expert) {
+    /** Block centre in pad coordinates. An all-zero offset selects the retractable test stand. */
+    public record Job(int elapsed,int x,int y,int z) {
+        public boolean stand() { return z==0; }
+
+        static void write(FriendlyByteBuf b,Job job) {
+            b.writeBoolean(job!=null);
+            if (job!=null) b.writeVarInt(job.elapsed).writeByte(job.x).writeByte(job.y).writeByte(job.z);
+        }
+
+        static Job read(FriendlyByteBuf b,Port pad,int side) {
+            if (!b.readBoolean()) return null;
+            var job=new Job(b.readVarInt(),b.readByte(),b.readByte(),b.readByte());
+            if (pad==null || job.elapsed<0 || job.elapsed>=ASSEMBLY || !job.valid(side))
+                throw new DecoderException("Invalid freight assembly");
+            return job;
+        }
+
+        boolean valid(int side) {
+            if (stand()) return x==0 && y==0;
+            int outward=side==0?-x:x;
+            return outward>=-6 && outward<=28 && y>=0 && y<64 && z>=-78 && z<=-15;
+        }
+    }
+
+    public record Frame(Port normal,Port expert,Job normalJob,Job expertJob,int finale) {
+        public Frame(Port normal,Port expert) { this(normal,expert,null,null,-1); }
+
         void encode(FriendlyByteBuf b) {
             Port.write(b,normal);
             Port.write(b,expert);
+            // Optional tail after both complete v1 ports. The crane clock remains independent.
+            if (normalJob!=null || expertJob!=null || finale>=0) {
+                Job.write(b,normalJob);
+                Job.write(b,expertJob);
+                b.writeShort(finale);
+            }
         }
-        static Frame decode(FriendlyByteBuf b) { return new Frame(Port.read(b),Port.read(b)); }
+        static Frame decode(FriendlyByteBuf b) {
+            var a=Port.read(b);
+            var e=Port.read(b);
+            if (!b.isReadable()) return new Frame(a,e);
+            var frame=new Frame(a,e,Job.read(b,a,0),Job.read(b,e,1),b.readShort());
+            if (frame.finale< -1 || frame.finale>=FINALE) throw new DecoderException("Invalid freight finale");
+            return frame;
+        }
     }
 
     @SubscribeEvent

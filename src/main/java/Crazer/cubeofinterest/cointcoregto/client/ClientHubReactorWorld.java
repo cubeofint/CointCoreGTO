@@ -101,7 +101,7 @@ public final class ClientHubReactorWorld {
             var model = new ClientHubReactorWorld(pose, buffers.getBuffer(RenderType.debugQuads()));
             if (!s.built()) model.blueprint(s,clock);
             int total = s.normal()+s.expert();
-            if (total >= 18000) model.core(seconds,clock,.53f+.47f*smooth((total-18000)/2000f),eye.distanceToSqr(x,y,z) < 70*70);
+            if (s.built() && total >= 18000) model.core(seconds,clock,.53f+.47f*smooth((total-18000)/2000f),eye.distanceToSqr(x,y,z) < 70*70);
             double front = switch (s.turns()) {
                 case 1 -> x-eye.x;
                 case 2 -> z-eye.z;
@@ -425,7 +425,9 @@ public final class ClientHubReactorWorld {
             if (amount > 0) rect(left,5,left+84*amount/10000f,7,.2f,i == 0 ? CYAN : AMBER);
         }
         buffers.endBatch();
+        int installed=ClientHubConstruction.progress(s.center());
         String phase = s.paused() ? "Пауза" : s.occupied() ? "Площадка занята" :
+                !s.built() && installed>=0 ? "Монтаж "+percent(installed) :
                 !s.built() && s.normal()+s.expert()==20000 ? "Монтаж" : !s.built() ? percent((s.normal()+s.expert())/2)
                 : t >= 13 ? "Ядро запущено" : s.launch() >= 0 ? "Запуск" : "Готов к запуску";
         label(font,"РЕАКТОР   ·   "+phase,0,-20,176,1.24f,ICE);

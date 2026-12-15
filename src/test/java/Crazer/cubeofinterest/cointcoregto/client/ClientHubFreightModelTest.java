@@ -8,6 +8,39 @@ import static Crazer.cubeofinterest.cointcoregto.client.ClientHubFreightModel.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientHubFreightModelTest {
+    @Test void builderClearsTheHookAndFitsThePanelBeforeRelease() {
+        for (float height:new float[]{.5f,8.5f,39.5f,63.5f}) {
+            for (int i=0;i<=1200;i++) {
+                float t=i*.01f;
+                var p=ClientHubBuilder.path(t,28,height,-77.5f);
+                assertTrue(p.wings()>=-.0001 && p.wings()<=1.0001);
+                if (p.z()>-10) assertTrue(p.y()<5.5f);
+                if (p.z()< -14) assertEquals(28,p.x(),.4);
+                if (t>=6.25f && t<7.91f) {
+                    assertEquals(1,p.fit(),.0001);
+                    assertEquals(0,p.release(),.0001);
+                    assertEquals(-74.48,p.z(),.001);
+                }
+                if (p.y()>.4 && p.y()<1.65) assertEquals(1,p.doors(),.001);
+            }
+            var end=ClientHubBuilder.path(12,28,height,-77.5f);
+            assertEquals(ClientHubBuilder.path(0,28,height,-77.5f).y(),end.y(),.001);
+            assertEquals(0,end.doors(),.001);
+        }
+    }
+
+    @Test void hangarAndTestStandFitInsideBothBaysIncludingTheReturnTrip() {
+        var matrices=new PoseStack();
+        var mesh=new Bounds();
+        for (int side=0;side<2;side++) for (int i=-1;i<=240;i++) {
+            float t=i*.05f;
+            mesh.count=0;
+            ClientHubBuilder.draw(matrices,mesh,side,t,0,ClientHubBuilder.TEST_HEIGHT,ClientHubBuilder.BENCH,i%2==0);
+            assertTrue(mesh.count>0 && mesh.count%4==0);
+            if (t>=8) ClientHubBuilder.finale(matrices,mesh,side,t-8);
+        }
+    }
+
     @Test void freightStopsOverEachDeckBeforeTheHoistMoves() {
         assertEquals(34,altitude(0),.001);
         assertEquals(0,altitude(5),.001);

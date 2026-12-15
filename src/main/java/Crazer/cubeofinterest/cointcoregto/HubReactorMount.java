@@ -3,8 +3,6 @@ package Crazer.cubeofinterest.cointcoregto;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
@@ -21,6 +19,8 @@ final class HubReactorMount {
     final HubReactorTemplate template;
     final AABB box;
     final BitSet owned=new BitSet();
+    private final HubReactorAssembly assembly=new HubReactorAssembly();
+    private HubReactorConstruction builders;
     BitSet animated=new BitSet();
     boolean paused,removing;
     private int cursor, normal=-1, expert=-1;
@@ -98,6 +98,7 @@ final class HubReactorMount {
     }
 
     void reset() {
+        if (builders!=null) builders.suspend();
         next=0;
         cursor=0;
         issue=obstruction="";
@@ -109,30 +110,60 @@ final class HubReactorMount {
         return plan;
     }
 
+    BlockPos weldTarget(HubReactor service,int side,HubReactorFreight.Anchor anchor) {
+        if (paused || removing || builders!=null && builders.occupied) return null;
+        return assembly.find(service,anchor,side,min,max,owned,i->{
+            // Split in blueprint coordinates, before rotation or a manual change of dock orientation.
+            int x=template.cell(i)/template.depth()%template.width();
+            if (animated.get(i) || (side==0 ? x>=template.width()/2 : x<(template.width()+1)/2)) return null;
+            return template.position(center,turns,i);
+        },i->template.state(turns,i));
+    }
+
+    private boolean waitFor(String message) {
+        issue=message;
+        if (builders!=null) builders.suspend();
+        return false;
+    }
+
     // Only one mount per tick uses the edit budget, even with multiple concurrent projects.
     boolean advance(ServerLevel level,HubReactorPlan current,HubReactorChain project,boolean fresh,long tick) {
         if (!removing) {
             if (paused) return false;
-            if (!fresh || current==null) { issue="Ждём базу"; return false; }
-            if (!current.site.gui() || !run.equals(current.run)) { issue="Другой сезон";return false; }
-            if (current.site.paused()) { issue="Сбор на паузе";return false; }
+            if (!fresh || current==null) return waitFor("Ждём базу");
+            if (!current.site.gui() || !run.equals(current.run)) return waitFor("Другой сезон");
+            if (current.site.paused()) return waitFor("Сбор на паузе");
             var plan=stage(current,run,project);
-            if (plan==null) { issue="Ждём открытия проекта";return false; }
+            if (plan==null) return waitFor("Ждём открытия проекта");
             int a=plan.progress(0),b=plan.progress(1);
-            if (a!=normal || b!=expert) { normal=a; expert=b;next=0; }
-            if (normal+expert==0) { issue="Ждём поставок";return false; }
+            if (a!=normal || b!=expert) {
+                normal=a; expert=b;next=0;
+                if (builders!=null) builders.suppliesChanged();
+            }
+            if (normal+expert==0) return waitFor("Ждём поставок");
         }
         if (tick<next) return false;
         String error=bounds(level);
-        if (!error.isEmpty()) { issue=error;next=tick+60;return false; }
+        if (!error.isEmpty()) { next=tick+60;return waitFor(error); }
+        if (!removing) {
+            if (builders==null) builders=new HubReactorConstruction(template.size(),animated,center,turns,box,owned,
+                    i->template.position(center,turns,i),i->template.state(turns,i),
+                    i->template.earned(i,normal,expert),assembly);
+            if (builders.busy()) {
+                boolean edited=builders.advance(level,tick);
+                next=builders.due();
+                issue=builders.issue;
+                return edited;
+            }
+        }
         int edits=0;
-        boolean checked=false;
         for (int scan=0;scan<512 && edits<48;scan++) {
             if (cursor==template.size()) {
                 cursor=0;
                 issue=obstruction;
                 obstruction="";
                 next=tick+(issue.isEmpty()?100:30);
+                if (!removing && !issue.isEmpty()) builders.suppliesChanged();
                 break;
             }
             int i=removing ? template.size()-1-cursor++ : cursor++;
@@ -150,21 +181,8 @@ final class HubReactorMount {
                 continue;
             }
             if (ours) { owned.clear(i);edits++; }
-            if (removing || !template.earned(i,normal,expert)) continue;
-            if (!actual.isAir() || level.getBlockEntity(p)!=null) {obstruction="Занято "+p.toShortString();continue;}
-            if (!checked) {
-                if (!level.getEntitiesOfClass(LivingEntity.class,box,e->e.isAlive() && !e.isSpectator()).isEmpty()) {
-                    issue="Освободи площадку от игроков и мобов";
-                    cursor--;next=tick+20;break;
-                }
-                checked=true;
-                issue="";
-            }
-            if (!level.getEntities((Entity)null,new AABB(p),e->e.isAlive() && !e.isSpectator()).isEmpty()) {
-                obstruction="Занято "+p.toShortString();continue;
-            }
-            if (level.setBlock(p,expected,FLAGS)) { owned.set(i);edits++; }
-            else obstruction="Не удалось поставить "+p.toShortString();
+            if (!removing && template.earned(i,normal,expert))
+                obstruction=actual.isAir()?"Ожидание монтажа":"Занято "+p.toShortString();
         }
         return edits>0;
     }

@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Flight;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Frame;
+import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Job;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Port;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -15,6 +16,8 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.Connection;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -32,7 +35,9 @@ import org.joml.Matrix4f;
 
 import java.util.Locale;
 
+import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.ASSEMBLY;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.DURATION;
+import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.FINALE;
 
 /** Hub scenery only. A container here never contains real items or interacts with a world. */
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,value=Dist.CLIENT)
@@ -40,12 +45,41 @@ public final class ClientHubFreight {
     private static final int CYAN=0xffabe0db, AMBER=0xffead5a9;
     private static MultiBufferSource.BufferSource buffers;
     private static Scene scene;
-    private record Scene(Connection connection,ClientLevel level,long received,Pad normal,Pad expert) {}
+    private record Scene(Connection connection,ClientLevel level,long received,Pad normal,Pad expert,long finale) {}
+
+    private static final class Assembly {
+        final long start;
+        final Job job;
+        final BlockPos joint;
+        final AABB bounds;
+        int previous;
+
+        Assembly(Port port,Job job,long now) {
+            this.job=job;
+            start=now-job.elapsed();
+            previous=job.elapsed();
+            var forward=Direction.from2DDataValue(port.turns());
+            joint=job.stand()?port.center().relative(forward,-14).above(4):
+                    port.center().relative(forward,job.z()).relative(forward.getCounterClockWise(),job.x()).above(job.y());
+            bounds=new AABB(port.center(),joint).inflate(4,7,4);
+        }
+
+        void sound(ClientLevel level,long now) {
+            int at=(int)(now-start), from=previous;
+            previous=at;
+            if (at-from>500 || !level.hasChunkAt(joint)) return;
+            var effect=from<6240 && at>=6240 ? SoundEvents.FIRE_EXTINGUISH :
+                    from<7970 && at>=7970 ? SoundEvents.IRON_TRAPDOOR_CLOSE : null;
+            if (effect!=null) level.playLocalSound(joint.getX()+.5,joint.getY()+.5,joint.getZ()+.5,
+                    effect,SoundSource.BLOCKS,.24f,at<7900?1.64f:1.04f,false);
+        }
+    }
 
     private static final class Pad {
         final Port port;
         final long start;
         final String heading, sender, payload;
+        Assembly assembly;
         int previous;
         Pad(Port port,long now) {
             this.port=port;
@@ -62,7 +96,19 @@ public final class ClientHubFreight {
             }
         }
 
-        static Pad sync(Pad old,Port port,long now) {
+        static Pad sync(Pad old,Port port,Job job,long now) {
+            Pad pad=crane(old,port,now);
+            if (pad==null) return null;
+            var last=old==null?null:old.assembly;
+            if (job==null) pad.assembly=null;
+            else if (last!=null && old.port.center().equals(port.center()) && old.port.turns()==port.turns()
+                    && last.job.x()==job.x() && last.job.y()==job.y() && last.job.z()==job.z()
+                    && Math.abs(now-last.start-job.elapsed())<450) pad.assembly=last;
+            else pad.assembly=new Assembly(port,job,now);
+            return pad;
+        }
+
+        private static Pad crane(Pad old,Port port,long now) {
             if (port==null) return null;
             if (old!=null) {
                 Port p=old.port;
@@ -77,6 +123,7 @@ public final class ClientHubFreight {
         }
 
         void sound(ClientLevel level,long now) {
+            if (assembly!=null && now-assembly.start<ASSEMBLY) assembly.sound(level,now);
             if (port.flight()==null || previous>=DURATION) return;
             int at=(int)(now-start), from=previous;
             previous=at;
@@ -93,6 +140,7 @@ public final class ClientHubFreight {
                         SoundSource.BLOCKS,.38f,at<15000?.75f:1.28f,false);
             }
         }
+
     }
 
     public static void receive(Connection connection,Frame frame) {
@@ -104,8 +152,16 @@ public final class ClientHubFreight {
         }
         long now=Util.getMillis();
         boolean same=scene!=null && scene.connection==connection && scene.level==level;
-        scene=new Scene(connection,level,now,Pad.sync(same?scene.normal:null,frame.normal(),now),
-                Pad.sync(same?scene.expert:null,frame.expert(),now));
+        long start=frame.finale()<0?-1:now-frame.finale();
+        if (start>=0 && same && scene.finale>=0 && Math.abs(start-scene.finale)<450) start=scene.finale;
+        else if (frame.finale()>=0 && frame.finale()<500) {
+            var port=frame.normal()!=null?frame.normal():frame.expert();
+            var pos=port.center();
+            if (level.hasChunkAt(pos)) level.playLocalSound(pos.getX()+.5,pos.getY()+3,pos.getZ()+.5,
+                    SoundEvents.BEACON_ACTIVATE,SoundSource.BLOCKS,.58f,1.24f,false);
+        }
+        scene=new Scene(connection,level,now,Pad.sync(same?scene.normal:null,frame.normal(),frame.normalJob(),now),
+                Pad.sync(same?scene.expert:null,frame.expert(),frame.expertJob(),now),start);
     }
 
     @SubscribeEvent
@@ -167,8 +223,11 @@ public final class ClientHubFreight {
         var eye=camera.getPosition();
         double x=pos.getX()+.5,y=pos.getY(),z=pos.getZ()+.5;
         double distance=eye.distanceToSqr(x,y+5,z);
-        if (distance>144*144 || !scene.level.hasChunkAt(pos)
-                || !event.getFrustum().isVisible(new AABB(x-18,y-1,z-18,x+18,y+50,z+18))) return null;
+        var worker=pad.assembly;
+        boolean active=worker!=null && now-worker.start<ASSEMBLY;
+        boolean dock=distance<=144*144 && event.getFrustum().isVisible(new AABB(x-18,y-1,z-18,x+18,y+50,z+18));
+        boolean work=active && worker.bounds.distanceToSqr(eye)<=112*112 && event.getFrustum().isVisible(worker.bounds);
+        if ((!dock && !work) || !scene.level.hasChunkAt(pos)) return null;
         float age=pad.port.flight()==null || now-pad.start>=DURATION ? -1 : (now-pad.start)*.001f;
         if (buffers==null) buffers=MultiBufferSource.immediate(new BufferBuilder(262144));
         var pose=event.getPoseStack();
@@ -177,9 +236,17 @@ public final class ClientHubFreight {
             pose.translate(x-eye.x,y-eye.y,z-eye.z);
             pose.mulPose(Axis.YP.rotationDegrees(-90*p.turns()));
             var mesh=buffers.getBuffer(ClientHubFreightAtlas.steel());
-            ClientHubFreightModel.draw(pose,mesh,side,age,(now%600_000)*.001f,distance<66*66);
+            if (dock) ClientHubFreightModel.draw(pose,mesh,side,age,(now%600_000)*.001f,distance<66*66);
+            if (work) {
+                var job=worker.job;
+                ClientHubBuilder.draw(pose,mesh,side,(now-worker.start)*.001f,job.x(),
+                        job.stand()?ClientHubBuilder.TEST_HEIGHT:job.y()+.5f,
+                        job.stand()?ClientHubBuilder.BENCH:job.z()+.5f,worker.bounds.distanceToSqr(eye)<64*64);
+            } else if (dock) ClientHubBuilder.draw(pose,mesh,side,-1,0,0,0,false);
+            if (dock && scene.finale>=0 && now-scene.finale<FINALE)
+                ClientHubBuilder.finale(pose,mesh,side,(now-scene.finale)*.001f);
             buffers.endBatch();
-            if (age>=0 && age<19 && distance<84*84) {
+            if (dock && age>=0 && age<19 && distance<84*84) {
                 float cargoZ=ClientHubFreightModel.freightZ(age);
                 float labelY=Math.max(12.65f,8.35f+ClientHubFreightModel.altitude(age));
                 pose.translate(0,labelY,cargoZ+1.82);

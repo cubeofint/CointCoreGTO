@@ -212,6 +212,7 @@ final class HubReactorSite extends SavedData {
                     return;
                 }
                 placed++;
+                if (placed==1) HubReactorAssembly.spark(level,pos);
             }
             next++;
         }

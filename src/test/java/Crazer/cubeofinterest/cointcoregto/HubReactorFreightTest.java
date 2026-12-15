@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import java.util.List;
+import java.util.UUID;
 
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
@@ -14,6 +15,70 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightStore.Arrival;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HubReactorFreightTest {
+    @Test void assemblyFollowsTheCorrectLaneAfterTheCraneIsFree() {
+        var center=new BlockPos(-233,72,90);
+        for (int turns=0;turns<4;turns++) for (int side=0;side<2;side++) {
+            var anchor=new HubReactorFreight.Anchor(center,turns);
+            var pad=anchor.pad(side);
+            var port=new Port(pad,turns,"Реактор",new Flight(8,18_225,"Игрок","minecraft:iron_ingot",91,0,false));
+            int x=side==0?-12:12;
+            var block=HubReactorFreight.Anchor.offset(pad,turns,x,-23).above(9);
+            var job=HubReactorFreight.Dispatch.launch(port,side,18_225,block);
+            var parked=new Port(pad,turns,"Реактор",null);
+            assertEquals(new Job(225,x,9,-23),job.at(port,18_225));
+            assertEquals(new Job(4250,x,9,-23),job.at(parked,22_250));
+            assertNotNull(job.at(parked,29_999));
+            assertNull(job.at(parked,30_000));
+            assertNull(job.at(null,21_000));
+            assertNull(job.at(new Port(pad.north(),turns,"Реактор",null),21_000));
+            assertNull(job.at(new Port(pad,turns,"Врата",null),21_000));
+            assertTrue(HubReactorFreight.Dispatch.launch(port,side,18_225,null).destination().stand());
+        }
+    }
+
+    @Test void assemblyTailUsesTheOriginalTwoPortPrefixAndValidatesBothLanes() {
+        var port=new Port(BlockPos.ZERO,0,"Реактор",null);
+        var frame=new Frame(port,port,new Job(0,-28,63,-78),new Job(11999,-6,0,-15),3999);
+        var b=new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            frame.encode(b);
+            assertEquals(port,Port.read(b));
+            assertEquals(port,Port.read(b));
+            b.readerIndex(0);
+            assertEquals(frame,Frame.decode(b));
+            assertFalse(b.isReadable());
+            for (var bad:List.of(new Job(0,7,5,-18),new Job(0,-2,64,-18),new Job(0,0,1,0),
+                    new Job(12000,0,0,0),new Job(-1,0,0,0),new Job(0,-29,2,-45))) {
+                b.clear();
+                new Frame(port,port,bad,null,-1).encode(b);
+                assertThrows(DecoderException.class,()->Frame.decode(b));
+            }
+            b.clear();
+            new Frame(null,port,null,new Job(0,-7,3,-15),-1).encode(b);
+            assertThrows(DecoderException.class,()->Frame.decode(b));
+            b.clear();
+            new Frame(port,null,null,new Job(0,0,0,0),-1).encode(b);
+            assertThrows(DecoderException.class,()->Frame.decode(b));
+        } finally { b.release(); }
+    }
+
+    @Test void completionIsNotReplayedOnRestartOrWhenTheStageChanges() {
+        var c=new HubReactorFreight.Ceremony();
+        c.observe(UUID.randomUUID(),true,0);
+        assertEquals(-1,c.elapsed(200));
+        var stage=UUID.randomUUID();
+        c.observe(stage,false,250);
+        c.observe(stage,true,500);
+        c.observe(stage,true,850);
+        assertEquals(350,c.elapsed(850));
+        assertEquals(-1,c.elapsed(4500));
+        c.preview(6000);
+        assertEquals(-1,c.elapsed(31_999));
+        assertEquals(0,c.elapsed(32_000));
+        c.observe(UUID.randomUUID(),false,33_000);
+        assertEquals(-1,c.elapsed(33_000));
+    }
+
     private static Arrival iron(long id,int side,int n) {
         return new Arrival(id,REACTOR,side,"Crazer","minecraft:iron_ingot",n);
     }
