@@ -1,0 +1,62 @@
+package Crazer.cubeofinterest.cointcoregto;
+
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.loading.FMLPaths;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Registered only by the game mod. The lightweight hub needs no ME or custom item registries. */
+public final class ProjectContent {
+    public static final String MOD = CointCoreGTO.MODID;
+    private static final String RECEIVER="project_receiver";
+    private static final DeferredRegister<Block> BLOCKS=DeferredRegister.create(ForgeRegistries.BLOCKS,MOD);
+    private static final DeferredRegister<Item> ITEMS=DeferredRegister.create(ForgeRegistries.ITEMS,MOD);
+    private static final DeferredRegister<BlockEntityType<?>> ENTITIES=DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES,MOD);
+    private static final DeferredRegister<CreativeModeTab> TABS=DeferredRegister.create(
+            net.minecraft.core.registries.Registries.CREATIVE_MODE_TAB,MOD);
+    static final RegistryObject<Block> BLOCK=BLOCKS.register(RECEIVER,ProjectReceiver::new);
+    static final RegistryObject<Item> ITEM=ITEMS.register(RECEIVER,()->new BlockItem(BLOCK.get(),new Item.Properties()));
+    static final RegistryObject<BlockEntityType<ProjectReceiver.Device>> TYPE=ENTITIES.register(RECEIVER,
+            ()->BlockEntityType.Builder.of(ProjectReceiver.Device::new,BLOCK.get()).build(null));
+
+    private static List<ProjectItemDefinition> definitions=List.of();
+    public static List<ProjectItemDefinition> definitions() { return definitions; }
+
+    public static void register(IEventBus bus) {
+        try {
+            definitions=ProjectItemDefinition.read(FMLPaths.CONFIGDIR.get().resolve("cointcoregto/project_items"));
+        } catch (IOException bad) {
+            // Missing IDs on a server that has already saved these stacks must not go unnoticed.
+            throw new IllegalStateException("Check config/cointcoregto/project_items",bad);
+        }
+        var entries=new ArrayList<RegistryObject<Item>>();
+        for (var d:definitions) entries.add(ITEMS.register(d.path(),()->new Item(new Item.Properties()) {
+            @Override public Component getName(ItemStack stack) { return Component.literal(d.name()); }
+            @Override public void appendHoverText(ItemStack s, Level level, List<Component> lines, TooltipFlag flag) {
+                if (!d.description().isBlank()) lines.add(Component.literal(d.description()).withStyle(net.minecraft.ChatFormatting.GRAY));
+            }
+        }));
+        TABS.register("world_projects",()->CreativeModeTab.builder()
+                .title(Component.translatable("itemGroup.cointcoregto.projects"))
+                .icon(()->new ItemStack(ITEM.get()))
+                .displayItems((ctx,out)->{
+                    out.accept(ITEM.get());
+                    for (var item:entries) out.accept(item.get());
+                }).build());
+        BLOCKS.register(bus);
+        ITEMS.register(bus);
+        ENTITIES.register(bus);
+        TABS.register(bus);
+        bus.addListener(ProjectReceiverNetwork::setup);
+    }
+}

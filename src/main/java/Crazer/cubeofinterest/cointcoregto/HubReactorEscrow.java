@@ -15,12 +15,15 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.function.IntSupplier;
 
 import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Delivery;
 
 /** The receipt lives in the same vanilla player save as the inventory debit. Never credit an unsaved debit. */
 final class HubReactorEscrow {
     private static final String KEY = "coint_reactor_pending_v1";
+    private static final String RETURN = "coint_reactor_me_return_v1";
 
     record Ticket(Delivery delivery, CompoundTag saved, File file) {
         void verify() throws IOException {
@@ -52,7 +55,7 @@ final class HubReactorEscrow {
     record Stock(String id, int count) {}
 
     static boolean matches(HubReactorMaterial mat, String id, ItemStack stack) {
-        if (id.isEmpty() || !HubReactorMaterial.valid(id)) return false;
+        if (mat.liquid() || id.isEmpty() || !HubReactorMaterial.valid(id)) return false;
         if (mat.id().equals(id) || mat.id().equals(HubReactorMaterial.STEEL) && id.equals(HubReactorMaterial.OTHER_STEEL))
             return true;
         return !mat.tag().isEmpty() && stack.is(net.minecraft.tags.TagKey.create(
@@ -64,6 +67,14 @@ final class HubReactorEscrow {
             var old=before.bills().get(section);
             for (var row:after.bills().get(section)) {
                 if (old.stream().anyMatch(row::sameItem)) continue;
+                if (row.liquid()) {
+                    var fluid=ForgeRegistries.FLUIDS.getValue(net.minecraft.resources.ResourceLocation.tryParse(
+                            HubReactorMaterial.registryId(row.id())));
+                    if (fluid==null || fluid==net.minecraft.world.level.material.Fluids.EMPTY
+                            || !fluid.defaultFluidState().isSource())
+                        return lobby ? "Добавьте жидкость на Normal или Expert" : "Жидкость недоступна · "+row.label();
+                    continue;
+                }
                 var key=net.minecraft.resources.ResourceLocation.tryParse(row.id());
                 var value=ForgeRegistries.ITEMS.getValue(key);
                 boolean steel=row.id().equals(HubReactorMaterial.STEEL);
@@ -80,6 +91,7 @@ final class HubReactorEscrow {
     }
 
     static Stock stock(ServerPlayer player, HubReactorMaterial material) {
+        if (material.liquid()) return new Stock("",0);
         Stock best=new Stock("",0);
         var counts=new java.util.LinkedHashMap<String,Integer>();
         for (var stack:player.getInventory().items) {
@@ -109,18 +121,7 @@ final class HubReactorEscrow {
         // Resolve the version-specific storage hook before touching inventory.
         if (storage(player) == null) throw new IllegalStateException("No player data storage");
         var data = persisted(player);
-        var receipt = new CompoundTag();
-        receipt.putUUID("Operation", delivery.id());
-        receipt.putUUID("Project", delivery.project());
-        receipt.putString("Node", delivery.node());
-        receipt.putString("Requirement",delivery.requirement());
-        receipt.putString("MatchTag",delivery.tag());
-        var author = delivery.author();
-        receipt.putString("PlayerName", author.name());
-        if (author.team() != null) {
-            receipt.putUUID("Team", author.team());
-            receipt.putString("TeamName", author.teamName());
-        }
+        var receipt = header(delivery);
         receipt.put("Stack", sources.get(0).copyWithCount(delivery.amount()).save(new CompoundTag()));
         data.put(KEY, receipt);
         player.getPersistentData().put(Player.PERSISTED_NBT_TAG, data);
@@ -133,16 +134,72 @@ final class HubReactorEscrow {
         changed(player);
     }
 
+    private static CompoundTag header(Delivery delivery) {
+        var receipt = new CompoundTag();
+        receipt.putUUID("Operation", delivery.id());
+        receipt.putUUID("Project", delivery.project());
+        receipt.putString("Node", delivery.node());
+        receipt.putString("Requirement",delivery.requirement());
+        receipt.putString("MatchTag",delivery.tag());
+        var author = delivery.author();
+        receipt.putString("PlayerName", author.name());
+        if (author.team() != null) {
+            receipt.putUUID("Team", author.team());
+            receipt.putString("TeamName", author.teamName());
+        }
+        return receipt;
+    }
+
+    // Never squeeze a bulk amount into ItemStack's byte Count. Replays use this same receipt
+    // even if the player logs out, the block is unloaded or the network is now offline.
+    static int takeNetwork(ServerPlayer player, Delivery delivery, UUID owner, IntSupplier extract) {
+        if (!delivery.network() || !delivery.player().equals(player.getUUID()) || pending(player)
+                || refund(player)!=null || storage(player)==null) throw new IllegalStateException("ME receipt not ready");
+        var receipt=header(delivery);
+        receipt.putString("NetworkResource",delivery.item());
+        receipt.putUUID("ReceiverOwner",owner);
+        int taken=extract.getAsInt();
+        if (taken==0) return 0;
+        if (taken<0 || taken>delivery.amount()) throw new IllegalStateException("Invalid AE2 extraction");
+        receipt.putInt("Units",taken);
+        var data=persisted(player);
+        data.put(KEY,receipt);
+        player.getPersistentData().put(Player.PERSISTED_NBT_TAG,data);
+        return taken;
+    }
+
+    record Refund(UUID owner,String resource,int units) {}
+    static Refund refund(ServerPlayer player) {
+        var data=persisted(player);
+        if (!data.contains(RETURN)) return null;
+        var tag=data.getCompound(RETURN);
+        return new Refund(tag.getUUID("ReceiverOwner"),tag.getString("NetworkResource"),tag.getInt("Units"));
+    }
+    static int restore(ServerPlayer player, Refund expected, IntSupplier insert) {
+        if (!expected.equals(refund(player)) || pending(player) || storage(player)==null)
+            throw new IllegalStateException("ME refund changed");
+        int restored=insert.getAsInt();
+        if (restored<0 || restored>expected.units()) throw new IllegalStateException("Invalid AE2 insertion");
+        if (restored==0) return 0;
+        var data=persisted(player);
+        if (restored==expected.units()) data.remove(RETURN);
+        else data.getCompound(RETURN).putInt("Units",expected.units()-restored);
+        storage(player).save(player);
+        return restored;
+    }
+
     static Ticket save(ServerPlayer player) {
         var receipt = persisted(player).getCompound(KEY).copy();
-        var stack = ItemStack.of(receipt.getCompound("Stack"));
+        boolean me=receipt.contains("NetworkResource");
+        var stack = me ? ItemStack.EMPTY : ItemStack.of(receipt.getCompound("Stack"));
         var author = new HubReactorPlan.Author(receipt.contains("PlayerName") ? receipt.getString("PlayerName")
                 : player.getGameProfile().getName(), receipt.hasUUID("Team") ? receipt.getUUID("Team") : null,
                 receipt.getString("TeamName"));
         var op = new Delivery(receipt.getUUID("Operation"), receipt.getUUID("Project"), player.getUUID(),
-                receipt.getString("Node"), item(stack), stack.getCount(), author,
+                receipt.getString("Node"), me?receipt.getString("NetworkResource"):item(stack),
+                me?receipt.getInt("Units"):stack.getCount(), author,
                 receipt.contains("Requirement") ? receipt.getString("Requirement") : HubReactorPlan.Material.find(item(stack)).ids.get(0),
-                receipt.getString("MatchTag"));
+                receipt.getString("MatchTag"),me);
         File file = player.server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(player.getStringUUID() + ".dat").toFile();
         storage(player).save(player);
         return new Ticket(op, receipt, file);
@@ -154,6 +211,17 @@ final class HubReactorEscrow {
         if (!ticket.saved().equals(data.getCompound(KEY))) throw new IllegalStateException("Missing reactor receipt");
         int remainder = ticket.delivery().amount() - accepted;
         if (remainder < 0 || accepted < 0) throw new IllegalArgumentException("Invalid refund");
+        if (ticket.delivery().network()) {
+            if (remainder>0) {
+                if (data.contains(RETURN)) throw new IllegalStateException("Outstanding ME refund");
+                var refund=ticket.saved().copy();
+                refund.putInt("Units",remainder);
+                data.put(RETURN,refund);
+            }
+            data.remove(KEY);
+            storage(player).save(player);
+            return true;
+        }
         if (remainder > 0) {
             ItemStack refund = ItemStack.of(ticket.saved().getCompound("Stack"));
             refund.setCount(remainder);

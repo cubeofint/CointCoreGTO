@@ -70,7 +70,7 @@ public final class ClientHubReactorAdmin extends Screen {
     private ClientHubReactorCatalog.Entry choice;
     private String search="",tag="";
     private List<String> tags=List.of();
-    private boolean bag;
+    private boolean bag,liquid;
     private int first,editing,resultStart,gx,gy,columns,lines;
     private Action tagButton;
     private final List<EditBox> fields=new ArrayList<>();
@@ -209,7 +209,8 @@ public final class ClientHubReactorAdmin extends Screen {
         search="";
         bag=false;
         resultStart=0;
-        catalog.filter(search,false);
+        liquid=index>=0 && HubReactorMaterial.liquid(rows().get(index).id);
+        catalog.filter(search,false,liquid);
         choose(index<0?null:ClientHubReactorCatalog.entry(rows().get(index).id));
         if (index>=0) tag=rows().get(index).tag;
         show(Mode.PICK);
@@ -253,13 +254,14 @@ public final class ClientHubReactorAdmin extends Screen {
         resultStart=resultStart/capacity()*capacity();
         gx=x+(w-columns*24)/2;
         gy=top+31;
-        button(x+10,top+2,61,20,"Сборка",()->filter(false),bag?0:2);
-        button(x+74,top+2,70,20,"Инвентарь",()->filter(true),bag?2:0);
-        var input=new EditBox(font,x+150,top+3,w-161,18,Component.literal("Поиск по названию или ID"));
+        button(x+10,top+2,54,20,"Сборка",()->filter(false,false),bag||liquid?0:2);
+        button(x+67,top+2,64,20,"Инвентарь",()->filter(true,false),bag?2:0);
+        button(x+134,top+2,65,20,"Жидкости",()->filter(false,true),liquid?2:0);
+        var input=new EditBox(font,x+204,top+3,w-215,18,Component.literal("Поиск по названию или ID"));
         input.setMaxLength(128);
         input.setHint(Component.literal("Название или ID"));
         input.setValue(search);
-        input.setResponder(s->{search=s;resultStart=0;catalog.filter(s,bag);});
+        input.setResponder(s->{search=s;resultStart=0;catalog.filter(s,bag,liquid);});
         fields.add(addRenderableWidget(input));
         setInitialFocus(input);
         int base=y+h-31;
@@ -275,11 +277,13 @@ public final class ClientHubReactorAdmin extends Screen {
         primary=button(end-96,base,96,21,editing<0?"Добавить":"Применить",this::applyItem,1);
         primary.active=choice!=null;
     }
-    private void filter(boolean inventory) {
+    private void filter(boolean inventory,boolean liquid) {
         bag=inventory;
+        this.liquid=liquid;
+        choose(null);
         resultStart=0;
         search="";
-        catalog.filter(search,bag);
+        catalog.filter(search,bag,liquid);
         rebuildWidgets();
     }
     private int hoveredItem(double mx,double my) {
@@ -319,27 +323,27 @@ public final class ClientHubReactorAdmin extends Screen {
             boolean selected=choice!=null && choice.id().equals(e.id());
             box(g,l,base,23,23,selected?CYAN:hover==resultStart+i?0xff6090ba:0xff162b45);
             box(g,l+1,base+1,21,21,selected?0xff254687:0xff102039);
-            g.renderItem(e.stack(),l+3,base+3);
+            ClientHubReactorCatalog.draw(g,e.id(),e.stack(),l+3,base+3);
         }
-        if (entries.isEmpty()) label(g,catalog.scanning()?"Идёт поиск…":"Предметов не найдено",gx+3,gy+9,w-32,MUTED,false);
+        if (entries.isEmpty()) label(g,catalog.scanning()?"Идёт поиск…":"Ресурсов не найдено",gx+3,gy+9,w-32,MUTED,false);
         int base=y+h-78;
         if (choice!=null) {
-            g.renderItem(choice.stack(),x+11,base+1);
+            ClientHubReactorCatalog.draw(g,choice.id(),choice.stack(),x+11,base+1);
             label(g,choice.name(),x+33,base,end-x-150,TEXT,true);
-            label(g,choice.id(),x+33,base+10,end-x-150,MUTED,false);
-        } else label(g,"Выберите предмет",x+12,base+5,end-x-130,MUTED,false);
+            label(g,HubReactorMaterial.registryId(choice.id()),x+33,base+10,end-x-150,MUTED,false);
+        } else label(g,"Выберите ресурс",x+12,base+5,end-x-130,MUTED,false);
         int total=Math.max(1,(entries.size()+capacity()-1)/capacity());
         label(g,(resultStart/capacity()+1)+" / "+total+(catalog.scanning()?" …":""),end-82,base+5,57,TEXT,false);
         tagButton.active=choice!=null && (!tags.isEmpty() || !tag.isEmpty());
         String hint=choice==null?"Будут приниматься обычные предметы без NBT":tag.isEmpty()?
                 (choice.id().equals(HubReactorMaterial.STEEL)?"Пластины GT и Ad Astra":"Только этот предмет")+
                 (tags.isEmpty()?"   ·   нет тегов":"    /    Выбрать тег аналогов  ›"):"Аналоги по тегу   #"+tag+"    ›";
-        tagButton.setMessage(Component.literal(hint));
+        tagButton.setMessage(Component.literal(liquid?"МЭ-приёмник  ·  1K мБ = 1 ведро  ·  1M мБ = 1 000 вёдер":hint));
         if (!notice.isEmpty()) label(g,notice,x+(editing>=0?136:69),y+h-24,w-(editing>=0?247:185),ERR,false);
         if (hover>=0) {
             var e=entries.get(hover);
             g.renderTooltip(font,List.of(Component.literal(e.name()).getVisualOrderText(),
-                    Component.literal(e.id()).withStyle(net.minecraft.ChatFormatting.GRAY).getVisualOrderText()),mx,my);
+                    Component.literal(HubReactorMaterial.registryId(e.id())).withStyle(net.minecraft.ChatFormatting.GRAY).getVisualOrderText()),mx,my);
         }
     }
 
@@ -709,7 +713,7 @@ public final class ClientHubReactorAdmin extends Screen {
         if (mode==Mode.REMOVE) {
             var mat=rows().get(editing);
             label(g,section(page)+"   /   Удалить ресурс из списка?",x+18,y+h/2-29,w-36,TEXT,true);
-            g.renderItem(mat.icon,x+18,y+h/2-10);
+            ClientHubReactorCatalog.draw(g,mat.id,mat.icon,x+18,y+h/2-10);
             label(g,mat.name+"  ·  "+mat.id,x+42,y+h/2-6,w-60,CYAN,false);
             label(g,"Изменение вступит в силу после сохранения. Сданный ресурс удалить нельзя.",x+18,y+h/2+17,w-36,GOLD,false);
             return;
@@ -758,7 +762,7 @@ public final class ClientHubReactorAdmin extends Screen {
                     : kind==2?0xff1a3b66:hover?0xff26466d:kind==3?0xff10213a:0xff182f50);
             if (kind==4) {
                 var mat=rows().get(first+(getY()-top-31)/row);
-                g.renderItem(mat.icon,getX()+3,getY()+height/2-8);
+                ClientHubReactorCatalog.draw(g,mat.id,mat.icon,getX()+3,getY()+height/2-8);
                 label(g,mat.name,getX()+23,getY()+height/2-4,width-38,active?TEXT:MUTED,false);
                 if (active) label(g,mat.tag.isEmpty()?"›":"#",getX()+width-11,getY()+height/2-4,9,CYAN,false);
                 return;

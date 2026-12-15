@@ -119,8 +119,11 @@ public final class HubReactorExpedition {
             return Math.min(10000,total/size());
         }
         public int limit(boolean demo, int side, int index, int stock) {
+            return Math.min(64, bulkLimit(demo,side,index,stock));
+        }
+        public int bulkLimit(boolean demo, int side, int index, int stock) {
             if (phase!=Phase.LOAD || side<0 || side>1 || index<0 || index>=size() || stock<=0) return 0;
-            return Math.min(64,Math.min(stock,remaining(demo,side,index)));
+            return Math.min(stock,remaining(demo,side,index));
         }
     }
 

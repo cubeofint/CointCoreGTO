@@ -75,6 +75,7 @@ public final class SupplyBufferRegistry {
     );
 
     public static void register(IEventBus eventBus) {
+        Crazer.cubeofinterest.cointcoregto.ProjectContent.register(eventBus);
         BLOCKS.register(eventBus);
         ITEMS.register(eventBus);
         BLOCK_ENTITIES.register(eventBus);

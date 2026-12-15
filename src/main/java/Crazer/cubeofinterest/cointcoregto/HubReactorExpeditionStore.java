@@ -196,7 +196,7 @@ final class HubReactorExpeditionStore {
         var m=latest(db,plan.run);
         if (m==null || !m.id.equals(op.project()) || m.route==null || m.departure!=0) return 0;
         var panel=new Panel(m.id,m.round,Phase.LOAD,0,m.route,null,List.of(0,0,0),cargo(db,plan,m.id,m.route,plan.rules),plan.rules);
-        int accepted=panel.limit(plan.site.demo(),plan.side(op.node()),op.index(plan.rules.bill(m.route)),op.amount());
+        int accepted=panel.bulkLimit(plan.site.demo(),plan.side(op.node()),op.index(plan.rules.bill(m.route)),op.amount());
         if (accepted>0 && accepted==panel.missing(plan.site.demo())) {
             var pinned=HubReactorRulesStore.cycle(db,m.id,plan.site.demo());
             HubReactorRulesStore.pin(db,m.id,new HubReactorRulesStore.Cycle(m.round,0,pinned.rules().withCargo(plan.rules)));

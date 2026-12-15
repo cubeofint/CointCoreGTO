@@ -1,4 +1,6 @@
 {
+  "block.cointcoregto.project_receiver": "ME Project Receiver",
+  "itemGroup.cointcoregto.projects": "COINT: World Projects",
   "key.categories.cointcoregto": "CointCoreGTO",
   "key.cointcoregto.share_item_to_chat": "Show item in chat",
   "key.cointcoregto.open_mana_overlay_settings": "Mana GUI settings",

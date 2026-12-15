@@ -398,6 +398,7 @@ public final class ClientHubReactor extends Screen {
         if (view.progress(view.side()) == 10000) return "Все цели твоего сервера выполнены.";
         if (view.rows().get(selected).amount(view.side()) == materials().get(selected).goal(view.side()))
             return "Для твоего сервера этот материал уже собран.";
+        if (materials().get(selected).liquid()) return "Жидкости сдаются через МЭ-приёмник проектов. 1 000 мБ = 1 ведро.";
         if (amount == 0) return "В инвентаре нет подходящих предметов.";
         return "Выбранные предметы будут списаны из инвентаря.";
     }
@@ -469,7 +470,7 @@ public final class ClientHubReactor extends Screen {
         } else {
             int stock = view.rows().get(selected).stock();
             label(g,compact ? "В наличии" : name(materials().get(selected)),x+12,y+h-33,TEXT,len,false);
-            label(g,compact ? stock+" шт." : "В наличии  "+stock,x+12,y+h-20,BLUE,len,false);
+            label(g,materials().get(selected).liquid()?"Через МЭ":compact ? stock+" шт." : "В наличии  "+stock,x+12,y+h-20,BLUE,len,false);
             g.drawCenteredString(font, Integer.toString(amount),minus.getX()+39,y+h-26,TEXT);
         }
         super.render(g,mouseX,mouseY,delta);
@@ -483,7 +484,7 @@ public final class ClientHubReactor extends Screen {
         return ClientHubReactorCatalog.name(row,icon(row));
     }
     private String description(HubReactorMaterial row) {
-        return name(row)+"\n"+row.id()+(row.tag().isEmpty()?"":"\n#"+row.tag())
+        return name(row)+"\n"+HubReactorMaterial.registryId(row.id())+(row.tag().isEmpty()?"":"\n#"+row.tag())
                 +"\nNormal  "+num(row.normal())+"    Expert  "+num(row.expert());
     }
     private int points(HubReactorMaterial mat, int side, int amount) {
@@ -859,7 +860,8 @@ public final class ClientHubReactor extends Screen {
                     : "Твой выбор · "+mission.mine().title+"   /   Голос можно изменить";
             case LOAD -> view.side()<0 ? "Сдача груза доступна на Normal и Expert" :
                     !view.blocked().isBlank() ? view.blocked() :
-                    mission.remaining(view.demo(),view.side(),cargoIndex)==0 ? "Квота закрыта" : "В наличии  "+stock(cargoIndex);
+                    mission.remaining(view.demo(),view.side(),cargoIndex)==0 ? "Квота закрыта" :
+                    routeRules().bill(mission.route()).get(cargoIndex).liquid()?"Сдай жидкость через МЭ-приёмник проектов":"В наличии  "+stock(cargoIndex);
             case OUTBOUND, RETURN -> "После возвращения   /   "+routeRules().effect(route);
             case REWARD -> "Normal + Expert   /   "+routeRules().effect(route);
         };
@@ -917,7 +919,7 @@ public final class ClientHubReactor extends Screen {
                 for (int k=0;k<Math.min(3,routeRules().bill(route).size());k++) {
                     var supply=routeRules().bill(route).get(k);
                     int at=l+wide-138+k*44;
-                    g.renderItem(icon(supply),at,middle-3);
+                    ClientHubReactorCatalog.draw(g,supply.id(),icon(supply),at,middle-3);
                     int normal=routeRules().cargo(route,k,0), expert=routeRules().cargo(route,k,1);
                     int side=view.side()<0 ? 0 : view.side();
                     quantity(g,""+(side==0?normal:expert),at+17,middle+1,normal==expert?MUTED:side==0?BLUE:GOLD,25);
@@ -927,7 +929,7 @@ public final class ClientHubReactor extends Screen {
                     (int)(10000L*count/mission.totalVotes()),color);
         } else if (loading()) {
             var mat=routeRules().bill(route).get(i);
-            g.renderItem(icon(mat),l+6,middle-8);
+            ClientHubReactorCatalog.draw(g,mat.id(),icon(mat),l+6,middle-8);
             label(g,name(mat),l+28,middle-13,TEXT,wide-32,false);
             for (int side=0;side<2;side++) {
                 int goal=routeRules().cargo(route,i,side);
@@ -1240,7 +1242,7 @@ public final class ClientHubReactor extends Screen {
                 Counts v=stats.materials().get(first+i);
                 box(g,left,top,w-20,stride-2,over?0xff1a3353:0xff111f36);
                 int pad = stride>=19 ? 27 : 6;
-                if (pad>6 && !icon(mat).isEmpty()) g.renderItem(icon(mat),left+6,mid-8);
+                if (pad>6 && !icon(mat).isEmpty()) ClientHubReactorCatalog.draw(g,mat.id(),icon(mat),left+6,mid-8);
                 label(g,name(mat),left+pad,baseline,TEXT,w-32-3*col-pad,false);
                 label(g,num(v.normal()),end-3*col,baseline,BLUE,col,true);
                 label(g,num(v.expert()),end-2*col,baseline,GOLD,col,true);
@@ -1341,7 +1343,7 @@ public final class ClientHubReactor extends Screen {
             boolean chosen = row == selected;
             box(g,left,top,width,height,chosen ? 0xff568fff : over ? 0xff486891 : BORDER);
             box(g,left+1,top+1,width-2,height-2,chosen ? 0xff193766 : over ? 0xff1b304d : 0xff111f36);
-            if (!icon(materials().get(row)).isEmpty()) g.renderItem(icon(materials().get(row)),left+6,middle-8);
+            ClientHubReactorCatalog.draw(g,materials().get(row).id(),icon(materials().get(row)),left+6,middle-8);
             int col = numberWidth();
             label(g,name(materials().get(row)),left+27,middle-4,chosen?TEXT:0xffd0ddee,width-2*col-31,false);
             for(int i=0;i<2;i++) {

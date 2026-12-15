@@ -31,7 +31,7 @@ final class ClientHubReactorDraft {
             try { return HubReactorMaterial.quantity(amounts[side]); }
             catch (IllegalArgumentException ex) { return -1; }
         }
-        String info() { return name+"\n"+id+(tag.isEmpty()?"":"\n#"+tag); }
+        String info() { return name+"\n"+HubReactorMaterial.registryId(id)+(tag.isEmpty()?"":"\n#"+tag); }
     }
 
     record Change(String title,String detail,boolean remove) {}

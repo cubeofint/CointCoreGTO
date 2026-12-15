@@ -90,6 +90,43 @@ class HubReactorMaterialTest {
         }
     }
 
+    @Test void fluidQuotasAreDistinctAndRequireBulkReceipts() {
+        String id="example:resin", liquid=fluid(id);
+        var rows=List.of(new HubReactorMaterial(id,"",512,1024),
+                new HubReactorMaterial(liquid,"",quantity("1M"),quantity("1K")));
+        var config=bill(rows);
+        assertEquals(config,HubReactorRules.parse(config.serialize()));
+        assertThrows(IllegalArgumentException.class,()->new HubReactorMaterial(liquid,"forge:resin",1,1));
+        assertThrows(IllegalArgumentException.class,()->new HubReactorMaterial("fluid@minecraft:empty","",1,1));
+        assertThrows(IllegalArgumentException.class,()->new Delivery(ID,ID,ID,"e",liquid,1,Author.UNKNOWN,liquid,""));
+        assertThrows(IllegalArgumentException.class,()->new Delivery(ID,ID,ID,"e",id,65,Author.UNKNOWN,id,""));
+        assertThrows(IllegalArgumentException.class,()->new Delivery(ID,ID,ID,"e",id,1,Author.UNKNOWN,liquid,"",true));
+        var plan=new HubReactorPlan(Site.gui(ID,true,false),"n","e",config,null);
+        assertEquals(1000,plan.accept(new Delivery(ID,ID,ID,"e",liquid,1000000,Author.UNKNOWN,liquid,"",true)));
+        assertEquals(0,plan.total(1,0));
+        assertEquals(1000,plan.total(1,1));
+        assertEquals(512,plan.accept(new Delivery(ID,ID,ID,"n",id,512,Author.UNKNOWN,id,"",true)));
+        var cargo=new Panel(ID,1,Phase.LOAD,0,Route.HELIOS,null,List.of(0,0,0),Collections.nCopies(4,0),config);
+        assertEquals(64,cargo.limit(true,0,1,2000000));
+        assertEquals(1000000,cargo.bulkLimit(true,0,1,2000000));
+        assertEquals(1000,cargo.bulkLimit(true,1,1,2000000));
+    }
+
+    @Test void personalHistoryPreservesBothStackAndBulkAmounts() {
+        var scores=new HubReactorScores(bill(List.of(GEM)),REACTOR);
+        scores.add(ID,Author.UNKNOWN,1,0,1000000,1);
+        scores.add(ID,Author.UNKNOWN,1,0,64,2);
+        var table=scores.finish().page(ID,HubReactorScores.Tab.HISTORY,2,0,id->"User");
+        assertEquals(2,table.history().size());
+        var report=new HubReactorNetwork.Report(new HubReactorNetwork.Query(ID,HubReactorScores.Tab.HISTORY,2,0),table);
+        var b=new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            report.encode(b);
+            assertEquals(report,HubReactorNetwork.Report.decode(b));
+            assertFalse(b.isReadable());
+        } finally { b.release(); }
+    }
+
     @Test void maxManifestFitsPacketAndRoundTripsWithIndependentCargo() {
         var rows=new ArrayList<HubReactorMaterial>();
         for (int i=0;i<LIMIT;i++) {

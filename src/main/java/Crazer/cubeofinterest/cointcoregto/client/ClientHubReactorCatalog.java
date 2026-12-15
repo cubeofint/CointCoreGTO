@@ -2,6 +2,9 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -17,6 +20,9 @@ import java.util.Map;
 /** Client-only registry search. Never send a stack, its NBT or a client-supplied list of aliases. */
 final class ClientHubReactorCatalog {
     private final Iterator<Item> registry=ForgeRegistries.ITEMS.iterator();
+    private final Iterator<Fluid> fluids=ForgeRegistries.FLUIDS.iterator();
+    private final List<Entry> liquids=new ArrayList<>();
+    private boolean liquid;
     private final List<Entry> all=new ArrayList<>();
     private final List<Entry> matches=new ArrayList<>();
     private final Map<String,Entry> bag=new LinkedHashMap<>();
@@ -26,19 +32,47 @@ final class ClientHubReactorCatalog {
 
     record Entry(String id, ItemStack stack, String name, String search) {
         List<String> tags() {
+            if (HubReactorMaterial.liquid(id)) return List.of();
             return stack.getTags().map(t->t.location().toString()).filter(HubReactorMaterial::valid).sorted().toList();
         }
     }
 
     static ItemStack icon(String id) {
+        if (HubReactorMaterial.liquid(id)) return new ItemStack(net.minecraft.world.item.Items.BUCKET);
         var item=ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(id));
         if ((item==null || item==net.minecraft.world.item.Items.AIR) && id.equals(HubReactorMaterial.STEEL))
             item=ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(HubReactorMaterial.OTHER_STEEL));
         return item==null?ItemStack.EMPTY:new ItemStack(item);
     }
     static String name(HubReactorMaterial mat,ItemStack icon) {
+        if (mat.liquid()) return fluidName(mat.id())+" · мБ";
         String known=mat.label();
         return !known.equals(mat.id()) || icon.isEmpty()?known:display(icon,mat.id());
+    }
+    private static FluidStack fluid(String id) {
+        var value=ForgeRegistries.FLUIDS.getValue(ResourceLocation.tryParse(HubReactorMaterial.registryId(id)));
+        return value==null?FluidStack.EMPTY:new FluidStack(value,1000);
+    }
+    private static String fluidName(String id) {
+        try {
+            var f=fluid(id);
+            if (!f.isEmpty()) return f.getDisplayName().getString();
+        } catch (RuntimeException | LinkageError ignored) {}
+        return HubReactorMaterial.registryId(id);
+    }
+    static void draw(GuiGraphics g,String id,ItemStack stack,int x,int y) {
+        if (HubReactorMaterial.liquid(id)) try {
+            var f=fluid(id);
+            var ext=net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions.of(f.getFluid());
+            var texture=ext.getStillTexture(f);
+            if (texture!=null && !f.isEmpty()) {
+                var sprite=Minecraft.getInstance().getTextureAtlas(net.minecraft.world.inventory.InventoryMenu.BLOCK_ATLAS).apply(texture);
+                int tint=ext.getTintColor(f);
+                g.blit(x+1,y+1,0,14,14,sprite,(tint>>16&255)/255f,(tint>>8&255)/255f,(tint&255)/255f,1);
+                return;
+            }
+        } catch (RuntimeException | LinkageError ignored) {}
+        g.renderItem(stack,x,y);
     }
     private static String display(ItemStack stack,String fallback) {
         try { return stack.getHoverName().getString(); }
@@ -46,11 +80,12 @@ final class ClientHubReactorCatalog {
     }
     static Entry entry(String id) {
         var stack=icon(id);
-        var name=display(stack,id);
+        var name=HubReactorMaterial.liquid(id)?fluidName(id)+" · мБ":display(stack,id);
         return new Entry(id,stack,name,(id+" "+name).toLowerCase(Locale.ROOT));
     }
 
-    void filter(String text,boolean fromBag) {
+    void filter(String text,boolean fromBag,boolean liquid) {
+        this.liquid=liquid;
         inventory=fromBag;
         query=text.strip().toLowerCase(Locale.ROOT);
         matches.clear();
@@ -75,9 +110,19 @@ final class ClientHubReactorCatalog {
     // Large GT registries contain tens of thousands of entries. Resolve names in short slices on the render thread.
     void tick() {
         if (inventory) return;
+        var list=liquid?liquids:all;
         long until=System.nanoTime()+2_000_000L;
         while (System.nanoTime()<until) {
-            if (searched<all.size()) { match(all.get(searched++)); continue; }
+            if (searched<list.size()) { match(list.get(searched++)); continue; }
+            if (liquid) {
+                if (!fluids.hasNext()) break;
+                var f=fluids.next();
+                var key=ForgeRegistries.FLUIDS.getKey(f);
+                if (key==null || !f.defaultFluidState().isSource()) continue;
+                var id=HubReactorMaterial.fluid(key.toString());
+                if (HubReactorMaterial.resource(id)) liquids.add(entry(id));
+                continue;
+            }
             if (!registry.hasNext()) break;
             var item=registry.next();
             var key=ForgeRegistries.ITEMS.getKey(item);
@@ -90,6 +135,6 @@ final class ClientHubReactorCatalog {
             }
         }
     }
-    boolean scanning() { return !inventory && (registry.hasNext() || searched<all.size()); }
+    boolean scanning() { return !inventory && (liquid ? fluids.hasNext() || searched<liquids.size() : registry.hasNext() || searched<all.size()); }
     List<Entry> results() { return matches; }
 }

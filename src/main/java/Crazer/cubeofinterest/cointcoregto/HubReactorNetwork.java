@@ -299,7 +299,8 @@ public final class HubReactorNetwork {
             for (Payment row : page.history()) {
                 b.writeByte(row.side());
                 b.writeByte(row.material());
-                b.writeByte(row.amount());
+                if (row.amount()<=64) b.writeByte(row.amount());
+                else { b.writeByte(-1); b.writeVarInt(row.amount()); }
                 b.writeLong(row.time());
                 b.writeUtf(row.team(), 64);
             }
@@ -342,7 +343,10 @@ public final class HubReactorNetwork {
             List<Payment> history = new ArrayList<>();
             for (int i = size(b); i > 0; i--) {
                 int side = b.readByte(), mat = b.readByte(), count = b.readByte();
-                if (side < 0 || side > 1 || mat < 0 || mat >= HubReactorMaterial.LIMIT || count < 1 || count > 64)
+                boolean bulk = count == -1;
+                if (bulk) count=b.readVarInt();
+                if (side < 0 || side > 1 || mat < 0 || mat >= HubReactorMaterial.LIMIT
+                        || count < (bulk ? 65 : 1) || count > (bulk ? HubReactorRules.CAP : 64))
                     throw new DecoderException("Invalid delivery history");
                 history.add(new Payment(side, mat, count, b.readLong(), b.readUtf(64)));
             }

@@ -61,7 +61,11 @@ public final class HubReactorPlan {
     }
 
     record Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author,
-                    String requirement, String tag) {
+                    String requirement, String tag, boolean network) {
+        Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author,
+                String requirement, String tag) {
+            this(id,project,player,node,item,amount,author,requirement,tag,false);
+        }
         Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author) {
             this(id,project,player,node,item,amount,author,Material.find(item).ids.get(0),"");
         }
@@ -69,10 +73,13 @@ public final class HubReactorPlan {
             this(id, project, player, node, item, amount, Author.UNKNOWN);
         }
         Delivery {
-            if (!HubReactorMaterial.valid(item) || !HubReactorMaterial.valid(requirement)
-                    || item.equals("minecraft:air") || !tag.isEmpty() && !HubReactorMaterial.valid(tag))
+            if (!HubReactorMaterial.resource(item) || !HubReactorMaterial.resource(requirement)
+                    || !tag.isEmpty() && !HubReactorMaterial.valid(tag)
+                    || (HubReactorMaterial.liquid(item) || HubReactorMaterial.liquid(requirement))
+                        && (!network || !item.equals(requirement) || !tag.isEmpty()))
                 throw new IllegalArgumentException("Invalid receipt item");
-            if (amount < 1 || amount > 64 || node.isBlank()) throw new IllegalArgumentException("Invalid delivery");
+            if (amount < 1 || amount > (network ? HubReactorRules.CAP : 64) || node.isBlank())
+                throw new IllegalArgumentException("Invalid delivery");
         }
         // The game thread checked the actual stack against the tag. Recheck that exact rule under the SQL lock.
         int index(List<HubReactorMaterial> rows) {

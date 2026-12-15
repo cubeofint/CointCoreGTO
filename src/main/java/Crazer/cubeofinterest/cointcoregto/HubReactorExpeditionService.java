@@ -45,9 +45,13 @@ public final class HubReactorExpeditionService {
     Panel panel(UUID who) { return current() ? snapshot.panel(who) : null; }
 
     int limit(ServerPlayer player, UUID mission, HubReactorMaterial mat, int side, int stock) {
+        return Math.min(64,limitBulk(player,mission,mat,side,stock));
+    }
+
+    int limitBulk(ServerPlayer player, UUID mission, HubReactorMaterial mat, int side, int stock) {
         var panel=panel(player.getUUID());
         if (panel==null || !mission.equals(panel.mission()) || panel.phase()!=Phase.LOAD) return 0;
-        return panel.limit(owner.progress().site.demo(),side,panel.rules().bill(panel.route()).indexOf(mat),stock);
+        return panel.bulkLimit(owner.progress().site.demo(),side,panel.rules().bill(panel.route()).indexOf(mat),stock);
     }
 
     void refresh() { nextRead=0; }

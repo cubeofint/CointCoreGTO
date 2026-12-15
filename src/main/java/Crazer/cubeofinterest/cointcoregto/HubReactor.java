@@ -370,7 +370,7 @@ public final class HubReactor {
         });
     }
 
-    private static boolean canUseInventory(ServerPlayer player) {
+    static boolean canUseInventory(ServerPlayer player) {
         return player.isAlive() && !player.isRemoved() && !player.isSpectator()
                 && player.containerMenu == player.inventoryMenu && player.inventoryMenu.getCarried().isEmpty()
                 && !ClusterTransferGuard.isLocked(player);
@@ -437,7 +437,7 @@ public final class HubReactor {
         return "На проверке · " + mat.label() + " × " + amount;
     }
 
-    private void submit(ServerPlayer player) {
+    void submit(ServerPlayer player) {
         UUID id = player.getUUID();
         cooldown.put(id, tick + 300);
         HubReactorEscrow.Ticket ticket;
@@ -464,8 +464,10 @@ public final class HubReactor {
             }
             cooldown.put(id, tick + 40);
             int refund = ticket.delivery().amount() - result.accepted();
-            String notice = "Принято " + result.accepted() + " · " + ticket.delivery().item()
-                    + (refund > 0 ? " · возвращено " + refund : "");
+            var resource=ticket.delivery().item();
+            String unit=HubReactorMaterial.liquid(resource)?" мБ":" шт.";
+            String notice = "Принято " + result.accepted() + unit + " · " + HubReactorMaterial.registryId(resource)
+                    + (refund > 0 ? (ticket.delivery().network()?" · Забери в МЭ-приёмнике ":" · возвращено ") + refund + unit : "");
             if (result.expedition()) {
                 current.sendSystemMessage(Component.literal("Экспедиция · " + notice).withStyle(ChatFormatting.AQUA));
                 views.notify(current,this,notice);

@@ -5,7 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** A row is identified by the requested item, never by its position in the editor. */
+/** Items retain their historical IDs. A fluid and a block can have identical registry names. */
 public record HubReactorMaterial(String id, String tag, int normal, int expert) {
     // Even 9 full manifests with maximum-length IDs and tags fit a Forge serverbound packet.
     public static final int LIMIT = 12;
@@ -14,13 +14,23 @@ public record HubReactorMaterial(String id, String tag, int normal, int expert) 
     public static final String STEEL = "gtceu:steel_plate", OTHER_STEEL = "ad_astra:steel_plate";
 
     public HubReactorMaterial {
-        if (!valid(id) || id.equals("minecraft:air") || !tag.isEmpty() && !valid(tag))
-            throw new IllegalArgumentException("Проверьте ID предмета и тег");
+        if (!resource(id) || !tag.isEmpty() && (liquid(id) || !valid(tag)))
+            throw new IllegalArgumentException("Проверьте ID ресурса и тег");
         if (normal<1 || expert<1 || normal>HubReactorRules.CAP || expert>HubReactorRules.CAP)
             throw new IllegalArgumentException("Количество от 1 до 50M на сервер");
     }
 
     public static boolean valid(String key) { return key.length()<=128 && KEY.matcher(key).matches(); }
+
+    private static final String FLUID = "fluid@";
+    public static boolean liquid(String key) { return key.startsWith(FLUID); }
+    public static String fluid(String id) { return FLUID + id; }
+    public static String registryId(String key) { return liquid(key) ? key.substring(FLUID.length()) : key; }
+    public boolean liquid() { return liquid(id); }
+    public static boolean resource(String key) {
+        return key.length()<=128 && valid(registryId(key)) && !key.equals("minecraft:air")
+                && !key.equals(fluid("minecraft:empty"));
+    }
 
     public static int quantity(String input) {
         var match=QUANTITY.matcher(input.strip());
@@ -41,6 +51,7 @@ public record HubReactorMaterial(String id, String tag, int normal, int expert) 
     public int goal(int side) { return side==0 ? normal : expert; }
     public boolean sameItem(HubReactorMaterial other) { return id.equals(other.id) && tag.equals(other.tag); }
     public String label() {
+        if (liquid()) return registryId(id)+" · мБ";
         for (var m: HubReactorPlan.Material.values()) if (id.equals(m.ids.get(0))) return m.label;
         return id;
     }
