@@ -32,6 +32,7 @@ public final class BossSimulationGTRegistration {
 
     public static synchronized void registerMachineDuringGtoInit() {
         if (bossSimulationChamber != null) return;
+        Crazer.cubeofinterest.cointcoregto.industry.ProjectWorks.registerMachines(REGISTRATE);
 
         bossSimulationChamber = REGISTRATE
                 .multiblock(

@@ -13,31 +13,50 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProjectPartsTest {
-    @Test void assemblerRecipesFormAnAcyclicChain() {
+    @Test void onlyOurMultiblocksProducePartsAndLaterControllers() {
         var recipes = JsonParser.parseString(ProjectParts.RECIPES).getAsJsonObject().getAsJsonArray("recipes");
-        assertEquals(36, recipes.size());
+        assertEquals(108, ProjectParts.ALL.size());
+        assertEquals(110, recipes.size());
+        var registered = ProjectParts.ALL.stream().collect(java.util.stream.Collectors.toMap(ProjectParts.Part::key, item -> item));
+        String press = "cointcoregto:project_press", laser = "cointcoregto:project_laser", field = "cointcoregto:project_field";
+        int max = 0;
+        var combinations = new HashSet<String>();
         var available = new HashSet<String>();
         var used = new HashSet<String>();
+        available.add(press);
         for (int i = 0; i < recipes.size(); i++) {
             var recipe = recipes.get(i).getAsJsonObject();
-            var part = ProjectParts.ALL.get(i);
-            assertEquals("gtceu:assembler", recipe.get("type").getAsString());
-            assertEquals(part.key(), recipe.get("id").getAsString());
-            assertEquals(part.section() + 12, recipe.get("circuit").getAsInt());
-            assertTrue(part.batch() > 0 && part.batch() <= 64);
-            assertFalse(part.name().isBlank() || part.description().isBlank() || part.title().isBlank());
+            String id = recipe.get("id").getAsString();
+            String machine = recipe.get("type").getAsString();
+            assertTrue(List.of(press, laser, field).contains(machine) && available.contains(machine));
+            var output = recipe.getAsJsonArray("item_outputs").get(0).getAsJsonObject();
+            assertEquals(id, output.get("item").getAsString());
+            int eut = recipe.get("eut").getAsInt();
+            assertTrue(eut > 0);
+            max = Math.max(max, eut);
+            assertFalse(recipe.has("circuit"));
+            if (registered.containsKey(id)) {
+                var part = registered.get(id);
+                assertTrue(part.batch() > 0 && part.batch() <= 64);
+                assertFalse(part.name().isBlank() || part.description().isBlank() || part.title().isBlank());
+            } else assertEquals(id.equals(laser) ? press : laser, machine);
+            var keys = new java.util.TreeSet<String>();
             var inputs = recipe.getAsJsonArray("item_inputs");
             assertTrue(inputs.size() > 0 && inputs.size() <= 8);
             for (var input : inputs) {
-                String id = input.getAsJsonObject().get("item").getAsString();
-                if (id.startsWith("cointcoregto:project/")) {
-                    assertTrue(available.contains(id), part.id() + " needs " + id);
-                    used.add(id);
+                String ingredient = input.getAsJsonObject().get("item").getAsString();
+                assertTrue(keys.add(ingredient));
+                if (ingredient.startsWith("cointcoregto:")) {
+                    assertTrue(available.contains(ingredient), id + " needs " + ingredient);
+                    used.add(ingredient);
                 }
             }
-            assertTrue(available.add(part.key()));
+            assertTrue(combinations.add(machine + keys), id);
+            assertTrue(available.add(id));
         }
-        for (var part : ProjectParts.ALL) if (part.section() < 0) assertTrue(used.contains(part.key()));
+        assertTrue(available.containsAll(registered.keySet()));
+        assertEquals(2013265920, max);
+        for (var part : ProjectParts.ALL) if (part.goal() == 0) assertTrue(used.contains(part.key()));
     }
 
     @Test void presetsFitBothProfilesAndPreserveIndividualQuotas() {
@@ -47,7 +66,7 @@ class ProjectPartsTest {
             for (int i = 0; i < bills.size(); i++) {
                 var rows = new ArrayList<>(bills.get(i));
                 var preset = ProjectParts.missing(i, demo, List.of());
-                assertEquals(i < 6 ? 4 : 3, preset.size());
+                assertEquals(i < 6 ? 7 : 6, preset.size());
                 rows.add(new HubReactorMaterial(preset.get(0).id(), "", 42, 75));
                 var additions = ProjectParts.missing(i, demo, rows.stream().map(HubReactorMaterial::id).toList());
                 assertEquals(preset.subList(1, preset.size()), additions);

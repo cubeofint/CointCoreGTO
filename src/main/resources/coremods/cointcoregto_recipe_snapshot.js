@@ -4,6 +4,20 @@ function initializeCoreMod() {
     var VarInsnNode = Java.type('org.objectweb.asm.tree.VarInsnNode');
     var loader = 'Crazer/cubeofinterest/cointcoregto/recipe/GtoCustomRecipeLoader';
     return {
+        'cointcoregto_project_types': {
+            'target': { 'type': 'CLASS', 'name': 'com.gregtechceu.gtceu.common.data.GTRecipeTypes' },
+            'transformer': function (node) {
+                for (var i = 0; i < node.methods.size(); i++) {
+                    var method = node.methods.get(i);
+                    if (method.name === 'init' && method.desc === '()V') {
+                        method.instructions.insert(new MethodInsnNode(Opcodes.INVOKESTATIC,
+                            'Crazer/cubeofinterest/cointcoregto/industry/ProjectWorks', 'registerTypes', '()V', false));
+                        return node;
+                    }
+                }
+                throw new Error('Missing GTRecipeTypes.init for project recipes');
+            }
+        },
         'cointcoregto_gt_index': {
             'target': { 'type': 'CLASS', 'name': 'com.gregtechceu.gtceu.api.recipe.GTRecipeType' },
             'transformer': function (node) {

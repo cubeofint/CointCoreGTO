@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["SPS", "MHM", "WCW"],
+  "key": {
+    "S": {"item": "gtceu:solid_machine_casing"},
+    "P": {"item": "gtceu:lv_electric_piston"},
+    "M": {"item": "gtceu:lv_electric_motor"},
+    "H": {"item": "gtceu:lv_machine_hull"},
+    "W": {"item": "gtceu:copper_double_wire"},
+    "C": {"item": "gtceu:basic_electronic_circuit"}
+  },
+  "result": {"item": "cointcoregto:project_press"}
+}

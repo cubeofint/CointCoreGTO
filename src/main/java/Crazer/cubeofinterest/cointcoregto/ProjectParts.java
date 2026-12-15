@@ -10,7 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
-/** One catalogue for registration, GT assemblers, EMI and the optional admin presets. */
+/** One catalogue for registration, project multiblocks, EMI and the optional admin presets. */
 public final class ProjectParts {
     private static final String FILE = "/assets/cointcoregto/project_parts.json";
     public static final String RECIPES = read();
@@ -36,7 +36,7 @@ public final class ProjectParts {
     /** Preserve existing manual targets, including their tags and different Normal / Expert quotas. */
     public static List<HubReactorMaterial> missing(int section, boolean demo, List<String> present) {
         if (section < 0 || section >= 9) throw new IllegalArgumentException("Invalid section");
-        return ALL.stream().filter(p -> p.section == section && !present.contains(p.key()))
+        return ALL.stream().filter(p -> p.section == section && p.goal > 0 && !present.contains(p.key()))
                 .map(p -> p.material(demo)).toList();
     }
 
@@ -63,6 +63,7 @@ public final class ProjectParts {
         for (var entry : JsonParser.parseString(RECIPES).getAsJsonObject().getAsJsonArray("recipes")) {
             var recipe = entry.getAsJsonObject();
             var meta = recipe.getAsJsonObject("part");
+            if (meta == null) continue; // Downstream controller recipes produce machine blocks.
             var out = recipe.getAsJsonArray("item_outputs").get(0).getAsJsonObject();
             String key = out.get("item").getAsString();
             if (!key.matches("cointcoregto:project/[a-z0-9_]+") || !ids.add(key))

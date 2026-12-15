@@ -379,7 +379,8 @@ public final class GtoCustomRecipeLoader {
     // machine or guess a tag, a fluid or an NBT variant for this diagnostic.
     private static String checkAssemblerIndex(RegisteredRecipe recipe) throws Exception {
         JsonObject json = recipe.definition();
-        if (!"gtceu:assembler".equals(recipe.typeId().toString()) || !json.has("item_inputs")
+        if (!("gtceu:assembler".equals(recipe.typeId().toString()) || recipe.typeId().toString().startsWith("cointcoregto:project_"))
+                || !json.has("item_inputs")
                 || (json.has("fluid_inputs") && json.getAsJsonArray("fluid_inputs").size() > 0)) return "n/a";
         Object type = recipe.recipeType();
         Class<?> gtType = Class.forName("com.gregtechceu.gtceu.api.recipe.GTRecipeType");
