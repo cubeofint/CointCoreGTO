@@ -36,7 +36,7 @@ final class WorldTravelScreen extends Screen {
     private int tier = -1;
     private int page;
     private int left, top, panelWidth, panelHeight, pageY;
-    private Control previous, next;
+    private Control previous, next, firstAction;
 
     WorldTravelScreen(Connection connection, List<Entry> entries) {
         super(label("world_travel.title"));
@@ -66,10 +66,13 @@ final class WorldTravelScreen extends Screen {
         int right = left + panelWidth;
 
         var commands = minecraft.getConnection();
+        firstAction = null;
         if (commands != null && commands.getCommands().getRoot().getChild("dset") != null) {
-            addRenderableWidget(new Control(label("world_travel.build"), right - 83, top + 9, 70,
+            firstAction = addRenderableWidget(new Control(label("world_travel.build"), right - 83, top + 9, 70,
                     () -> commands.sendCommand("dset")));
         }
+        Control projects = projectButton(connection, firstAction == null ? right - 13 : firstAction.getX() - GAP, top + 9);
+        if (projects != null) firstAction = addRenderableWidget(projects);
 
         cards.clear();
         for (int i = 0; i < columns * rows; i++) {
@@ -160,7 +163,7 @@ final class WorldTravelScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
         panel(graphics, left, top, panelWidth, panelHeight);
-        header(graphics, font, title, left, top, panelWidth);
+        header(graphics, font, title, left, top, panelWidth, firstAction);
         if (filtered.isEmpty()) {
             graphics.drawCenteredString(font, label("world_travel.empty"), width / 2, top + HEADER + 15, MUTED);
         }

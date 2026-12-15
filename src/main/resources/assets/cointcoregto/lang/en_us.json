@@ -311,6 +311,7 @@
   "gui.cointcoregto.hub.home_entry": "%s · Your server — %s",
   "gui.cointcoregto.hub.offline": "Offline",
   "gui.cointcoregto.hub.online": "Online · %s",
+  "gui.cointcoregto.hub.projects": "World Projects",
   "gui.cointcoregto.hub.restarting": "Restarting",
   "gui.cointcoregto.hub.title": "Servers",
   "gui.cointcoregto.inventory_view.editable": "Editing",

@@ -6,6 +6,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.locale.Language;
+import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.resources.ResourceLocation;
@@ -32,13 +33,37 @@ public final class TravelUi {
     }
 
     public static void header(GuiGraphics graphics, Font font, Component title, int x, int y, int width) {
+        header(graphics, font, title, x, y, width, null);
+    }
+
+    public static void header(GuiGraphics graphics, Font font, Component title, int x, int y, int width, Control firstAction) {
+        int end = firstAction == null ? x + width - 13 : firstAction.getX() - GAP;
+        Component caption = body(title);
+        int titleWidth = font.width(caption);
+        int titleX = Math.max(x + 13, Math.min(x + width / 2 - titleWidth / 2, end - titleWidth));
         if (width >= 280 && Minecraft.getInstance().getResourceManager().getResource(LOGO).isPresent()) {
-            graphics.blit(LOGO, x + 13, y + 7, 24, 24, 0, 0, 128, 128, 128, 128);
-            graphics.drawString(font, Component.literal("COINT GTO").withStyle(style -> style.withFont(TITLE_FONT)),
-                    x + 44, y + 15, TEXT, false);
+            Component brand = Component.literal("COINT GTO").withStyle(style -> style.withFont(TITLE_FONT));
+            if (x + 44 + font.width(brand) + GAP <= titleX)
+                graphics.drawString(font, brand, x + 44, y + 15, TEXT, false);
+            if (x + 37 + GAP <= titleX)
+                graphics.blit(LOGO, x + 13, y + 7, 24, 24, 0, 0, 128, 128, 128, 128);
         }
-        graphics.drawCenteredString(font, body(title), x + width / 2, y + 15, TEXT);
+        graphics.drawString(font, titleWidth <= end - titleX ? caption.getVisualOrderText() : line(font, title, end - titleX),
+                titleX, y + 15, TEXT, true);
         graphics.fill(x + 12, y + 37, x + width - 12, y + 38, 0xFF203859);
+    }
+
+    public static Control projectButton(Connection connection, int right, int y) {
+        var client = Minecraft.getInstance();
+        var listener = client.getConnection();
+        if (listener == null || listener.getConnection() != connection
+                || listener.getCommands().getRoot().getChild("project") == null) return null;
+        Component text = GuiText.label("hub.projects");
+        int width = Math.min(120, client.font.width(body(text)) + 22);
+        return new Control(text, right - width, y, width, true, () -> {
+            if (client.getConnection() == listener && connection.isConnected())
+                listener.sendCommand("project");
+        });
     }
 
     public static void card(GuiGraphics graphics, int x, int y, int w, int h, boolean current, boolean highlighted) {

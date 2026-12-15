@@ -311,6 +311,7 @@
   "gui.cointcoregto.hub.home_entry": "%s · Ваш сервер — %s",
   "gui.cointcoregto.hub.offline": "Не в сети",
   "gui.cointcoregto.hub.online": "В сети · %s",
+  "gui.cointcoregto.hub.projects": "Мировые проекты",
   "gui.cointcoregto.hub.restarting": "Рестарт",
   "gui.cointcoregto.hub.title": "Серверы",
   "gui.cointcoregto.inventory_view.editable": "Редактирование",

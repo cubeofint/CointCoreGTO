@@ -24,6 +24,7 @@ final class HubScreen extends Screen {
     private final List<ServerCard> cards = new ArrayList<>();
     private List<Entry> entries;
     private boolean travel;
+    private Control projects;
     private int page, pageSize, ticks, left, top, panelWidth, panelHeight;
 
     HubScreen(Connection connection, List<Entry> entries, boolean travel) {
@@ -63,6 +64,8 @@ final class HubScreen extends Screen {
         panelHeight = 91 + rows * (CARD_HEIGHT + GAP);
         left = (width - panelWidth) / 2;
         top = (height - panelHeight) / 2;
+        projects = projectButton(connection, left + panelWidth - 13, top + 9);
+        if (projects != null) addRenderableWidget(projects);
         cards.clear();
         int start = page * pageSize;
         int count = Math.min(pageSize, entries.size() - start);
@@ -133,7 +136,7 @@ final class HubScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
         panel(graphics, left, top, panelWidth, panelHeight);
-        header(graphics, font, title, left, top, panelWidth);
+        header(graphics, font, title, left, top, panelWidth, projects);
         if (entries.isEmpty()) graphics.drawCenteredString(font, label("hub.empty"), width / 2, top + 66, MUTED);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
