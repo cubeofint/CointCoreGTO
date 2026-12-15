@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.industry;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +70,28 @@ final class ZenithLayout {
         }
         var frozen = Map.copyOf(panels);
         return new ProjectWorksLayout(base.width(), base.height(), base.depth(), aisles, frozen.keySet(), frozen);
+    }
+
+    // The Advanced Terminal addresses each stage independently. Anchor it to the same X
+    // as the main pattern. Everything outside the four new sections must remain unconstrained.
+    static ProjectWorksLayout module(ProjectWorksLayout full, int stage) {
+        if (stage < 1 || stage > STAGES) throw new IllegalArgumentException("Invalid Zenith module " + stage);
+        int height = stage * STAGE_HEIGHT + 1;
+        var aisles = new String[full.depth()][height];
+        String empty = " ".repeat(full.width());
+        for (String[] aisle : aisles) Arrays.fill(aisle, empty);
+        aisles[2 * EDGE][0] = " ".repeat(EDGE) + 'X' + " ".repeat(EDGE);
+        var panels = new HashMap<Character, String>();
+        for (var part : MODULES) {
+            if (part.stage != stage) continue;
+            var aisle = aisles[part.z + EDGE];
+            var row = new StringBuilder(aisle[part.y]);
+            row.setCharAt(part.x + EDGE, part.code);
+            aisle[part.y] = row.toString();
+            panels.put(part.code, full.panels().get(part.code));
+        }
+        var frozen = Map.copyOf(panels);
+        return new ProjectWorksLayout(full.width(), height, full.depth(), aisles, frozen.keySet(), frozen);
     }
 
     private static List<Part> modules() {

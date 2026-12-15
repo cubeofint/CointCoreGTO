@@ -74,7 +74,7 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
 
     static void register(GTRegistrate registry) {
         if (definition != null) return;
-        definition = registry.multiblock("project_zenith", ZenithMachine::new,
+        var builder = registry.multiblock("project_zenith", ZenithMachine::new,
                         MetaMachineBlock::new, MetaMachineItem::new, MetaMachineBlockEntity::createBlockEntity)
                 .langValue("Орбитальный грузовой комплекс «Зенит»")
                 .rotationState(RotationState.NON_Y_AXIS).recipeType(GTRecipeTypes.DUMMY_RECIPES)
@@ -82,12 +82,21 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
                 // GTO builds its EMI pages from the pattern factories. The base pattern
                 // stays first so every partial upgrade still forms a working elevator.
                 .pattern(def -> pattern(def, LAYOUT))
-                .addAlternativePattern(def -> pattern(def, UPGRADED))
+                .addAlternativePattern(def -> pattern(def, UPGRADED));
+        // Keep main patterns 0 (LuV) and 1 (MAX) stable for existing terminals.
+        // Each optional GT module adds exactly one tier, never another ME port.
+        for (int stage = 1; stage <= ZenithLayout.STAGES; stage++) {
+            int index = stage;
+            builder.addSubPattern(def -> pattern(def, ZenithLayout.module(UPGRADED, index)));
+        }
+        definition = builder
                 .shapeInfos(def -> List.of(preview(def, LAYOUT), preview(def, UPGRADED)))
                 .renderer(() -> new WorkableCasingMachineRenderer(
                         new ResourceLocation("cointcoregto", "block/workshop/project_zenith"),
                         new ResourceLocation("cointcoregto", "block/machines/project_zenith"), false))
                 .tooltips(Component.translatable("project.works.project_zenith"),
+                        Component.translatable("project.zenith.terminal.build"),
+                        Component.translatable("project.zenith.terminal.levels"),
                         Component.translatable("project.zenith.upgrade.position"),
                         Component.translatable("project.zenith.upgrade.preview"))
                 .register();

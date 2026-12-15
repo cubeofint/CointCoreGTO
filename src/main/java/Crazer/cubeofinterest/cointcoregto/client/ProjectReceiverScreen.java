@@ -275,7 +275,9 @@ public final class ProjectReceiverScreen extends Screen {
         String hint=data.tier()==ZenithTier.MAX ? "Все ярусы собраны"
                 : data.upgrade().isBlank() ? "Проверь конструкцию «Зенита»" : data.upgrade();
         text(g,hint,x+12,y+h-47,w-24,GOLD);
-        text(g,"4 секции на ярус · EMI P:1",x+89,y+h-26,w-224,MUTED);
+        String terminal=data.tier()==ZenithTier.MAX ? "Полная схема · EMI P:1"
+                : "Терминал · модуль " + (data.tier().ordinal()+1);
+        text(g,terminal,x+89,y+h-26,w-224,MUTED);
     }
 
     private void drawReview(GuiGraphics g) {

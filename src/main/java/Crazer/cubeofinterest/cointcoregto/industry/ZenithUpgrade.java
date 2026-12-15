@@ -29,6 +29,7 @@ public final class ZenithUpgrade extends Block {
         int height = ZenithLayout.FIRST_CORE + ZenithLayout.STAGE_HEIGHT * (tier.ordinal() - 1);
         lines.add(Component.translatable("project.zenith.upgrade.core", tier.ordinal(), height)
                 .withStyle(ChatFormatting.GRAY));
+        lines.add(Component.translatable("project.zenith.terminal.module", tier.ordinal()).withStyle(ChatFormatting.AQUA));
         lines.add(Component.translatable("project.zenith.upgrade.position").withStyle(ChatFormatting.GRAY));
         lines.add(Component.translatable("project.zenith.upgrade.flight", tier.label(), tier.ticks() / 20, tier.slots())
                 .withStyle(style -> style.withColor(tier.color())));

@@ -2,27 +2,37 @@ package Crazer.cubeofinterest.cointcoregto.industry;
 
 import Crazer.cubeofinterest.cointcoregto.ProjectReceiverNetwork.Panel;
 import Crazer.cubeofinterest.cointcoregto.ZenithTier;
+import com.gregtechceu.gtceu.api.block.MetaMachineBlock;
 import com.gregtechceu.gtceu.api.machine.MetaMachine;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.settings.KeyConflictContext;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
+import org.lwjgl.glfw.GLFW;
 
 import java.lang.ref.WeakReference;
 
@@ -45,6 +55,16 @@ public final class ZenithProjection {
     private int refresh;
     private int focus = -1;
 
+    @Mod.EventBusSubscriber(modid="cointcoregto", value=Dist.CLIENT, bus=Mod.EventBusSubscriber.Bus.MOD)
+    public static final class Keys {
+        static final KeyMapping BLUEPRINT = new KeyMapping("Зенит · План строительства LuV",
+                KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, "key.categories.cointcoregto");
+
+        @SubscribeEvent public static void register(RegisterKeyMappingsEvent event) {
+            event.register(BLUEPRINT);
+        }
+    }
+
     private ZenithProjection(ZenithMachine machine, ZenithTier tier, boolean layered) {
         this.controller = new WeakReference<>(machine);
         this.receiver = machine.receiverPos();
@@ -59,15 +79,77 @@ public final class ZenithProjection {
             boxes[i] = new AABB(cell.pos());
             char code = cell.code();
             if (blocks[code] != null) continue;
-            var block = ForgeRegistries.BLOCKS.getValue(ResourceLocation.tryParse(ids.get(code)));
+            if (cell.clearance()) {
+                blocks[code] = Blocks.AIR;
+                icons[code] = ItemStack.EMPTY;
+                continue;
+            }
+            String id = code == 'R' ? "cointcoregto:project_receiver" : ids.get(code);
+            var block = ForgeRegistries.BLOCKS.getValue(ResourceLocation.tryParse(id));
             if (block == null || block == Blocks.AIR) throw new IllegalStateException("Missing Zenith material " + code);
             blocks[code] = block;
             icons[code] = new ItemStack(block);
         }
     }
 
+    private static ZenithMachine unfinished(Minecraft mc) {
+        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isSpectator()
+                || !(mc.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK
+                || !(mc.level.getBlockState(hit.getBlockPos()).getBlock() instanceof MetaMachineBlock)
+                || !(MetaMachine.getMachine(mc.level.getBlockEntity(hit.getBlockPos())) instanceof ZenithMachine machine)
+                || machine.isFormed()) return null;
+        return machine;
+    }
+
+    @SubscribeEvent(priority=EventPriority.LOW)
+    public static void use(InputEvent.InteractionKeyMappingTriggered event) {
+        if (!event.isUseItem() || event.getHand() != InteractionHand.MAIN_HAND) return;
+        var mc = Minecraft.getInstance();
+        if (mc.player == null || mc.player.isShiftKeyDown() || !mc.player.getMainHandItem().isEmpty()
+                || !mc.player.getOffhandItem().isEmpty()) return;
+        var machine = unfinished(mc);
+        if (machine == null) return;
+        event.setCanceled(true);
+        event.setSwingHand(false);
+        openBase(mc, machine);
+    }
+
+    private static void openBase(Minecraft mc, ZenithMachine machine) {
+        var view = active != null && active.controller.get() == machine && active.plan.base() && active.valid(mc)
+                ? active : new ZenithProjection(machine, ZenithTier.LUV, true);
+        int top = machine.getPos().getY() + view.plan.height() - 1;
+        if (top >= mc.level.getMaxBuildHeight()) {
+            mc.player.displayClientMessage(Component.literal("Зенит · Опусти контроллер до Y "
+                    + (mc.level.getMaxBuildHeight() - view.plan.height()) + " или ниже"), true);
+            return;
+        }
+        view.update(mc.level);
+        mc.setScreen(new ZenithProjectionScreen(view, machine.getPos(), view.front, view.plan, view.icons));
+    }
+
+    boolean current() { return active == this; }
+    void start(int layer) {
+        if (!valid(Minecraft.getInstance())) return;
+        plan.pin(layer);
+        focus = -1;
+        active = this;
+    }
+    void stop() { if (current()) active = null; }
+    boolean previewTick(Minecraft mc) {
+        if (!valid(mc)) return false;
+        if (!current() && --refresh <= 0) update(mc.level);
+        return true;
+    }
+
     public static boolean showing(BlockPos pos) {
         return active != null && active.receiver.equals(pos) && active.valid(Minecraft.getInstance());
+    }
+
+    static Component materialName(ItemStack icon) {
+        var id = ForgeRegistries.ITEMS.getKey(icon.getItem());
+        var name = icon.getHoverName();
+        return id != null && id.getNamespace().equals("factory_blocks")
+                ? name.copy().append(" · " + id.getPath()) : name;
     }
 
     public static boolean layered(BlockPos pos) {
@@ -109,19 +191,29 @@ public final class ZenithProjection {
     private boolean valid(Minecraft mc) {
         var machine = controller.get();
         return machine != null && mc.level != null && mc.player != null && machine.getLevel() == mc.level
-                && !machine.holder.isRemoved() && machine.isFormed() && machine.getFrontFacing() == front
+                && !machine.holder.isRemoved() && machine.isFormed() != plan.base() && machine.getFrontFacing() == front
                 && receiver.closerToCenterThan(mc.player.position(), 112);
     }
 
     private void update(ClientLevel level) {
+        // A 49 × 49 footprint intersects at most four chunks on each axis. Keep the
+        // references for this scan only. Unknown chunks must stay unknown until received.
+        int centerX = plan.origin.getX(), centerZ = plan.origin.getZ();
+        int startX = (centerX - ZenithLayout.EDGE) >> 4, startZ = (centerZ - ZenithLayout.EDGE) >> 4;
+        int width = ((centerX + ZenithLayout.EDGE) >> 4) - startX + 1;
+        int depth = ((centerZ + ZenithLayout.EDGE) >> 4) - startZ + 1;
+        var chunks = new LevelChunk[width * depth];
+        for (int z = 0; z < depth; z++) for (int x = 0; x < width; x++)
+            chunks[x + width*z] = level.getChunkSource().getChunkNow(startX+x, startZ+z);
         plan.scan(cell -> {
             var pos = cell.pos();
-            var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            var chunk = chunks[((pos.getX() >> 4)-startX) + width*((pos.getZ() >> 4)-startZ)];
             if (chunk == null) return State.UNKNOWN;
             var state = chunk.getBlockState(pos);
+            if (cell.clearance()) return state.isAir() ? State.CORRECT : State.WRONG;
             return state.is(blocks[cell.code()]) ? State.CORRECT : state.isAir() ? State.MISSING : State.WRONG;
         });
-        refresh = 5;
+        refresh = plan.base() ? 10 : 5;
     }
 
     private void target(Minecraft mc) {
@@ -131,7 +223,7 @@ public final class ZenithProjection {
         var end = eye.add(net.minecraft.world.phys.Vec3.directionFromRotation(camera.getXRot(), camera.getYRot()).scale(12));
         double nearest = mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK
                 ? mc.hitResult.getLocation().distanceToSqr(eye) + .01 : 144;
-        for (int i = 0; i < boxes.length; i++) {
+        for (int i = plan.from(), endIndex = plan.to(); i < endIndex; i++) {
             if (!plan.visible(i, layered) || !plan.cells.get(i).pos().closerToCenterThan(eye, 13)) continue;
             var hit = boxes[i].clip(eye, end);
             if (hit.isEmpty()) continue;
@@ -146,13 +238,27 @@ public final class ZenithProjection {
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) { active = null; }
 
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || active == null) return;
+        if (event.phase != TickEvent.Phase.END) return;
         var mc = Minecraft.getInstance();
+        while (Keys.BLUEPRINT.consumeClick()) {
+            if (mc.screen != null || mc.player == null || mc.player.isSpectator()) continue;
+            var target = unfinished(mc);
+            if (target == null && active != null && active.plan.base() && active.valid(mc)) target = active.controller.get();
+            if (target != null) openBase(mc, target);
+        }
+        if (active == null) return;
+        var machine = active.controller.get();
+        if (active.plan.base() && machine != null && machine.isFormed() && mc.player != null
+                && machine.getLevel() == mc.level && !machine.holder.isRemoved()) {
+            mc.player.displayClientMessage(Component.literal("Зенит · База LuV собрана"), true);
+            active = null;
+            return;
+        }
         if (!active.valid(mc)) { active = null; return; }
         if (mc.isPaused()) return;
         if (--active.refresh <= 0) {
             active.update(mc.level);
-            if (active.plan.complete()) {
+            if (!active.plan.base() && active.plan.complete()) {
                 mc.player.displayClientMessage(Component.literal("Зенит · Ярус " + active.tier.label() + " собран"), true);
                 active = null;
                 return;
@@ -173,15 +279,27 @@ public final class ZenithProjection {
 
     @SubscribeEvent public static void hud(RenderGuiEvent.Post event) {
         var mc = Minecraft.getInstance();
-        if (active == null || mc.screen != null || mc.options.hideGui || !active.valid(mc)) return;
+        if (mc.screen != null || mc.options.hideGui || mc.player == null) return;
+        if (active == null || !active.valid(mc)) {
+            if (mc.player.getMainHandItem().isEmpty() && mc.player.getOffhandItem().isEmpty()
+                    && !mc.player.isShiftKeyDown() && unfinished(mc) != null) {
+                var gui = event.getGuiGraphics();
+                gui.drawCenteredString(mc.font, mc.options.keyUse.getTranslatedKeyMessage().copy()
+                        .append(" · План строительства LuV"), gui.guiWidth()/2, gui.guiHeight()-80, 0xff70ecff);
+            }
+            return;
+        }
         var p = active;
         var plan = p.plan;
         var g = event.getGuiGraphics();
         var font = mc.font;
-        int n = plan.cells.size();
+        int n = plan.materials + (plan.base() ? 1 : 0);
+        int placed = plan.correct + (plan.base() ? 1 : 0);
         var target = p.focus < 0 ? null : plan.cells.get(p.focus);
-        String status = "Зенит  /  " + p.tier.label() + (p.layered ? "  ·  Послойно" : "")
-                + "    " + plan.correct + " / " + n;
+        String mode = plan.base() ? "  ·  Слой " + plan.layer() + "/" + plan.height()
+                + (plan.pinned() == 0 ? "" : " (фикс.)") : p.layered ? "  ·  Послойно" : "";
+        String status = "Зенит  /  " + p.tier.label() + mode + "    " + placed + " / " + n;
+        if (plan.base() && plan.complete()) status = "Зенит · Ожидание проверки GT";
         if (plan.wrong > 0) status += "   §cОшибки " + plan.wrong;
         if (plan.unknown > 0) status += "   §7Вне чанков " + plan.unknown;
         int width = Math.min(g.guiWidth() - 12, Math.max(font.width(status) + 22, target == null ? 178 : 252));
@@ -192,15 +310,17 @@ public final class ZenithProjection {
         g.fill(left, top, left + 2, g.guiHeight() - 62, color);
         g.drawString(font, font.plainSubstrByWidth(status, width - 12), left + 7, top + 5, 0xffedf8ff, false);
         g.fill(left + 7, top + 16, left + width - 7, top + 18, 0xff304862);
-        g.fill(left + 7, top + 16, left + 7 + (width - 14) * plan.correct / n, top + 18, color);
+        g.fill(left + 7, top + 16, left + 7 + (width - 14) * placed / n, top + 18, color);
         if (target == null) return;
         var icon = p.icons[target.code()];
         boolean wrong = plan.state(p.focus) == State.WRONG;
-        String name = (wrong ? "Замени на " : "") + icon.getHoverName().getString();
+        String name = target.clearance() ? "Убери блок · здесь нужен воздух"
+                : (wrong ? "Замени на " : "") + materialName(icon).getString();
         g.renderItem(icon, left + 7, top + 23);
         g.drawString(font, font.plainSubstrByWidth(name, width - 35), left + 28, top + 21,
                 wrong ? 0xffff8080 : 0xff9bebff, false);
-        String info = target.pos().toShortString() + "   ·   Слой " + target.layer() + "/7   ·   Нужно " + plan.needed(target.code());
+        String info = target.pos().toShortString() + "   ·   Слой " + target.layer() + "/" + plan.height()
+                + (target.clearance() ? "" : "   ·   Нужно " + plan.needed(target.code()));
         g.drawString(font, font.plainSubstrByWidth(info, width - 35), left + 28, top + 33, 0xffbacce1, false);
     }
 }

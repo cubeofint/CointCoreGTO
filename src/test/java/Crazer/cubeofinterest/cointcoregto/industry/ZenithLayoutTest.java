@@ -119,6 +119,40 @@ class ZenithLayoutTest {
     }
 
     @Test
+    void terminalModulesCoverExactlyTheEightIndependentUpgrades() {
+        var max = ZenithLayout.upgraded(LAYOUT, stage -> "core_" + stage);
+        assertThrows(IllegalArgumentException.class, () -> ZenithLayout.module(max, 0));
+        assertThrows(IllegalArgumentException.class, () -> ZenithLayout.module(max, 9));
+        var placed = new HashSet<Pos>();
+        for (int stage = 1; stage <= 8; stage++) {
+            var module = ZenithLayout.module(max, stage);
+            assertEquals(LAYOUT.width(), module.width());
+            assertEquals(LAYOUT.depth(), module.depth());
+            assertEquals(stage * 7 + 1, module.height());
+            assertEquals('X', module.aisles()[48][0].charAt(24));
+            int blocks = 0, cores = 0;
+            for (int z = -24; z <= 24; z++) for (int y = 0; y < module.height(); y++) {
+                var row = module.aisles()[z + 24][y];
+                for (int x = -24; x <= 24; x++) {
+                    char code = row.charAt(x + 24);
+                    if (code == ' ' || x == 0 && y == 0 && z == 24) continue;
+                    assertTrue(y > (stage - 1) * 7);
+                    assertEquals(' ', at(x, y, z));
+                    assertEquals(max.aisles()[z + 24][y].charAt(x + 24), code);
+                    assertTrue(module.materials().contains(code));
+                    assertEquals(max.panels().get(code), module.panels().get(code));
+                    assertTrue(placed.add(new Pos(x, y, z)));
+                    if (code == '0' + stage) cores++;
+                    blocks++;
+                }
+            }
+            assertEquals(4, cores);
+            assertEquals(stage == 1 || stage == 8 ? 236 : 220, blocks);
+        }
+        assertEquals(ZenithLayout.MODULES.size(), placed.size());
+    }
+
+    @Test
     void reserveTheLiftAndBothLoaderSweepsBetweenStationaryDocks() {
         for (int x = -6; x <= 6; x++) for (int z = -6; z <= 6; z++) {
             assertTrue(LAYOUT.materials().contains(at(x, 2, z)));

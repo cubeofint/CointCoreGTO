@@ -39,12 +39,13 @@ abstract class ZenithProjectionRenderer extends RenderType {
         var lines = EDGES.getBuffer(OUTLINE);
         var scene = new ProjectWorksRenderer.Scene(pose, faces, faces, false, 0, true);
         float pulse = (float) Math.sin((event.getRenderTick() + event.getPartialTick()) * .12);
-        for (int i = 0; i < boxes.length; i++) {
+        for (int i = plan.from(), end = plan.to(); i < end; i++) {
             if (!plan.visible(i, layered) || !event.getFrustum().isVisible(boxes[i])) continue;
             var cell = plan.cells.get(i);
             boolean matching = !held.isEmpty() && held.is(icons[cell.code()].getItem());
             boolean wrong = plan.state(i) == ZenithProjectionPlan.State.WRONG;
-            int color = wrong ? 0xff4657 : matching ? 0x4eff99 : cell.core() ? 0xffb33e : 0x33dfff;
+            int color = wrong ? 0xff4657 : matching ? 0x4eff99
+                    : cell.core() || cell.code() == 'R' ? 0xffb33e : 0x33dfff;
             int alpha = i == focus ? 83 : wrong || matching || cell.core() ? 55 + (int)(pulse * 9) : 26;
             float size = wrong ? 1.012f : .958f;
             float x = (float)(cell.pos().getX() + .5 - eye.x);
