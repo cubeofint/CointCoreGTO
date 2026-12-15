@@ -154,6 +154,7 @@ final class HubReactorConstruction {
     private final IntPredicate earned;
     private final HubReactorAssembly assembly;
     private final int[] pending=new int[PASS_LIMIT];
+    private final int[] droneTargets=new int[4];
     private int count;
     private boolean refresh=true;
     private String obstruction="";
@@ -187,6 +188,10 @@ final class HubReactorConstruction {
 
     boolean busy() { return count>0 || occupied || refresh || route.hasWork(); }
     boolean flying() { return count>0; }
+    List<Integer> targets() {
+        return flying()?List.of(droneTargets[0],droneTargets[1],droneTargets[2],droneTargets[3])
+                :HubReactorBuildView.IDLE;
+    }
     long due() { return due; }
 
     private void refreshRoute() {
@@ -247,6 +252,7 @@ final class HubReactorConstruction {
             return edited;
         }
         var passes=new ArrayList<Pass>(4);
+        Arrays.fill(droneTargets,-1);
         for (int lane=0;lane<4;lane++) {
             int[] indices=route.take(lane);
             var points=new ArrayList<BlockPos>(indices.length);
@@ -260,8 +266,10 @@ final class HubReactorConstruction {
                 pending[count++]=i;
                 points.add(pos);
             }
-            if (!points.isEmpty()) passes.add(new Pass(lane,
-                    BuiltInRegistries.BLOCK.getKey(state.apply(pending[start]).getBlock()),List.copyOf(points)));
+            if (!points.isEmpty()) {
+                droneTargets[lane]=pending[start];
+                passes.add(new Pass(lane,BuiltInRegistries.BLOCK.getKey(state.apply(pending[start]).getBlock()),List.copyOf(points)));
+            }
         }
         issue=obstruction;
         if (count==0) obstruction="";

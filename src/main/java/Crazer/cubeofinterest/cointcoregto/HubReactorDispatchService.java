@@ -8,21 +8,29 @@ import java.util.UUID;
 
 import static Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.*;
 
-/** Main-thread subscriptions. One read per second per occupied node, never one query per viewer. */
+/** Main-thread subscriptions. All viewers of the same tab on this node share one poll. */
 final class HubReactorDispatchService {
     private final HubReactor core;
     private final Map<ServerPlayer,Viewer> viewers=new HashMap<>();
-    private record Viewer(UUID window,long expires) {}
+    private record Viewer(UUID window,long expires,boolean build) {}
     private record Pulse(UUID run,Lane normal,Lane expert) {}
     private Pulse sent;
     private long nextWrite,retry,nextRead;
     private boolean reading,writing;
+    private final HubReactorBuildFeed feed;
 
-    HubReactorDispatchService(HubReactor core) { this.core=core; }
+    HubReactorDispatchService(HubReactor core) {
+        this.core=core;
+        this.feed=new HubReactorBuildFeed(core);
+    }
 
     void subscribe(ServerPlayer player,UUID window) {
+        subscribe(player,window,false);
+    }
+
+    void subscribe(ServerPlayer player,UUID window,boolean build) {
         if (core.views.dispatch(player,core,window,true))
-            viewers.put(player,new Viewer(window,core.clock()+50));
+            viewers.put(player,new Viewer(window,core.clock()+50,build));
     }
 
     private boolean eligible(ServerPlayer p,Viewer v) {
@@ -33,17 +41,25 @@ final class HubReactorDispatchService {
 
     void tick() {
         long tick=core.clock();
-        if (viewers.isEmpty() || tick<nextRead || reading) return;
+        feed.publish();
+        if (viewers.isEmpty() || tick<nextRead && !feed.due()) return;
         viewers.entrySet().removeIf(e->!eligible(e.getKey(),e.getValue()));
         if (viewers.isEmpty() || core.progress()==null || !core.fresh()) return;
         UUID run=core.progress().run;
+        if (feed.due() && viewers.values().stream().anyMatch(Viewer::build)) {
+            feed.read(sample->viewers.forEach((p,v)->{
+                if (v.build() && eligible(p,v))
+                    HubReactorBuildNetwork.send(p,v.window(),core.installation!=null,sample);
+            }));
+        }
+        if (tick<nextRead || reading || viewers.values().stream().allMatch(Viewer::build)) return;
         reading=true;
         nextRead=tick+20;
         core.async(()->core.store.dispatch.read(run),panel->{
             reading=false;
             if (core.progress()==null || !run.equals(core.progress().run) || !core.fresh()) return;
             viewers.forEach((p,v)->{
-                if (eligible(p,v)) HubReactorDispatchNetwork.send(p,v.window(),panel);
+                if (!v.build() && eligible(p,v)) HubReactorDispatchNetwork.send(p,v.window(),panel);
             });
         },()->{ reading=false; nextRead=core.clock()+60; });
     }

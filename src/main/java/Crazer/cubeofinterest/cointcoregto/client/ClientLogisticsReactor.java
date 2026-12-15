@@ -1,0 +1,223 @@
+package Crazer.cubeofinterest.cointcoregto.client;
+
+import Crazer.cubeofinterest.cointcoregto.HubReactorBlueprint.Part;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderType;
+import org.joml.Matrix4f;
+
+import java.util.BitSet;
+import java.util.List;
+
+import static Crazer.cubeofinterest.cointcoregto.client.ClientLogisticsReactorMesh.*;
+import static java.lang.Math.*;
+
+/** Orthographic view of the hub's installed block mask. All faces share one GUI batch. */
+final class ClientLogisticsReactor {
+    private static final float[] OCTAGON={1,.7071f,0,-.7071f,-1,-.7071f,0,.7071f,1,.7071f,0};
+    private final Drone[] drones={new Drone(),new Drone(),new Drone(),new Drone()};
+    private ClientLogisticsReactorMesh mesh;
+    private ClientHubReactorAtlas art;
+    private VertexConsumer out;
+    private Matrix4f pose;
+    private float cx,cy,s,xx,xy,yy,zx,zy,time;
+
+    void draw(GuiGraphics g,int x,int y,int w,int h,List<Part> parts,BitSet owned,int[] targets,
+              float yaw,float pitch,float zoom,long millis,boolean online) {
+        if (w<1 || h<1) return;
+        if (mesh==null || mesh.parts!=parts) {
+            close();
+            mesh=new ClientLogisticsReactorMesh(parts);
+        }
+        time=(millis%3_600_000L)*.001f;
+        cx=x+w*.5f;
+        cy=y+h*.50f;
+        s=min(w/41f,h/54f)*zoom;
+        float ca=(float)cos(toRadians(yaw)), sa=(float)sin(toRadians(yaw));
+        float cp=(float)cos(toRadians(pitch)), sp=(float)sin(toRadians(pitch));
+        xx=s*ca; xy=-s*sa*sp;
+        yy=-s*cp;
+        zx=s*sa; zy=s*ca*sp;
+        int sx=sa*cp>0?-1:1, sy=sp<0?-1:1, sz=ca*cp<0?-1:1;
+        mesh.update(owned,sx,sy,sz);
+        g.enableScissor(x,y,x+w,y+h);
+        try {
+            g.fillGradient(x,y,x+w,y+h,0xff08152b,0xff0f243d);
+            g.flush();
+            out=g.bufferSource().getBuffer(RenderType.gui());
+            pose=g.pose().last().pose();
+            art=new ClientHubReactorAtlas(g,0,time,false);
+            background(x,y,w,h,abs(sp));
+            hull(sx,sy,sz,online);
+            for (int i=0;i<drones.length;i++) {
+                int id=i<targets.length?targets[i]:-1;
+                Drone drone=drones[i];
+                if (id<0 || id>=parts.size()) {
+                    drone.target=-1;
+                    continue;
+                }
+                Part block=parts.get(id);
+                float t=drone.move(id,block,millis);
+                drone(i,drone,block,t);
+            }
+        } finally {
+            g.flush();
+            g.disableScissor();
+            out=null;
+            pose=null;
+            art=null;
+        }
+    }
+
+    void close() {
+        mesh=null;
+        for (var drone:drones) drone.target=-1;
+    }
+
+    private void background(int x,int y,int w,int h,float slope) {
+        art.glow(cx,cy,s*22,s*27,0x7438689a);
+        for (int i=1;i<12;i++) {
+            float t=i/12f;
+            art.rect(x+w*t,y,.5f,h,0x1428adcb);
+            art.rect(x,y+h*t,w,.5f,0x1428adcb);
+        }
+        float floor=cy-20*yy;
+        art.glow(cx,floor,21*s,(17*slope+2)*s,0xd7050f1d);
+        for (int i=0;i<3;i++) {
+            float r=s*(16.5f+i*1.6f);
+            art.ring(cx,floor,r,r*slope,.7f,0,0x634d95ba,0,1);
+        }
+        for (int i=0;i<16;i++)
+            art.ring(cx,floor,18.1f*s,18.1f*s*slope,1.4f,0,0x9456d1ed,i/16f+time*.008f,.025f);
+    }
+
+    private void hull(int sx,int sy,int sz,boolean online) {
+        // The three visible faces share the corner nearest the camera.
+        float ax=-sx*xx, ay=-sx*xy, by=-sy*yy, dx=-sz*zx, dy=-sz*zy;
+        float ox=cx-(ax+dx)*.5f, oy=cy-(ay+by+dy)*.5f;
+        for (int i=0;i<mesh.size;i++) {
+            if (i==mesh.center && online) plasma();
+            int entry=mesh.order[i], id=entry>>>5;
+            Part part=mesh.parts.get(id);
+            float x=ox+xx*part.x()+zx*part.z();
+            float y=oy+xy*part.x()+yy*(part.y()-19.5f)+zy*part.z();
+            boolean ghost=(entry&GHOST)!=0;
+            int rgb=mesh.tint[id];
+            boolean lamp=(entry&LAMP)!=0;
+            float light=1f-((id*71)&7)*.012f;
+            if ((entry&X)!=0) face(x,y,0,by,dx,dy,ghost?0x0d34ace4:shade(rgb,lamp?1f:light*.56f));
+            if ((entry&Y)!=0) face(x,y,ax,ay,dx,dy,ghost?0x144dbff7:shade(rgb,light*(sy>0?1f:.46f)));
+            if ((entry&Z)!=0) face(x,y,ax,ay,0,by,ghost?0x1134ace4:shade(rgb,lamp?1f:light*.82f));
+            if (ghost) {
+                // Trace ridges, not every interior seam in the scaffold.
+                if ((entry&(X|Y))==(X|Y)) line(x,y,x+dx,y+dy,.56f,0x864ed8ff);
+                if ((entry&(Y|Z))==(Y|Z)) line(x,y,x+ax,y+ay,.56f,0x864ed8ff);
+                if ((entry&(X|Z))==(X|Z)) line(x,y,x,y+by,.5f,0x604ed8ff);
+            } else if (lamp) {
+                lamp(x+(ax+dx)*.5f,y+(ay+by+dy)*.5f,rgb&0xffffff);
+            }
+        }
+    }
+
+    // At miniature scale an octagonal gradient is enough for each of the 348 lamps.
+    private void lamp(float x,float y,int rgb) {
+        float radius=2.7f*s;
+        int center=rgb|0x53000000;
+        for (int j=0;j<8;j++) {
+            vertex(x,y,center);
+            vertex(x+radius*OCTAGON[j+1],y-radius*OCTAGON[j+3],rgb);
+            vertex(x+radius*OCTAGON[j],y-radius*OCTAGON[j+2],rgb);
+            vertex(x,y,center);
+        }
+    }
+
+    private void plasma() {
+        float pulse=1+.07f*(float)sin(time*2.4f);
+        art.glow(cx,cy,11*s,10*s,0xcc177dff);
+        art.rect(cx-s*.34f,cy+yy*8.6f,s*.68f,-yy*17.2f,0xff8efcff);
+        for (int i=-1;i<=1;i++) {
+            float shift=time*(.33f+i*.12f)+i*.28f;
+            art.ring(cx,cy,6.6f*s,1.8f*s,s*.19f,i*.72f,0xb660caff,0,1);
+            art.ring(cx,cy,6.6f*s,1.8f*s,s*.3f,i*.72f,0xffe6ffff,shift,.15f);
+        }
+        art.glow(cx,cy,6*s*pulse,6*s*pulse,0xff34ddff);
+        art.glow(cx,cy,4*s,4*s,0xfff5ffff);
+        art.ring(cx,cy,1.94f*s*pulse,1.94f*s*pulse,2.4f*s,0,0xffffffff,0,1);
+    }
+
+    private static int shade(int rgb,float k) {
+        return 0xff000000 | (int)((rgb>>16&255)*k)<<16 | (int)((rgb>>8&255)*k)<<8 | (int)((rgb&255)*k);
+    }
+
+    private void vertex(float x,float y,int c) { out.vertex(pose,x,y,0).color(c).endVertex(); }
+
+    private void face(float x,float y,float a,float b,float c,float d,int color) {
+        boolean reverse=a*d>b*c;
+        vertex(x,y,color);
+        vertex(x+(reverse?c:a),y+(reverse?d:b),color);
+        vertex(x+a+c,y+b+d,color);
+        vertex(x+(reverse?a:c),y+(reverse?b:d),color);
+    }
+
+    private void line(float ax,float ay,float bx,float by,float width,int color) {
+        float u=bx-ax,v=by-ay;
+        float k=width/(float)sqrt(u*u+v*v+.0001f);
+        face(ax-v*k*.5f,ay+u*k*.5f,u,v,v*k,-u*k,color);
+    }
+
+    /** A target change moves the existing drone from its last interpolated position. */
+    private static final class Drone {
+        private int target=-1;
+        private long since;
+        private float startX,startY,startZ,x,y,z;
+
+        float move(int id,Part block,long now) {
+            if (target!=id) {
+                startX=target<0?block.x():x;
+                startY=target<0?block.y():y;
+                startZ=target<0?block.z():z;
+                since=target<0?now-350:now;
+                target=id;
+            }
+            float t=max(0,min(1,(now-since)/350f));
+            t=t*t*(3-2*t);
+            x=startX+(block.x()-startX)*t;
+            y=startY+(block.y()-startY)*t;
+            z=startZ+(block.z()-startZ)*t;
+            return t;
+        }
+    }
+
+    private void drone(int i,Drone d,Part block,float t) {
+        float phase=time*4.5f+i*2.6f;
+        float bx=cx+xx*block.x()+zx*block.z();
+        float by=cy+xy*block.x()+yy*(block.y()-19f)+zy*block.z();
+        float dx=cx+xx*d.x+zx*d.z+s*((i%2==0?-1:1)*1.3f+.55f*(float)cos(phase));
+        float dy=cy+xy*d.x+yy*(d.y-19f)+zy*d.z-s*(3.25f+5*t*(1-t)+.3f*(float)sin(phase));
+        int lamp=block.side()==1?0xffffc674:0xff6bf4ff;
+        float k=max(.7f,min(1.7f,s/3.6f));
+        if (t>.91f) {
+            line(dx,dy,bx,by,2.8f*k,0x8531c5ff);
+            line(dx,dy,bx,by,k,0xffefffff);
+            art.glow(bx,by,2.2f*s,2.2f*s,0xcd31bfff);
+            art.rect(bx-k,by-k,2*k,2*k,0xffffffff);
+            for (int j=0;j<6;j++) {
+                float f=(time*4+j*.17f)%1;
+                float tx=(float)cos(i+j*3.6)*f*6*k, ty=(-7+4*f)*f*k;
+                art.rect(bx+tx,by+ty,k,k,j%2==0?lamp:0xffffffff);
+            }
+        }
+        art.glow(dx,dy,11*k,8*k,0x9c041124);
+        art.rect(dx-5*k,dy-k,10*k,2*k,0xff1d283c);
+        for (int side=-1;side<=1;side+=2) {
+            float x=dx+side*4.7f*k;
+            art.rect(x-1.42f*k,dy-1.8f*k,2.84f*k,3.8f*k,0xff2e4862);
+            art.rect(x-1.15f*k,dy-1.8f*k,2.3f*k,1.35f*k,0xffbddeef);
+            art.rect(x-k,dy+1.6f*k,2*k,k,lamp);
+            art.glow(x,dy+2.6f*k,1.6f*k,2.8f*k,lamp);
+        }
+        art.rect(dx-3*k,dy-2.5f*k,6*k,5*k,0xff142035);
+        art.rect(dx-2.7f*k,dy-2.3f*k,5.4f*k,2*k,0xffe1f3ff);
+        art.rect(dx-1.6f*k,dy+.3f*k,3.2f*k,1.2f*k,lamp);
+    }
+}

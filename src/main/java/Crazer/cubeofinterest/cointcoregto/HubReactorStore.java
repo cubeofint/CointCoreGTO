@@ -17,6 +17,7 @@ final class HubReactorStore {
     private final String hub, normal, expert;
     private final HubReactorFreightStore freight = new HubReactorFreightStore();
     final HubReactorDispatchStore dispatch;
+    final HubReactorBuildStore construction;
     private final HubReactorNoticeStore notices;
     final HubReactorRulesStore rules;
     private boolean ready;
@@ -25,6 +26,7 @@ final class HubReactorStore {
         this.connections = connections;
         this.hub = hub;
         this.dispatch = new HubReactorDispatchStore(hub,connections,freight);
+        this.construction = new HubReactorBuildStore(hub,connections);
         this.notices = new HubReactorNoticeStore(hub);
         this.rules = new HubReactorRulesStore(this,hub);
         this.normal = normal;

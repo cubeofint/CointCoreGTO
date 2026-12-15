@@ -1,6 +1,8 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorDispatchNetwork;
+import Crazer.cubeofinterest.cointcoregto.HubReactorBuildNetwork;
+import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -37,6 +39,8 @@ public final class ClientHubLogistics extends Screen {
     private int ticks,filter=-1,offset;
     private int x,y,w,h,mapW,mapH,table,stride,visible;
     private long selected,received;
+    private boolean build,buildSupported;
+    private final ClientLogisticsBuild construction=new ClientLogisticsBuild();
 
     ClientHubLogistics(Screen parent,Connection connection,UUID window) {
         super(Component.literal("Орбитальная логистика"));
@@ -60,6 +64,29 @@ public final class ClientHubLogistics extends Screen {
         filterRows();
     }
 
+    public static void receiveBuild(Connection from,UUID token,HubReactorBuildView view,boolean onHub,long ageMs) {
+        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.build
+                && from==s.connection && from==ClientHub.connection() && from.isConnected() && s.window.equals(token))
+            s.updateBuild(view,onHub,ageMs);
+    }
+
+    void updateBuild(HubReactorBuildView view,boolean onHub,long ageMs) {
+        construction.update(view,onHub,ageMs,Util.getMillis());
+    }
+
+    void showBuild(boolean enabled) {
+        if (build==enabled || enabled && !buildSupported) return;
+        build=enabled;
+        if (build) construction.open(Util.getMillis());
+        else construction.close();
+        request();
+    }
+
+    private void request() {
+        if (build) HubReactorBuildNetwork.request(window);
+        else HubReactorDispatchNetwork.request(window);
+    }
+
     private void filterRows() {
         long top=offset>0 && offset<rows.size()?rows.get(offset).id():0;
         rows=panel==null?List.of():panel.cargo().stream().filter(c->filter<0 || c.side()==filter).toList();
@@ -80,17 +107,21 @@ public final class ClientHubLogistics extends Screen {
         visible=Math.max(1,available/21);
         stride=available/visible;
         scroll(0);
-        HubReactorDispatchNetwork.request(window);
+        buildSupported=HubReactorBuildNetwork.supported(connection);
+        if (!buildSupported) build=false;
+        construction.layout(x,y,w,h);
+        request();
     }
 
     @Override public boolean isPauseScreen() { return false; }
+    @Override public void removed() { construction.close(); super.removed(); }
     @Override public void onClose() { Minecraft.getInstance().setScreen(parent); }
     @Override public void tick() {
         if (ClientHub.connection()!=connection || !connection.isConnected()) {
             Minecraft.getInstance().setScreen(null);
             return;
         }
-        if (++ticks%20==0) HubReactorDispatchNetwork.request(window);
+        if (++ticks%10==0) request();
     }
 
     private void scroll(int by) { offset=Math.max(0,Math.min(offset+by,rows.size()-visible)); }
@@ -101,6 +132,9 @@ public final class ClientHubLogistics extends Screen {
         filterRows();
     }
     private boolean compact() { return w<450; }
+    private int tabs() { return x+(w>=500?154:35); }
+    private int freightWidth() { return compact()?54:78; }
+    private int buildWidth() { return compact()?86:105; }
     private int cell() { return compact()?41:53; }
     private int chips() { return x+w-9-3*cell(); }
     private int up() { return chips()-(compact()?38:49); }
@@ -120,6 +154,11 @@ public final class ClientHubLogistics extends Screen {
         if (button!=0) return false;
         if (inside(mx,my,x+8,y+6,21,21)) { onClose(); return true; }
         if (inside(mx,my,x+w-29,y+6,21,21)) { Minecraft.getInstance().setScreen(null); return true; }
+        if (buildSupported) {
+            if (inside(mx,my,tabs(),y+6,freightWidth(),21)) { showBuild(false); return true; }
+            if (inside(mx,my,tabs()+freightWidth()+3,y+6,buildWidth(),21)) { showBuild(true); return true; }
+        }
+        if (build) return construction.click(mx,my,connection);
         if (inside(mx,my,chips(),table-23,cell()*3,18)) {
             selectFilter((int)(mx-chips())/cell()-1);
             return true;
@@ -139,10 +178,16 @@ public final class ClientHubLogistics extends Screen {
     }
     @Override public boolean mouseScrolled(double mx,double my,double delta) {
         if (delta==0) return false;
+        if (build) return construction.scroll(mx,my,delta);
         scroll(delta>0?-1:1);
         return true;
     }
+    @Override public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
+        if (build && button==0) return construction.drag(mx,my,dx,dy);
+        return super.mouseDragged(mx,my,button,dx,dy);
+    }
     @Override public boolean keyPressed(int key,int scan,int mods) {
+        if (build) return super.keyPressed(key,scan,mods);
         if (key==265 || key==264) {
             int pos=offset;
             for (int i=0;i<rows.size();i++) if (rows.get(i).id()==selected) pos=i+(key==265?-1:1);
@@ -156,7 +201,7 @@ public final class ClientHubLogistics extends Screen {
         return super.keyPressed(key,scan,mods);
     }
 
-    private void text(GuiGraphics g,String value,int left,int top,int width,int color,int align,boolean bold) {
+    void text(GuiGraphics g,String value,int left,int top,int width,int color,int align,boolean bold) {
         if (width<3 || value.isEmpty()) return;
         var style=bold?ClientHubTabFonts.heading():ClientHubTabFonts.body();
         var c=Component.literal(value).withStyle(style);
@@ -168,7 +213,7 @@ public final class ClientHubLogistics extends Screen {
     }
     private void label(GuiGraphics g,String value,int l,int t,int width,int color) { text(g,value,l,t,width,color,0,false); }
     private void center(GuiGraphics g,String value,int mid,int t,int width,int color) { text(g,value,mid-width/2,t,width,color,1,false); }
-    private void button(GuiGraphics g,int left,int top,int width,int height,String name,int color,boolean hot) {
+    void button(GuiGraphics g,int left,int top,int width,int height,String name,int color,boolean hot) {
         box(g,left,top,width,height,hot?0xff234575:0xff142943);
         center(g,name,left+width/2,top+(height-8)/2,width-2,color);
     }
@@ -213,13 +258,30 @@ public final class ClientHubLogistics extends Screen {
         button(g,x+8,y+6,21,21,"‹",PAPER,inside(mx,my,x+8,y+6,21,21));
         button(g,x+w-29,y+6,21,21,"×",PAPER,inside(mx,my,x+w-29,y+6,21,21));
         String status=stale?"Нет обновлений":panel==null?"Соединение":live?"Хаб на связи":"Нет связи с хабом";
+        if (buildSupported) {
+            if (w>=500) text(g,"Диспетчерская",x+37,y+12,110,PAPER,0,true);
+            int l=tabs(),r=l+freightWidth()+3;
+            button(g,l,y+6,freightWidth(),21,compact()?"Грузы":"Поставки",build?MUTED:CYAN,inside(mx,my,l,y+6,freightWidth(),21));
+            button(g,r,y+6,buildWidth(),21,"Строительство",build?CYAN:MUTED,inside(mx,my,r,y+6,buildWidth(),21));
+            int start=build?r:l;
+            g.fill(start+2,y+26,start+(build?buildWidth():freightWidth())-2,y+27,CYAN);
+            if (build) {
+                live=construction.live(now);
+                status=live?"Хаб на связи":construction.connecting(now)?"Соединение":"Нет связи с хабом";
+            }
+            if (w<360) status=live?"В сети":status.equals("Соединение")?"Поиск":"Нет связи";
+        }
         int number=font.width(Component.literal(status).withStyle(ClientHubTabFonts.body()));
         int lx=x+w-39-number;
         int dot=live?GREEN:GOLD;
-        text(g,title.getString(),x+37,y+12,lx-x-56,PAPER,0,true);
+        if (!buildSupported) text(g,title.getString(),x+37,y+12,lx-x-56,PAPER,0,true);
         box(g,lx-12,y+13,7,7,(live?0x405cfbc2:0x45ffbc66));
         g.fill(lx-10,y+15,lx-7,y+18,dot);
         label(g,status,lx,y+12,number+1,dot);
+        if (build) {
+            construction.render(this,g,mx,my,now);
+            return;
+        }
         int a=x+10,b=y+34;
         box(g,a-1,b-1,mapW+2,mapH+2,EDGE);
         int hovered=region(mx,my);

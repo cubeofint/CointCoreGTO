@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
+import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView.Phase;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -47,6 +49,8 @@ final class HubReactorWorldSite extends SavedData {
     private boolean occupied;
     private CompoundTag original;
     private int cursor, normal, expert;
+    private HubReactorShell countedShell;
+    private int countedNormal,countedExpert,funded;
     private long nextWork;
     private String issue="", obstruction="";
     private State last=State.HIDDEN;
@@ -315,6 +319,40 @@ final class HubReactorWorldSite extends SavedData {
 
     boolean unfinished(UUID id) {
         return id.equals(run) && !removing && !incompatible && owned.cardinality()<shell.parts.size();
+    }
+
+    /** Capture on the server thread. Never load a chunk or scan world blocks for the map. */
+    HubReactorBuildView buildView(HubReactorPlan current,HubReactorShift shift) {
+        var plan=reactor(current,current.run);
+        int n=plan==null?0:plan.progress(0), e=plan==null?0:plan.progress(1);
+        boolean demo=current.site.demo();
+        var a=HubReactorBuildView.Supplies.from(plan,0);
+        var b=HubReactorBuildView.Supplies.from(plan,1);
+        if (plan==null || !boundTo(current.run) || incompatible) {
+            var state=incompatible && boundTo(current.run)?Phase.INCOMPATIBLE:Phase.NO_SITE;
+            return new HubReactorBuildView(0,state,demo,shift.now(),n,e,0,new BitSet(),HubReactorBuildView.IDLE,a,b);
+        }
+        if (countedShell!=shell || countedNormal!=n || countedExpert!=e) {
+            countedShell=shell;
+            countedNormal=n;
+            countedExpert=e;
+            funded=0;
+            for (var part:shell.parts) if (part.earned(n,e)) funded++;
+        }
+        Phase phase;
+        if (removing) phase=Phase.REMOVING;
+        else if (last.built() && owned.cardinality()==shell.parts.size()) {
+            int launch=last.launch();
+            phase=launch<0?Phase.ASSEMBLED:launch<HubReactorLaunch.DURATION?Phase.IGNITION:Phase.ONLINE;
+        } else if (paused || current.site.paused()) phase=Phase.PAUSED;
+        else if (!paletteChecked && !issue.isEmpty()) phase=Phase.BLOCKED;
+        else if (!shift.allows(current)) phase=Phase.WAITING;
+        else if (occupied) phase=Phase.OCCUPIED;
+        else if (builders!=null && builders.flying()) phase=Phase.BUILDING;
+        else if (!issue.isEmpty()) phase=Phase.BLOCKED;
+        else phase=funded>owned.cardinality()?Phase.BUILDING:Phase.MATERIALS;
+        var targets=phase==Phase.BUILDING && builders!=null?builders.targets():HubReactorBuildView.IDLE;
+        return new HubReactorBuildView(shell.layout,phase,demo,shift.now(),n,e,funded,owned,targets,a,b);
     }
 
     String status() {
