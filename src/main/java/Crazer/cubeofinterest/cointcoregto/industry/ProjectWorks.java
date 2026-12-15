@@ -26,48 +26,55 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.function.Supplier;
 
 /** A single shape description drives both the actual GT pattern and its construction preview. */
 public enum ProjectWorks {
-    PRESS("project_press", "Орбитальный пресс", 1, () -> GTBlocks.CASING_STEEL_SOLID.get(),
-            () -> Blocks.COPPER_BLOCK, new String[][] {
-            {"CCECC","C###C","R###R","C###C","CCCCC"},
-            {"CCCCC","C###C","R###R","C###C","CCCCC"},
-            {"CCCCC","#####","#####","#####","CRRRC"},
-            {"CCCCC","#####","#####","#####","CCCCC"},
-            {"CIXOC","C###C","R###R","C###C","CCCCC"}}),
-    LASER("project_laser", "Фотонный монтажный комплекс", 3, () -> GTBlocks.CASING_STAINLESS_CLEAN.get(),
-            () -> Blocks.CYAN_STAINED_GLASS, new String[][] {
-            {"CCECC","C###C","C###C","R###R","CCCCC"},
-            {"CCCCC","#####","#####","#####","CR#RC"},
-            {"CCCCC","R###R","R###R","R###R","CCCCC"},
-            {"CCCCC","#####","#####","#####","CR#RC"},
-            {"CIXOC","C###C","C###C","R###R","CCCCC"}}),
-    FIELD("project_field", "Синтезатор сингулярностей", 5, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
-            () -> Blocks.CRYING_OBSIDIAN, new String[][] {
-            {"CCECC","R###R","C###C","R###R","CCCCC"},
-            {"CCCCC","#####","#####","#####","C###C"},
-            {"CCRCC","C###C","R###R","C###C","C###C"},
-            {"CCCCC","#####","#####","#####","C###C"},
-            {"CIXOC","R###R","C###C","R###R","CCCCC"}});
+    PRESS("project_press", "Орбитальный пресс", 1, () -> GTBlocks.CASING_STEEL_SOLID.get(), ProjectWorksLayout.press()),
+    LASER("project_laser", "Фотонный монтажный комплекс", 3, () -> GTBlocks.CASING_STAINLESS_CLEAN.get(), ProjectWorksLayout.laser()),
+    FIELD("project_field", "Синтезатор сингулярностей", 5, () -> GTBlocks.CASING_TITANIUM_STABLE.get(), ProjectWorksLayout.field());
 
     public final String id;
     public final String title;
     public final int tier;
-    public final Supplier<Block> casing, trim;
-    private final String[][] layers;
+    public final Supplier<Block> casing;
+    final ProjectWorksLayout layout;
     private GTRecipeType type;
     private MultiblockMachineDefinition machine;
 
-    ProjectWorks(String id, String title, int tier, Supplier<Block> casing, Supplier<Block> trim, String[][] layers) {
+    ProjectWorks(String id, String title, int tier, Supplier<Block> casing, ProjectWorksLayout layout) {
         this.id = id;
         this.title = title;
         this.tier = tier;
         this.casing = casing;
-        this.trim = trim;
-        this.layers = layers;
+        this.layout = layout;
+    }
+
+    private Block material(char code) {
+        return switch (code) {
+            case 'C' -> casing.get();
+            case 'G' -> switch (this) {
+                case PRESS -> GTBlocks.CASING_STEEL_GEARBOX.get();
+                case LASER -> GTBlocks.CASING_STAINLESS_STEEL_GEARBOX.get();
+                case FIELD -> GTBlocks.CASING_TITANIUM_GEARBOX.get();
+            };
+            case 'P' -> this == FIELD ? GTBlocks.CASING_TITANIUM_PIPE.get() : GTBlocks.CASING_STEEL_PIPE.get();
+            case 'R' -> GTBlocks.CASING_GRATE.get();
+            default -> panel(code);
+        };
+    }
+
+    // Defer pack lookups until GT builds its pattern/preview, after block registration.
+    // Forge can return the default air block for an unknown name. Never accept that as a casing.
+    private Block panel(char code) {
+        var key = new ResourceLocation(layout.panels().get(code));
+        var block = ForgeRegistries.BLOCKS.getValue(key);
+        if (block == null || block == Blocks.AIR) {
+            throw new IllegalStateException("Missing " + key + " for " + id + " (" + code + ")");
+        }
+        return block;
     }
 
     public ResourceLocation key() { return new ResourceLocation("cointcoregto", id); }
@@ -108,9 +115,10 @@ public enum ProjectWorks {
                 .appearanceBlock(casing)
                 .pattern(definition -> {
                     var pattern = FactoryBlockPattern.start();
-                    for (String[] layer : layers) pattern.aisle(layer);
+                    for (String[] layer : layout.aisles()) pattern.aisle(layer);
+                    for (char code : layout.materials()) pattern.where(code, Predicates.blocks(material(code)));
                     return pattern.where('X', Predicates.controller(definition))
-                            .where('C', Predicates.blocks(casing.get())).where('R', Predicates.blocks(trim.get()))
+                            .where(' ', Predicates.any())
                             .where('#', Predicates.air())
                             .where('I', Predicates.abilities(PartAbility.IMPORT_ITEMS).setExactLimit(1))
                             .where('O', Predicates.abilities(PartAbility.EXPORT_ITEMS).setExactLimit(1))
@@ -118,9 +126,10 @@ public enum ProjectWorks {
                 })
                 .shapeInfo(definition -> {
                     var shape = MultiblockShapeInfo.builder();
-                    for (String[] layer : layers) shape.aisle(layer);
+                    for (String[] layer : layout.aisles()) shape.aisle(layer);
+                    for (char code : layout.materials()) shape.where(code, material(code));
                     return shape.where('X', definition, Direction.SOUTH)
-                            .where('C', casing.get()).where('R', trim.get()).where('#', Blocks.AIR)
+                            .where(' ', Blocks.AIR).where('#', Blocks.AIR)
                             .where('I', GTMachines.ITEM_IMPORT_BUS[tier], Direction.SOUTH)
                             .where('O', GTMachines.ITEM_EXPORT_BUS[tier], Direction.SOUTH)
                             .where('E', GTMachines.ENERGY_INPUT_HATCH[tier], Direction.NORTH).build(definition);
