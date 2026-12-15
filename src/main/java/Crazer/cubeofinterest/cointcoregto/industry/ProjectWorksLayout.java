@@ -23,8 +23,8 @@ record ProjectWorksLayout(int width, int height, int depth, String[][] aisles,
                 entry('F', "factory_blocks:vent"),
                 entry('V', "factory_blocks:exhaust"),
                 entry('L', "gtceu:orange_lamp"),
-                entry('H', "gtocore:steam_assembly_block"),
-                entry('U', "gtocore:ulv_hermetic_casing")));
+                entry('H', "gtocore:integral_framework_luv"),
+                entry('U', "gtceu:luv_machine_casing")));
     }
 
     static ProjectWorksLayout laser() {
@@ -37,7 +37,7 @@ record ProjectWorksLayout(int width, int height, int depth, String[][] aisles,
                 entry('L', "ad_astra:glowing_iron_pillar"),
                 entry('T', "gtocore:industrial_frameless_glass"),
                 entry('H', "gtocore:stainless_evaporation_casing"),
-                entry('U', "gtocore:high_strength_concrete"),
+                entry('U', "gtocore:integral_framework_zpm"),
                 entry('V', "xtonesreworked:korp_block_12")));
     }
 
@@ -50,15 +50,15 @@ record ProjectWorksLayout(int width, int height, int depth, String[][] aisles,
                 entry('M', "xtonesreworked:zech_block_8"),
                 entry('L', "ad_astra:glowing_steel_pillar"),
                 entry('T', "gtocore:titanium_borosilicate_glass"),
-                entry('H', "gtocore:integral_framework_ev"),
+                entry('H', "gtocore:integral_framework_uv"),
                 entry('U', "gtocore:strengthen_the_base_block"),
                 entry('V', "xtonesreworked:glaxx_block_8")));
     }
 
     @FunctionalInterface
-    private interface Profile { char block(int x, int y, int z); }
+    interface Profile { char block(int x, int y, int z); }
 
-    private static ProjectWorksLayout build(int radius, int height, int back, Profile profile,
+    static ProjectWorksLayout build(int radius, int height, int back, Profile profile,
                                             Map<Character, String> panels) {
         String[][] aisles = new String[2 * back + 1][height];
         Set<Character> palette = new LinkedHashSet<>();

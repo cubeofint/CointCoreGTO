@@ -62,8 +62,12 @@ final class HubReactorRulesStore {
             if (active!=null && (!active.site.gui() || active.site.demo()!=demo)) active=null;
             int done=active==null ? 0 : active.project.ordinal()+(active.complete()?1:0);
             var prior=read(db,demo);
+            if (!demo && active == null && prior.revision() == 0)
+                prior = new Version(0, prior.rules().forNewSeason(true));
             if (proposed==null) return new Result(prior,done,"");
             if (prior.revision()!=expected) return new Result(prior,done,"Версия изменилась. Обновите данные.");
+            if (!demo && (active == null || prior.rules().includesReactorCapsule()) && !proposed.includesReactorCapsule())
+                return new Result(prior,done,"Для запуска реактора нужна термоядерная капсула LuV с каждого сервера.");
             if (prior.rules().equals(proposed)) return new Result(prior,done,"");
             if (active!=null) {
                 String error=proposed.validate(active);
@@ -71,19 +75,30 @@ final class HubReactorRulesStore {
                     error=HubReactorExpeditionStore.validate(db,active,proposed);
                 if (!error.isEmpty()) return new Result(prior,done,error);
             }
-            // Append-only for audit. The unique key also handles a race before the first run exists.
-            try (var q=db.prepareStatement("""
-                    INSERT INTO coint_gto_project_rules(hub_id,demo,revision,payload,author) VALUES(?,?,?,?,?)
-                    """)) {
-                q.setString(1,hub);
-                q.setBoolean(2,demo);
-                q.setLong(3,expected+1);
-                q.setString(4,proposed.serialize());
-                q.setString(5,actor.toString());
-                q.executeUpdate();
-            }
+            append(db, demo, expected, proposed, actor);
             return new Result(new Version(expected+1,proposed),done,"");
         });
+    }
+
+    void startFull(Connection db) throws SQLException {
+        var prior = read(db, false);
+        var launch = prior.rules().forNewSeason(prior.revision() == 0);
+        if (!launch.equals(prior.rules())) append(db, false, prior.revision(), launch, new UUID(0, 0));
+    }
+
+    // The unique revision key also handles concurrent edits before the first run exists.
+    private void append(Connection db, boolean demo, long expected, HubReactorRules proposed, UUID actor)
+            throws SQLException {
+        try (var q=db.prepareStatement("""
+                INSERT INTO coint_gto_project_rules(hub_id,demo,revision,payload,author) VALUES(?,?,?,?,?)
+                """)) {
+            q.setString(1,hub);
+            q.setBoolean(2,demo);
+            q.setLong(3,expected+1);
+            q.setString(4,proposed.serialize());
+            q.setString(5,actor.toString());
+            q.executeUpdate();
+        }
     }
 
     // One schedule per reactor run and one snapshot per flight. Existing v1 cycles use their original defaults.

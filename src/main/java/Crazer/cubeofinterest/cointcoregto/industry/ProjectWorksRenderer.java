@@ -83,6 +83,12 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
                 case PRESS -> WorkshopMechanisms.press(draw);
                 case LASER -> WorkshopMechanisms.laser(draw);
                 case FIELD -> SingularityAnimation.render(draw);
+                case LOOM -> WeavingAnimation.loom(draw);
+                case FORGE -> WeavingAnimation.forge(draw);
+                case CENTRIFUGE -> OrbitalAnimation.centrifuge(draw);
+                case COLLIDER -> OrbitalAnimation.collider(draw);
+                case HELIOSPHERE -> HorizonAnimation.heliosphere(draw);
+                case ARCHITECT -> HorizonAnimation.architect(draw);
             }
         } finally {
             pose.popPose();

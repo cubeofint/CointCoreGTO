@@ -53,7 +53,10 @@ final class ClientHubReactorDraft {
         return list;
     }
     void reset(int page,boolean demo) {
-        if (page<9) lists.set(page,copy(defaults(demo).bills().get(page)));
+        if (page<9) {
+            var rules = demo ? defaults(true) : defaults(false).forNewSeason(true);
+            lists.set(page,copy(rules.bills().get(page)));
+        }
         else for (int i=POWER+(page-9)*6;i<POWER+(page-8)*6;i++)
             draft[i]=Integer.toString(FIELDS.get(i).initial(demo));
     }

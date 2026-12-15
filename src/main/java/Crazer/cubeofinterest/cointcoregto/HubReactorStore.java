@@ -131,6 +131,7 @@ final class HubReactorStore {
             var old = read(db, true);
             if (old != null && (!old.site.paused() || !old.site.demo() || old.launching() || (demo && old.site.gui())))
                 throw new SQLException("Cannot replace active project");
+            if (!demo) rules.startFull(db);
             try (PreparedStatement p = db.prepareStatement("""
                     INSERT INTO coint_gto_reactor_gui (hub_id,project_id,normal_id,expert_id,demo)
                     VALUES (?,?,?,?,?)

@@ -32,9 +32,24 @@ import java.util.function.Supplier;
 
 /** A single shape description drives both the actual GT pattern and its construction preview. */
 public enum ProjectWorks {
-    PRESS("project_press", "Орбитальный пресс", 1, () -> GTBlocks.CASING_STEEL_SOLID.get(), ProjectWorksLayout.press()),
-    LASER("project_laser", "Фотонный монтажный комплекс", 3, () -> GTBlocks.CASING_STAINLESS_CLEAN.get(), ProjectWorksLayout.laser()),
-    FIELD("project_field", "Синтезатор сингулярностей", 5, () -> GTBlocks.CASING_TITANIUM_STABLE.get(), ProjectWorksLayout.field());
+    PRESS("project_press", "Орбитальный пресс", 6, () -> GTBlocks.CASING_STEEL_SOLID.get(),
+            ProjectWorksLayout.press()),
+    LASER("project_laser", "Фотонный монтажный комплекс", 7, () -> GTBlocks.CASING_STAINLESS_CLEAN.get(),
+            ProjectWorksLayout.laser()),
+    FIELD("project_field", "Синтезатор сингулярностей", 8, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
+            ProjectWorksLayout.field()),
+    LOOM("project_loom", "Квантовый ткацкий стан", 9, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
+            WeavingLayouts.loom()),
+    FORGE("project_forge", "Звёздная кузница", 10, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
+            WeavingLayouts.forge()),
+    CENTRIFUGE("project_centrifuge", "Орбитальная центрифуга", 11, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
+            OrbitalLayouts.centrifuge()),
+    COLLIDER("project_collider", "Фазовый коллайдер", 12, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
+            OrbitalLayouts.collider()),
+    HELIOSPHERE("project_heliosphere", "Гелиосфера", 13, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
+            HorizonLayouts.heliosphere()),
+    ARCHITECT("project_architect", "Архитектор горизонта", 14, () -> GTBlocks.CASING_TITANIUM_STABLE.get(),
+            HorizonLayouts.architect());
 
     public final String id;
     public final String title;
@@ -58,9 +73,10 @@ public enum ProjectWorks {
             case 'G' -> switch (this) {
                 case PRESS -> GTBlocks.CASING_STEEL_GEARBOX.get();
                 case LASER -> GTBlocks.CASING_STAINLESS_STEEL_GEARBOX.get();
-                case FIELD -> GTBlocks.CASING_TITANIUM_GEARBOX.get();
+                case FIELD, LOOM, FORGE, CENTRIFUGE, COLLIDER, HELIOSPHERE, ARCHITECT ->
+                        GTBlocks.CASING_TITANIUM_GEARBOX.get();
             };
-            case 'P' -> this == FIELD ? GTBlocks.CASING_TITANIUM_PIPE.get() : GTBlocks.CASING_STEEL_PIPE.get();
+            case 'P' -> tier >= FIELD.tier ? GTBlocks.CASING_TITANIUM_PIPE.get() : GTBlocks.CASING_STEEL_PIPE.get();
             case 'R' -> GTBlocks.CASING_GRATE.get();
             default -> panel(code);
         };

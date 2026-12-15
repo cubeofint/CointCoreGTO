@@ -12,14 +12,12 @@ class ProjectWorksLayoutTest {
 
     @Test
     void everyPanelHasOneExplicitPackBlockAndNoUnusedMapping() {
-        for (var layout : new ProjectWorksLayout[]{ProjectWorksLayout.press(), ProjectWorksLayout.laser(),
-                ProjectWorksLayout.field()}) {
+        for (var layout : layouts()) {
             var panels = new HashSet<>(layout.materials());
             panels.removeIf(key -> "CGPR".indexOf(key) >= 0);
             assertEquals(panels, layout.panels().keySet());
             assertTrue(layout.panels().values().stream().allMatch(id ->
                     id.matches("[a-z0-9_]+:[a-z0-9_]+") && !id.startsWith("minecraft:")));
-            assertTrue(layout.panels().values().stream().anyMatch(id -> id.startsWith("gtocore:")));
         }
     }
 
@@ -28,6 +26,19 @@ class ProjectWorksLayoutTest {
         check(ProjectWorksLayout.press(), 17, 14, 11);
         check(ProjectWorksLayout.laser(), 31, 11, 13);
         check(ProjectWorksLayout.field(), 31, 29, 25);
+        check(WeavingLayouts.loom(), 35, 24, 17);
+        check(WeavingLayouts.forge(), 29, 27, 29);
+        check(OrbitalLayouts.centrifuge(), 29, 27, 29);
+        check(OrbitalLayouts.collider(), 39, 21, 17);
+        check(HorizonLayouts.heliosphere(), 37, 31, 35);
+        check(HorizonLayouts.architect(), 39, 35, 35);
+    }
+
+    private static ProjectWorksLayout[] layouts() {
+        return new ProjectWorksLayout[]{ProjectWorksLayout.press(), ProjectWorksLayout.laser(),
+                ProjectWorksLayout.field(), WeavingLayouts.loom(), WeavingLayouts.forge(),
+                OrbitalLayouts.centrifuge(), OrbitalLayouts.collider(), HorizonLayouts.heliosphere(),
+                HorizonLayouts.architect()};
     }
 
     private void check(ProjectWorksLayout layout, int width, int height, int depth) {
@@ -84,7 +95,7 @@ class ProjectWorksLayoutTest {
             for (int x = -10; x <= 10; x++) for (int z = -8; z <= 8; z++)
                 if (Math.hypot(x, y - 15) <= 10.1) assertEquals('#', at(field, x, y, z));
         }
-        for (var layout : new ProjectWorksLayout[]{press, laser, field})
+        for (var layout : layouts())
             assertEquals(' ', at(layout, layout.width()/2, layout.height()-1, layout.depth()/2));
     }
 

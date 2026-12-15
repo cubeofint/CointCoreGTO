@@ -56,6 +56,29 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
         return new HubReactorRules(FIELDS.stream().map(f->f.initial(demo)).toList());
     }
     public static HubReactorRules defaults(boolean demo) { return demo ? DEMO : FULL; }
+
+    // Keep the wire defaults and existing games stable. Only a new full run gets production goals.
+    static String nucleus(HubReactorChain stage) {
+        return "cointcoregto:project/" + stage.key + "_nucleus";
+    }
+
+    public HubReactorRules forNewSeason(boolean factorySettings) {
+        var next = new ArrayList<>(bills);
+        for (var stage : HubReactorChain.ALL) {
+            if (!factorySettings && stage != HubReactorChain.REACTOR) continue;
+            var rows = new ArrayList<>(bill(stage));
+            if (HubReactorMaterial.index(rows, nucleus(stage)) >= 0) continue;
+            if (rows.size() == HubReactorMaterial.LIMIT)
+                throw new IllegalArgumentException("Освободите строку для термоядерной капсулы LuV в настройках реактора");
+            rows.add(new HubReactorMaterial(nucleus(stage), "", 2, 2));
+            next.set(stage.ordinal(), rows);
+        }
+        return new HubReactorRules(values, next);
+    }
+
+    boolean includesReactorCapsule() {
+        return HubReactorMaterial.index(bill(HubReactorChain.REACTOR), nucleus(HubReactorChain.REACTOR)) >= 0;
+    }
     public HubReactorRules(List<Integer> values) { this(values,null); }
     private static List<List<HubReactorMaterial>> legacy(List<Integer> values) {
         var result=new ArrayList<List<HubReactorMaterial>>();
