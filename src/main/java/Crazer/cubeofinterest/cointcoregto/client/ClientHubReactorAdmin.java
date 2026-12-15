@@ -29,6 +29,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorAdminNetwork.*;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorRules.*;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.Action.*;
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactor.box;
+import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactorDraft.SETTINGS_PAGE;
 
 /** Keeps unsaved values local, including across resize and validation errors. */
 public final class ClientHubReactorAdmin extends Screen {
@@ -94,6 +95,7 @@ public final class ClientHubReactorAdmin extends Screen {
         site=null;
         if (page==11 && source.options()==null) page=0;
         draft=new ClientHubReactorDraft(next.rules());
+        if (page<SETTINGS_PAGE && page>=draft.lists.size()) page=0;
         first=0;
         mode=Mode.EDIT;
         notice=next.kind()==Kind.SAVED ? "Сохранено  ·  версия "+next.revision() : "";
@@ -110,11 +112,12 @@ public final class ClientHubReactorAdmin extends Screen {
     private List<ClientHubReactorDraft.Row> rows() { return draft.lists.get(page); }
 
     private void buildInputs() {
-        boolean pair=page<9;
-        start=POWER+(page-9)*6;
+        boolean pair=page<SETTINGS_PAGE;
+        int inputCols=pair?2:draft.settingsColumns;
+        start=POWER+(page-SETTINGS_PAGE)*6;
         int n=pair?Math.min(rows().size()-first,5):3;
         row=pair?Math.min(42,(h-126)/5):(h-108)/3;
-        col=pair?Math.min(85,(end-left)*27/100):(end-left-6)/2;
+        col=pair?Math.min(85,(end-left)*27/100):(end-left-6*(inputCols-1))/inputCols;
         for (int i=0;i<n;i++) {
             int index=first+i;
             var material=pair?rows().get(index):null;
@@ -125,7 +128,7 @@ public final class ClientHubReactorAdmin extends Screen {
                 edit.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
                         material.info()+(frozen()?"":"\nЗаменить, выбрать тег или удалить"))));
             }
-            for (int side=0;side<2;side++) {
+            for (int side=0;side<inputCols;side++) {
                 int key=pair?side:start+side*3+i;
                 int l=pair?end-(2-side)*col:left+side*(col+6);
                 var input=new EditBox(font,l+5,mid+(pair?-4:3),col-10,11,
@@ -181,9 +184,10 @@ public final class ClientHubReactorAdmin extends Screen {
                 page==9?"Проценты. Ноль отключает вариант со следующего цикла.":
                 page==10?"Секунды. Действуют со следующего голосования.":
                 "Нажмите на предмет для замены или удаления   ·   1K = 1 000    1M = 1 000 000";
+        int inputCols=pair?2:draft.settingsColumns;
         for (int j=0;j<fields.size();j++) {
             var field=fields.get(j);
-            int i=j/2,side=j%2,l=field.getX()-5;
+            int i=j/inputCols,side=j%inputCols,l=field.getX()-5;
             int base=top+31+i*row,mid=base+row/2;
             int value,before,min=1,max=CAP;
             if (pair) {
@@ -329,7 +333,7 @@ public final class ClientHubReactorAdmin extends Screen {
     @Override public boolean mouseScrolled(double mx,double my,double delta) {
         if (delta!=0 && waitUntil==0) {
             if (mode==Mode.PICK) { more(delta>0?-1:1); return true; }
-            if (mode==Mode.EDIT && page<9 && mx>=left && mx<=end && rows().size()>5) {
+            if (mode==Mode.EDIT && page<SETTINGS_PAGE && mx>=left && mx<=end && rows().size()>5) {
                 turn(delta>0?-1:1);
                 return true;
             }
@@ -602,7 +606,7 @@ public final class ClientHubReactorAdmin extends Screen {
     private boolean frozen() { return page<source.completed(); }
     static String section(int id) {
         if (id<6) return HubReactorChain.ALL.get(id).title;
-        if (id<9) return HubReactorExpedition.ROUTES.get(id-6).title;
+        if (id<SETTINGS_PAGE) return HubReactorExpedition.ROUTES.get(id-6).title;
         return id==9 ? "Бонусы" : id==10?"Таймеры":"Управление";
     }
 
@@ -632,10 +636,12 @@ public final class ClientHubReactorAdmin extends Screen {
         button(end-159,y+6,63,20,source.demo()?"Демо ⇄":"Сезон ⇄",()->confirm(Mode.SWITCH),0);
         button(end-92,y+6,66,20,"Обновить",()->confirm(Mode.RELOAD),0);
         button(end-22,y+6,22,20,"×",this::onClose,0);
-        int pages=source.options()==null?11:12;
+        int hidden=SETTINGS_PAGE-draft.lists.size();
+        int pages=(source.options()==null?11:12)-hidden;
         for (int i=0;i<pages;i++) {
-            int index=i, base=top+i*(h-75)/pages, next=top+(i+1)*(h-75)/pages;
-            button(x+8,base,rail-5,next-base-1,section(i),()->{first=0;page=index;show(Mode.EDIT);},i==page?2:3);
+            int index=i<draft.lists.size()?i:i+hidden;
+            int base=top+i*(h-75)/pages, next=top+(i+1)*(h-75)/pages;
+            button(x+8,base,rail-5,next-base-1,section(index),()->{first=0;page=index;show(Mode.EDIT);},index==page?2:3);
         }
         if (page==11) {
             var labels=source.options().labels();
@@ -719,14 +725,14 @@ public final class ClientHubReactorAdmin extends Screen {
             if (!notice.isEmpty()) label(g,notice,left,top+127,end-left,ERR,false);
             return;
         }
-        boolean pair=page<9;
+        boolean pair=page<SETTINGS_PAGE;
         if (pair) {
             label(g,page<6?"Материал":"Груз",left+3,top+6,end-left-col*2-4,MUTED,false);
             label(g,"Normal",end-col*2+5,top+6,col-6,CYAN,true);
             label(g,"Expert",end-col+5,top+6,col-6,GOLD,true);
         } else {
             label(g,"Реактор",left+5,top+6,col-7,CYAN,true);
-            label(g,"Экспедиции",left+col+11,top+6,col-7,GOLD,true);
+            if (draft.settingsColumns==2) label(g,"Экспедиции",left+col+11,top+6,col-7,GOLD,true);
         }
         renderInputs(g,mx,my,pair);
     }

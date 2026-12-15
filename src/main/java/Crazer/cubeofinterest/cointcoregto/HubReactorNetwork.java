@@ -502,13 +502,14 @@ public final class HubReactorNetwork {
         }
 
         boolean expedition(ServerPlayer player, HubReactor service) {
-            if (player.connection == null || !HubReactorExpeditionNetwork.supported(player.connection.connection)
+            if (!HubReactorExpedition.enabled() || player.connection == null || !HubReactorExpeditionNetwork.supported(player.connection.connection)
                     || !CHAIN.isRemotePresent(player.connection.connection) || !open(player,service)) return false;
             cargo(player,service,windows.get(player),true);
             return true;
         }
 
         void expedition(ServerPlayer player, HubReactor service, HubReactorExpeditionNetwork.Request request) {
+            if (!HubReactorExpedition.enabled()) return;
             Window w=windows.get(player);
             long now=service.clock();
             var plan=service.progress();
@@ -616,7 +617,8 @@ public final class HubReactorNetwork {
                 CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), frame);
             if (plan != null && plan.reactorBuilt() && HubReactorGridNetwork.supported(player.connection.connection))
                 grid(player,service,w,Kind.SYNC);
-            if (plan != null && plan.gateBuilt() && HubReactorExpeditionNetwork.supported(player.connection.connection))
+            if (HubReactorExpedition.enabled() && plan != null && plan.gateBuilt()
+                    && HubReactorExpeditionNetwork.supported(player.connection.connection))
                 cargo(player,service,w,false);
         }
 

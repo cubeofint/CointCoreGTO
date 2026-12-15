@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
+import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
 import Crazer.cubeofinterest.cointcoregto.HubReactorRules;
 import net.minecraft.world.item.ItemStack;
@@ -35,6 +37,9 @@ final class ClientHubReactorDraft {
     }
 
     record Change(String title,String detail,boolean remove) {}
+    // Keep the original page numbers and saved rule indices even when routes are hidden.
+    static final int SETTINGS_PAGE=9;
+    final int settingsColumns=HubReactorExpedition.enabled()?2:1;
     final String[] draft=new String[FIELDS.size()];
     final List<Change> changed=new ArrayList<>();
     final List<List<Row>> lists=new ArrayList<>();
@@ -44,21 +49,26 @@ final class ClientHubReactorDraft {
 
     ClientHubReactorDraft(HubReactorRules saved) {
         this.saved=saved;
-        for (int i=POWER;i<draft.length;i++) draft[i]=saved.values().get(i).toString();
-        for (var bill:saved.bills()) lists.add(copy(bill));
+        for (int i=POWER;i<draft.length;i++) if (visibleField(i)) draft[i]=saved.values().get(i).toString();
+        int sections=HubReactorExpedition.enabled()?saved.bills().size():HubReactorChain.ALL.size();
+        for (int i=0;i<sections;i++) lists.add(copy(saved.bills().get(i)));
     }
+    private boolean visibleField(int i) { return (i-POWER)%6<3*settingsColumns; }
     private static List<Row> copy(List<HubReactorMaterial> bill) {
         var list=new ArrayList<Row>();
         for (var mat:bill) list.add(new Row(mat));
         return list;
     }
     void reset(int page,boolean demo) {
-        if (page<9) {
+        if (page<SETTINGS_PAGE) {
+            if (page>=lists.size()) return;
             var rules = demo ? defaults(true) : defaults(false).forNewSeason(true);
             lists.set(page,copy(rules.bills().get(page)));
+        } else {
+            int start=POWER+(page-SETTINGS_PAGE)*6;
+            for (int i=start;i<start+3*settingsColumns;i++)
+                draft[i]=Integer.toString(FIELDS.get(i).initial(demo));
         }
-        else for (int i=POWER+(page-9)*6;i<POWER+(page-8)*6;i++)
-            draft[i]=Integer.toString(FIELDS.get(i).initial(demo));
     }
     HubReactorMaterial original(int section,String id) {
         for (var row:saved.bills().get(section)) if (row.id().equals(id)) return row;
@@ -72,6 +82,7 @@ final class ClientHubReactorDraft {
         invalid="";
         var numbers=new ArrayList<>(saved.values());
         for (int i=POWER;i<draft.length;i++) {
+            if (!visibleField(i)) continue;
             int value=draft[i].isEmpty()?-1:Integer.parseInt(draft[i]);
             numbers.set(i,value);
             if (value!=saved.values().get(i)) {
@@ -80,7 +91,8 @@ final class ClientHubReactorDraft {
                         saved.values().get(i)+unit+"  →  "+draft[i]+unit,false));
             }
         }
-        var bills=new ArrayList<List<HubReactorMaterial>>();
+        // Untouched route supplies and their bonus/timing fields pass through as received.
+        var bills=new ArrayList<>(saved.bills());
         for (int section=0;section<lists.size();section++) {
             String title=ClientHubReactorAdmin.section(section)+"  ·  ";
             var rows=lists.get(section);
@@ -103,7 +115,7 @@ final class ClientHubReactorDraft {
                     changed.add(new Change(title+row.name,"Количество",false));
                 }
             }
-            bills.add(proposed);
+            bills.set(section,proposed);
         }
         if (!invalid.isEmpty()) return;
         try { candidate=new HubReactorRules(numbers,bills); }

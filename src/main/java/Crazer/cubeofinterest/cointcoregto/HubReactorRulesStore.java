@@ -56,22 +56,36 @@ final class HubReactorRulesStore {
         }
     }
 
-    Result edit(boolean demo, long expected, HubReactorRules proposed, UUID actor) throws SQLException {
+    // Older editors can still send all nine bills. Keep dormant cargo, effects and timers
+    // from the locked revision, even if a client resets its entire draft to defaults.
+    static HubReactorRules seasonEdit(HubReactorRules prior, HubReactorRules draft) {
+        if (HubReactorExpedition.enabled() || prior.equals(draft)) return draft;
+        var bills = new java.util.ArrayList<>(prior.bills());
+        for (var stage : HubReactorChain.ALL) bills.set(stage.ordinal(), draft.bill(stage));
+        var values = new java.util.ArrayList<>(prior.values());
+        for (int first : new int[]{HubReactorRules.POWER, HubReactorRules.TIMES}) {
+            for (int i = first; i < first + 3; i++) values.set(i, draft.values().get(i));
+        }
+        return new HubReactorRules(values, bills);
+    }
+
+    Result edit(boolean demo, long expected, HubReactorRules draft, UUID actor) throws SQLException {
         return store.transaction(db -> {
-            var active=store.read(db,proposed!=null);
+            var active=store.read(db,draft!=null);
             if (active!=null && (!active.site.gui() || active.site.demo()!=demo)) active=null;
             int done=active==null ? 0 : active.project.ordinal()+(active.complete()?1:0);
             var prior=read(db,demo);
             if (!demo && active == null && prior.revision() == 0)
                 prior = new Version(0, prior.rules().forNewSeason(true));
-            if (proposed==null) return new Result(prior,done,"");
+            if (draft==null) return new Result(prior,done,"");
             if (prior.revision()!=expected) return new Result(prior,done,"Версия изменилась. Обновите данные.");
+            var proposed=seasonEdit(prior.rules(),draft);
             if (!demo && (active == null || prior.rules().includesReactorCapsule()) && !proposed.includesReactorCapsule())
                 return new Result(prior,done,"Для запуска реактора нужна термоядерная капсула LuV с каждого сервера.");
             if (prior.rules().equals(proposed)) return new Result(prior,done,"");
             if (active!=null) {
                 String error=proposed.validate(active);
-                if (error.isEmpty() && active.gateBuilt())
+                if (HubReactorExpedition.enabled() && error.isEmpty() && active.gateBuilt())
                     error=HubReactorExpeditionStore.validate(db,active,proposed);
                 if (!error.isEmpty()) return new Result(prior,done,error);
             }

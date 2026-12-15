@@ -40,13 +40,6 @@ public final class HubReactorCommands {
                             var service=HubReactor.get(ctx.getSource().getServer());
                             return service==null ? 0 : service.admin.open(service,ctx.getSource().getPlayerOrException());
                         }))
-                .then(Commands.literal("expedition").executes(ctx -> {
-                    var source = ctx.getSource();
-                    var service = HubReactor.get(source.getServer());
-                    if (service == null) return 0;
-                    if (source.getEntity() instanceof ServerPlayer player && service.views.expedition(player,service)) return 1;
-                    return reply(source,service.expeditions.status());
-                }))
                 .then(Commands.literal("energy").executes(ctx -> {
                     var source = ctx.getSource();
                     var service = HubReactor.get(source.getServer());
@@ -77,6 +70,15 @@ public final class HubReactorCommands {
                                     "Свободно · от " + position.offset(-6, 0, -6).toShortString()
                                             + " до " + position.offset(6, 14, 6).toShortString());
                         })));
+        if (HubReactorExpedition.enabled()) {
+            root.then(Commands.literal("expedition").executes(ctx -> {
+                var source = ctx.getSource();
+                var service = HubReactor.get(source.getServer());
+                if (service == null) return 0;
+                if (source.getEntity() instanceof ServerPlayer player && service.views.expedition(player,service)) return 1;
+                return reply(source,service.expeditions.status());
+            }));
+        }
         var start = Commands.literal("start").requires(HubReactorCommands::admin);
         var gui = Commands.literal("gui");
         for (String size : new String[]{"demo", "full"}) {
@@ -178,7 +180,8 @@ public final class HubReactorCommands {
                 return reply(source, HubReactorLaunch.status(plan.launch.position()) + " · /project watch");
             reply(source, "Повтор запуска реактора · /project watch");
             reply(source, reactor.grid.status() + " · /project energy");
-            if (plan.gateBuilt()) reply(source,reactor.expeditions.status()+" · /project expedition");
+            if (HubReactorExpedition.enabled() && plan.gateBuilt())
+                reply(source,reactor.expeditions.status()+" · /project expedition");
         }
         if (reactor.builder != null) {
             if (site.gui()) {

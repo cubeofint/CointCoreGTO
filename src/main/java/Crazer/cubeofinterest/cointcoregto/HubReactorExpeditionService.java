@@ -37,6 +37,7 @@ public final class HubReactorExpeditionService {
     }
 
     private boolean current() {
+        if (!enabled()) return false;
         var p=owner.progress();
         return snapshot!=null && p!=null && snapshot.run().equals(p.run) && owner.fresh()
                 && owner.clock()-lastRead<=300;
@@ -49,6 +50,7 @@ public final class HubReactorExpeditionService {
     }
 
     int limitBulk(ServerPlayer player, UUID mission, HubReactorMaterial mat, int side, int stock) {
+        if (!enabled()) return 0;
         var panel=panel(player.getUUID());
         if (panel==null || !mission.equals(panel.mission()) || panel.phase()!=Phase.LOAD) return 0;
         return panel.bulkLimit(owner.progress().site.demo(),side,panel.rules().bill(panel.route()).indexOf(mat),stock);
@@ -64,6 +66,7 @@ public final class HubReactorExpeditionService {
     }
 
     void tick() {
+        if (!enabled()) return;
         var plan=owner.progress();
         long tick=owner.clock();
         if (!reading && tick>=nextRead && owner.fresh() && plan!=null && plan.gateBuilt()) {
@@ -108,6 +111,7 @@ public final class HubReactorExpeditionService {
     }
 
     private void accept(Snapshot next) {
+        if (!enabled()) return;
         if (next==null || owner.progress()==null || !next.run().equals(owner.progress().run)) {
             snapshot=null;
             nextRead=owner.clock()+30;
@@ -147,6 +151,7 @@ public final class HubReactorExpeditionService {
     }
 
     private static Route bonus(ServerPlayer player) {
+        if (!enabled()) return null;
         var service=HubReactor.get(player.server);
         return service==null ? null : service.expeditions.active;
     }

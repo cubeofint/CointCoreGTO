@@ -11,6 +11,9 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Material.*;
 public final class HubReactorExpedition {
     private HubReactorExpedition() {}
 
+    /** Season switch shared by the client, the hub and the game servers. Keep saved missions intact. */
+    public static boolean enabled() { return false; }
+
     public record Supply(Material item, int demo, int full) {
         public int goal(boolean small) { return small ? demo : full; }
     }

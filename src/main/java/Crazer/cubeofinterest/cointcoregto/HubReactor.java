@@ -460,7 +460,7 @@ public final class HubReactor {
         }, result -> {
             busy.remove(id);
             accept(result.progress());
-            if (result.expedition()) expeditions.refresh();
+            if (result.expedition() && HubReactorExpedition.enabled()) expeditions.refresh();
             var current = server.getPlayerList().getPlayer(id);
             if (current == null || !canUseInventory(current)) return;
             if (!HubReactorEscrow.finish(current, ticket, result.accepted())) {
@@ -475,7 +475,7 @@ public final class HubReactor {
             String unit=HubReactorMaterial.liquid(resource)?" мБ":" шт.";
             String notice = "Принято " + result.accepted() + unit + " · " + HubReactorMaterial.registryId(resource)
                     + (refund > 0 ? (ticket.delivery().network()?" · Забери в МЭ-приёмнике ":" · возвращено ") + refund + unit : "");
-            if (result.expedition()) {
+            if (result.expedition() && HubReactorExpedition.enabled()) {
                 current.sendSystemMessage(Component.literal("Экспедиция · " + notice).withStyle(ChatFormatting.AQUA));
                 views.notify(current,this,notice);
                 return;

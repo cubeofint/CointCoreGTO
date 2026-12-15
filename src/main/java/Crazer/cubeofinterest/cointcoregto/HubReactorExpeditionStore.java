@@ -93,7 +93,7 @@ final class HubReactorExpeditionStore {
     }
 
     Result sync(HubReactorPlan plan, boolean hub, Vote vote) throws SQLException {
-        if (plan==null || !plan.gateBuilt()) return new Result(null,false);
+        if (!enabled() || plan==null || !plan.gateBuilt()) return new Result(null,false);
         return store.transaction(db -> {
             var site=store.site(db,true,true);
             if (site==null || !site.id().equals(plan.run)) return new Result(null,false);
@@ -174,6 +174,7 @@ final class HubReactorExpeditionStore {
                 (side,i)->amounts.get(rows.size()*side+i));
     }
 
+    // Historical missions (including archived demo runs) must still resolve for receipt replay.
     static boolean known(Connection db, String hub, UUID mission) throws SQLException {
         try (var q=db.prepareStatement("""
                 SELECT 1 FROM coint_gto_expeditions e JOIN coint_gto_reactor_gui g ON e.run_id=g.project_id
@@ -192,7 +193,8 @@ final class HubReactorExpeditionStore {
 
     // Called after the replay check, inside the transaction that persists the accepted quantity.
     static int accept(Connection db, HubReactorPlan plan, Delivery op) throws SQLException {
-        if (!plan.gateBuilt() || plan.site.paused()) return 0;
+        // A pending hand-in without a committed receipt is recorded as rejected and refunded by escrow.
+        if (!enabled() || !plan.gateBuilt() || plan.site.paused()) return 0;
         var m=latest(db,plan.run);
         if (m==null || !m.id.equals(op.project()) || m.route==null || m.departure!=0) return 0;
         var panel=new Panel(m.id,m.round,Phase.LOAD,0,m.route,null,List.of(0,0,0),cargo(db,plan,m.id,m.route,plan.rules),plan.rules);

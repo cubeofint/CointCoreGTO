@@ -5,6 +5,7 @@ import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -18,6 +19,54 @@ import static org.junit.jupiter.api.Assertions.*;
 class HubReactorExpeditionTest {
     private final UUID mission=UUID.randomUUID(), window=UUID.randomUUID();
     private final List<Integer> totals=List.of(2,7,5), empty=List.of(0,0,0,0,0,0);
+
+    @Test void dormantSeasonDoesNotStartPollsOrAcceptUncommittedCargoAfterGateCompletion() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(HubReactorExpedition.enabled());
+        var reactor=new HubReactorPlan(HubReactorPlan.Site.gui(window,true,false),"normal","expert");
+        var gate=reactor.successor(UUID.randomUUID(),HubReactorChain.GATE.key);
+        for (var stage:List.of(reactor,gate)) {
+            for (var mat:HubReactorPlan.Material.values()) {
+                stage.credit("normal",mat,stage.goal(0,mat));
+                stage.credit("expert",mat,stage.goal(1,mat));
+            }
+        }
+        assertTrue(gate.gateBuilt());
+        assertTrue(gate.canAdvance(HubReactorChain.STATION));
+        var db=new HubReactorStore(()->{ throw new AssertionError("Unexpected mission transaction"); },
+                "hub","normal","expert");
+        var store=new HubReactorExpeditionStore(db);
+        assertNull(store.sync(gate,true,null).state());
+        var vote=new HubReactorExpeditionStore.Vote(mission,window,HELIOS);
+        assertFalse(store.sync(gate,false,vote).voted());
+        var receipt=new HubReactorPlan.Delivery(UUID.randomUUID(),mission,window,"normal","minecraft:copper_ingot",4);
+        assertEquals(0,HubReactorExpeditionStore.accept(null,gate,receipt));
+        var service=new HubReactorExpeditionService(null,store);
+        service.tick();
+        assertNull(service.panel(window));
+        assertEquals(0,service.limitBulk(null,mission,gate.rows.get(0),0,100));
+        var votes=new ArrayList<Boolean>();
+        service.vote(null,mission,HELIOS,votes::add);
+        assertEquals(List.of(false),votes);
+    }
+
+    @Test void resettingAnOldEditorPreservesHiddenBillsStrengthsAndTimers() {
+        var draft=HubReactorRules.defaults(true);
+        var numbers=new ArrayList<>(HubReactorRules.defaults(false).values());
+        numbers.set(HubReactorRules.POWER,17);
+        numbers.set(HubReactorRules.POWER+3,31);
+        var prior=new HubReactorRules(numbers);
+        var saved=HubReactorRulesStore.seasonEdit(prior,draft);
+        var retained=HubReactorExpedition.enabled()?draft:prior;
+        for (var stage:HubReactorChain.ALL) assertEquals(draft.bill(stage),saved.bill(stage));
+        for (var bonus:HubReactorGrid.OPTIONS) assertEquals(draft.percent(bonus),saved.percent(bonus));
+        assertEquals(draft.grid(),saved.grid());
+        for (var route:ROUTES) {
+            assertEquals(retained.bill(route),saved.bill(route));
+            assertEquals(retained.percent(route),saved.percent(route));
+        }
+        assertEquals(retained.flight(),saved.flight());
+        assertEquals(saved,HubReactorRules.parse(saved.serialize()));
+    }
 
     @Test void smallExperienceDropsAreNotRoundedDownEveryTime() {
         for (int base=1;base<50;base++) {

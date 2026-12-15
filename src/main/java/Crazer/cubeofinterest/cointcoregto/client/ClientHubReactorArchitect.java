@@ -322,7 +322,7 @@ public final class ClientHubReactorArchitect extends Screen {
             button(l+(i%2)*col,top+58+(i/2)*stride,col-4,stride-3,stage.title,()->{
                 project=stage;
                 show(View.CAPTURE);
-            }).item(stride>=37?stage.purpose:"",stage.tint,project==stage);
+            }).item(stride>=37?ClientHubReactor.purpose(stage):"",stage.tint,project==stage);
         }
         primary=button(r-132,footer,132,21,"Сохранить чертёж",()->send(SAVE)).primary();
         primary.active=validName();
