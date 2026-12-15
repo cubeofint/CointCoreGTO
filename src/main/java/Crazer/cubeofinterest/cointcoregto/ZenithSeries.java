@@ -35,7 +35,7 @@ record ZenithSeries(UUID id, ZenithTier tier, List<Parcel> parcels) {
         if (parcels.isEmpty() || parcels.size() > tier.slots()) throw new IllegalArgumentException("Invalid Zenith series");
         var resources = new HashSet<String>();
         for (var p : parcels) {
-            if (!resources.add(p.actual) || p.rate > tier.capacity(p.actual))
+            if (!resources.add(p.actual) || p.rate > tier.capacity(p.actual) || !tier.supports(p.requirement.minTier()))
                 throw new IllegalArgumentException("Invalid Zenith cargo limit");
         }
     }
@@ -50,9 +50,16 @@ record ZenithSeries(UUID id, ZenithTier tier, List<Parcel> parcels) {
     String weightProblem(HubReactorPlan plan) {
         for (var p : parcels) {
             if (!p.target.equals(plan.site.id())) continue;
-            int i = plan.index(p.requirement.id());
-            if (i >= 0 && plan.rows.get(i).weight() != p.requirement.weight())
+            int i = plan.index(p.requirement.ledgerKey());
+            if (i < 0) return "Состав грузов изменился. Составь новый заказ.";
+            var current = plan.rows.get(i);
+            if (!tier.supports(current.minTier())) return ZenithTier.upgradeHint(current.minTier());
+            if (current.minTier() != p.requirement.minTier())
+                return "Изменился ярус для этого груза. Составь новый заказ.";
+            if (current.weight() != p.requirement.weight())
                 return "Вес ресурса изменился. Составь новый заказ.";
+            if (!current.equals(p.requirement))
+                return "Смета изменилась. Составь новый заказ.";
         }
         return mass() > tier.payload() ? "Превышен вес рейса. Уменьши груз в заказе." : "";
     }
@@ -82,6 +89,8 @@ record ZenithSeries(UUID id, ZenithTier tier, List<Parcel> parcels) {
             line.putInt("Normal",p.requirement.normal());
             line.putInt("Expert",p.requirement.expert());
             line.putInt("Weight",p.requirement.weight());
+            line.putInt("Phase",p.requirement.phaseIndex());
+            line.putInt("MinTier",p.requirement.minTier());
             line.putInt("Left",p.left);
             line.putInt("Rate",p.rate);
             lines.add(line);
@@ -101,7 +110,9 @@ record ZenithSeries(UUID id, ZenithTier tier, List<Parcel> parcels) {
             var line = lines.getCompound(i);
             String id = line.getString("Requirement");
             var mat = new HubReactorMaterial(id,line.getString("Tag"),line.getInt("Normal"),line.getInt("Expert"),
-                    line.contains("Weight") ? line.getInt("Weight") : HubReactorMaterial.defaultWeight(id));
+                    line.contains("Weight") ? line.getInt("Weight") : HubReactorMaterial.defaultWeight(id),
+                    line.contains("Phase") ? line.getInt("Phase") : -1,
+                    line.contains("MinTier") ? line.getInt("MinTier") : -1);
             parcels.add(new Parcel(mat,line.getString("Resource"),line.getUUID("Target"),
                     line.getInt("Left"),line.getInt("Rate")));
         }

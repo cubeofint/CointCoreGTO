@@ -25,10 +25,10 @@ import java.util.function.Supplier;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubReactorAdminNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_admin_v2"),()->"1",
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_admin_v2"),()->"2",
             HubReactorAdminNetwork::compatible,HubReactorAdminNetwork::compatible);
 
-    private static boolean compatible(String v) { return "1".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
+    private static boolean compatible(String v) { return "2".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
     static boolean supported(Connection connection) { return CHANNEL.isRemotePresent(connection); }
 
     @SubscribeEvent
@@ -107,7 +107,7 @@ public final class HubReactorAdminNetwork {
             long revision=b.readVarLong();
             int done=b.readUnsignedByte();
             String text=b.readUtf(HubReactorRules.MAX_BYTES);
-            if (revision<0 || done>HubReactorChain.ALL.size() ||
+            if (revision<0 || done>HubReactorPhase.ALL.size() ||
                     (kind==Kind.OPEN || kind==Kind.SAVED)==text.isEmpty()) throw new DecoderException("Bad editor reply");
             return new Reply(kind,demo,revision,done,text.isEmpty()?null:HubReactorRules.parse(text),b.readUtf(320),
                     b.readBoolean()?Options.decode(b):null);

@@ -462,7 +462,7 @@ public final class HubReactor {
     HubReactorQuota.View quota(UUID player,Author author,int index) {
         if (daily==null || progress==null || progress.site.demo() || !daily.stage.equals(progress.site.id())) return null;
         var row=progress.rows.get(index);
-        return daily.view(player,author.team(),row.id(),row.goal(progress.side(settings.node())));
+        return daily.view(player,author.team(),row.ledgerKey(),row.goal(progress.side(settings.node())));
     }
 
     Author contributor(ServerPlayer player) {
@@ -512,7 +512,9 @@ public final class HubReactor {
         HubReactorMaterial mat = selected;
         if (selected == null) {
             item = HubReactorEscrow.item(player.getMainHandItem());
+            int phase=progress.phase();
             for (var row:progress.rows) {
+                if (phase>=0 && row.phase().ordinal()!=phase) continue;
                 if (row.id().equals(item)) { mat=row; break; }
                 if (mat==null && HubReactorEscrow.matches(row,item,player.getMainHandItem())) mat=row;
             }
@@ -544,7 +546,7 @@ public final class HubReactor {
                 amount=Math.min(amount,q.left());
             }
             var delivery = new Delivery(UUID.randomUUID(), progress.site.id(), player.getUUID(), settings.node(),
-                    item, amount, author,mat.id(),mat.tag());
+                    item, amount, author,mat.ledgerKey(),mat.tag());
             HubReactorEscrow.take(player, delivery, selected != null);
         } catch (RuntimeException | LinkageError failure) {
             LOG.error("Could not prepare reactor receipt for {}", player.getUUID(), failure);

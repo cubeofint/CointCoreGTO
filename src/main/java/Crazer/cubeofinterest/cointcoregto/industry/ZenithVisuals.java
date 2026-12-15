@@ -25,8 +25,9 @@ import java.util.WeakHashMap;
 @Mod.EventBusSubscriber(modid="cointcoregto", value=Dist.CLIENT)
 public final class ZenithVisuals {
     private static final WeakHashMap<ZenithMachine, ZenithVisuals> LOADED = new WeakHashMap<>();
+    private final ZenithActivation activation = new ZenithActivation();
     private ZenithTier tier;
-    private int age = -1, loads = 1, idleRefresh;
+    private int age = -1, loads = 1, nextScan;
 
     private ZenithVisuals() {}
     static boolean isEmpty() { return LOADED.isEmpty(); }
@@ -53,8 +54,10 @@ public final class ZenithVisuals {
             try {
                 pose.translate(center.getX()+.5-eye.x,center.getY()-eye.y,center.getZ()+.5-eye.z);
                 pose.mulPose(Axis.YP.rotationDegrees(-front.toYRot()));
-                ZenithAnimation.render(new ProjectWorksRenderer.Scene(pose,solid,glow,fx.age>=0,time,distance<70*70),
-                        seconds,fx.tier,fx.loads);
+                var scene=new ProjectWorksRenderer.Scene(pose,solid,glow,fx.age>=0,time,distance<70*70);
+                ZenithAnimation.render(scene,seconds,fx.tier,fx.loads);
+                if (fx.activation.tier()!=null)
+                    ZenithAnimation.activation(scene,fx.activation.tier(),(fx.activation.age()+event.getPartialTick())/20f);
             } finally { pose.popPose(); }
         }
     }
@@ -71,16 +74,29 @@ public final class ZenithVisuals {
             if (!machine.isFormed()) {
                 fx.age=-1;
                 fx.tier=null;
-                fx.idleRefresh=0;
+                fx.nextScan=0;
+                fx.activation.observe(-1,false);
                 continue;
             }
             int remaining=ProjectReceiver.flightTicks(machine);
+            fx.activation.tick();
+            if (--fx.nextScan<=0) {
+                var parts=machine.inspectModules();
+                fx.activation.observe(parts.tierIndex(),parts.observed());
+                if (remaining<=0) fx.tier=ZenithTier.at(parts.tierIndex());
+                fx.nextScan=20;
+            }
+            if (fx.activation.age()==0 || fx.activation.age()==28 || fx.activation.age()==54) {
+                var center=machine.getPos().relative(machine.getFrontFacing().getOpposite(),ZenithLayout.EDGE);
+                if (fx.activation.age()==0)
+                    sound(client.level,center,7,SoundEvents.BEACON_POWER_SELECT,.42f,1.02f);
+                else if (fx.activation.age()==28)
+                    sound(client.level,center,12,SoundEvents.RESPAWN_ANCHOR_CHARGE,.42f,.80f);
+                else sound(client.level,center,16,SoundEvents.AMETHYST_BLOCK_CHIME,.72f,1.25f);
+            }
             if (remaining<=0) {
-                // Idle machines need only the trim colour. Never query their cargo manifest.
-                if (fx.age>=0 || --fx.idleRefresh<=0) {
-                    fx.tier=ProjectReceiver.flightTier(machine);
-                    fx.idleRefresh=20;
-                }
+                // Reset airborne colour on arrival without changing the last mechanical observation.
+                if (fx.age>=0) fx.tier=ProjectReceiver.flightTier(machine);
                 fx.age=-1;
                 continue;
             }

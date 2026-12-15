@@ -20,7 +20,7 @@ import java.util.UUID;
 /** The client may only select a row from a short-lived, single-use server quote. */
 public final class ProjectReceiverNetwork {
     public static final int REFRESH=-1, RETURN=-2, STOP=-3, PAUSE=-4, RESUME=-5, DISPATCH=0;
-    private static final String VERSION="5";
+    private static final String VERSION="6";
     private static final SimpleChannel NET=NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse("cointcoregto:project_receiver"),()->VERSION,
             ProjectReceiverNetwork::compatible, ProjectReceiverNetwork::compatible);
@@ -107,27 +107,32 @@ public final class ProjectReceiverNetwork {
         }
     }
 
-    public record Row(String id,int left,long stock,boolean cargo,HubReactorQuota.View quota,int weight) {
+    public record Row(String id,int left,long stock,boolean cargo,HubReactorQuota.View quota,int weight,int minTier) {
         public Row(String id,int left,long stock,boolean cargo) { this(id,left,stock,cargo,null); }
         public Row(String id,int left,long stock,boolean cargo,HubReactorQuota.View quota) {
             this(id,left,stock,cargo,quota,HubReactorMaterial.defaultWeight(id));
         }
+        public Row(String id,int left,long stock,boolean cargo,HubReactorQuota.View quota,int weight) {
+            this(id,left,stock,cargo,quota,weight,-1);
+        }
         public Row {
             if (!HubReactorMaterial.resource(id) || left<0 || left>HubReactorRules.CAP || stock<0
-                    || weight<1 || weight>HubReactorMaterial.MAX_WEIGHT)
+                    || !ZenithTier.MAX.supports(minTier) || weight<1 || weight>HubReactorMaterial.maxWeight(minTier))
                 throw new DecoderException("Invalid receiver row");
         }
+        public boolean locked(ZenithTier tier) { return !tier.supports(minTier); }
         public int limit() { return (int)Math.min(left,stock); }
         public String unit() { return HubReactorMaterial.liquid(id)?" мБ":" шт."; }
     }
 
     public enum State { ACTIVE, WAITING, PAUSED, BLOCKED }
 
-    public record Pending(String id, int left, int rate, int weight) {
+    public record Pending(String id, int left, int rate, int weight, int minTier) {
         public Pending(String id, int left, int rate) { this(id,left,rate,HubReactorMaterial.defaultWeight(id)); }
+        public Pending(String id, int left, int rate, int weight) { this(id,left,rate,weight,-1); }
         public Pending {
             if (!HubReactorMaterial.resource(id) || left<1 || left>HubReactorRules.CAP || rate<1 || rate>left
-                    || weight<1 || weight>HubReactorMaterial.MAX_WEIGHT)
+                    || !ZenithTier.MAX.supports(minTier) || weight<1 || weight>HubReactorMaterial.maxWeight(minTier))
                 throw new DecoderException("Invalid Zenith remainder");
         }
         public int flights() { return 1+(left-1)/rate; }
@@ -137,14 +142,15 @@ public final class ProjectReceiverNetwork {
         public Manifest {
             lines=List.copyOf(lines);
             if (state==null || tier==null || !tier.automatic() || lines.isEmpty() || lines.size()>tier.slots()
-                    || lines.stream().anyMatch(l->l.rate()>tier.capacity(l.id())))
+                    || lines.stream().anyMatch(l->l.rate()>tier.capacity(l.id()) || !tier.supports(l.minTier())))
                 throw new DecoderException("Invalid Zenith manifest");
         }
         public boolean paused() { return state==State.PAUSED || state==State.BLOCKED; }
         public int flights() { return lines.stream().mapToInt(Pending::flights).max().orElse(0); }
         void encode(FriendlyByteBuf b) {
             b.writeEnum(state).writeByte(tier.ordinal()).writeByte(lines.size());
-            for (var line:lines) b.writeUtf(line.id,128).writeVarInt(line.left).writeVarInt(line.rate).writeVarInt(line.weight);
+            for (var line:lines) b.writeUtf(line.id,128).writeVarInt(line.left).writeVarInt(line.rate)
+                    .writeVarInt(line.weight).writeByte(line.minTier);
         }
         static Manifest decode(FriendlyByteBuf b) {
             State state=b.readEnum(State.class);
@@ -152,7 +158,7 @@ public final class ProjectReceiverNetwork {
             int size=b.readUnsignedByte();
             if (size>ZenithTier.MAX.slots()) throw new DecoderException("Too many pending cargo rows");
             var lines=new ArrayList<Pending>(size);
-            for (int i=0;i<size;i++) lines.add(new Pending(b.readUtf(128),b.readVarInt(),b.readVarInt(),b.readVarInt()));
+            for (int i=0;i<size;i++) lines.add(new Pending(b.readUtf(128),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readByte()));
             return new Manifest(state,tier,lines);
         }
     }
@@ -175,7 +181,7 @@ public final class ProjectReceiverNetwork {
             for (var row:rows) {
                 b.writeUtf(row.id,128).writeVarInt(row.left).writeVarLong(row.stock).writeBoolean(row.cargo);
                 if (daily) b.writeNullable(row.quota,HubReactorNetwork.DailyWire::write);
-                b.writeVarInt(row.weight);
+                b.writeVarInt(row.weight).writeByte(row.minTier);
             }
             b.writeUtf(notice,192).writeBoolean(canSend);
             b.writeUtf(refund,128).writeVarInt(units).writeByte(tier.ordinal()).writeShort(flightTicks).writeBoolean(owner);
@@ -193,7 +199,7 @@ public final class ProjectReceiverNetwork {
             boolean daily=side==16 || side==17;
             if (daily) side-=16;
             for(int i=0;i<size;i++) rows.add(new Row(b.readUtf(128),b.readVarInt(),b.readVarLong(),b.readBoolean(),
-                    daily?b.readNullable(HubReactorNetwork.DailyWire::read):null,b.readVarInt()));
+                    daily?b.readNullable(HubReactorNetwork.DailyWire::read):null,b.readVarInt(),b.readByte()));
             String notice=b.readUtf(192);
             boolean canSend=b.readBoolean();
             String refund=b.readUtf(128);

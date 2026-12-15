@@ -8,7 +8,8 @@ import java.util.BitSet;
 import java.util.List;
 import java.util.zip.CRC32;
 
-import static Crazer.cubeofinterest.cointcoregto.HubReactorBuildStore.HEADER_BYTES;
+import static Crazer.cubeofinterest.cointcoregto.HubReactorBuildStore.MAX_HEADER_BYTES;
+import static Crazer.cubeofinterest.cointcoregto.HubReactorBuildStore.headerBytes;
 
 /** Immutable, randomly seekable tape. A frame remains visible until the next recorded change. */
 public final class HubReactorReplay {
@@ -88,13 +89,15 @@ public final class HubReactorReplay {
         for (var v:frames) {
             var next=v.owned();
             previous.xor(next);
-            int size=HEADER_BYTES+2+previous.cardinality()*2;
+            byte[] frame=HubReactorBuildStore.encode(v);
+            int length=headerBytes(frame[0]);
+            int size=length+2+previous.cardinality()*2;
             if (b.position()+size+4>MAX_BYTES) throw new IllegalArgumentException("Shift exceeds byte budget");
             if (b.remaining()<size+4) {
                 var expanded=ByteBuffer.allocate(Math.min(MAX_BYTES,Math.max(b.capacity()*2,b.position()+size+4)));
                 b=expanded.put(b.flip());
             }
-            b.put(HubReactorBuildStore.encode(v),0,HEADER_BYTES).putShort((short)previous.cardinality());
+            b.put(frame,0,length).putShort((short)previous.cardinality());
             for (int i=previous.nextSetBit(0);i>=0;i=previous.nextSetBit(i+1)) b.putShort((short)i);
             previous=next;
         }
@@ -114,9 +117,11 @@ public final class HubReactorReplay {
         try {
             var frames=new ArrayList<HubReactorBuildView>(n);
             BitSet mask=new BitSet();
-            byte[] header=new byte[HEADER_BYTES];
+            byte[] header=new byte[MAX_HEADER_BYTES];
             for (int i=0;i<n;i++) {
-                b.get(header);
+                header[0]=b.get();
+                int length=headerBytes(header[0]);
+                b.get(header,1,length-1);
                 int count=Short.toUnsignedInt(b.getShort()),prev=-1;
                 for (int j=0;j<count;j++) {
                     int id=Short.toUnsignedInt(b.getShort());
@@ -125,8 +130,8 @@ public final class HubReactorReplay {
                     prev=id;
                 }
                 var bits=mask.toByteArray();
-                var raw=Arrays.copyOf(header,header.length+bits.length);
-                System.arraycopy(bits,0,raw,header.length,bits.length);
+                var raw=Arrays.copyOf(header,length+bits.length);
+                System.arraycopy(bits,0,raw,length,bits.length);
                 frames.add(HubReactorBuildStore.decode(raw));
             }
             if (b.hasRemaining()) throw new IllegalArgumentException("Trailing shift data");

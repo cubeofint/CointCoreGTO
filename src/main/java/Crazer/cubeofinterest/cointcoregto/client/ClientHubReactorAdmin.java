@@ -1,10 +1,9 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorAdminNetwork;
-import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
-import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition;
 import Crazer.cubeofinterest.cointcoregto.HubReactorGrid;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
+import Crazer.cubeofinterest.cointcoregto.HubReactorPhase;
 import Crazer.cubeofinterest.cointcoregto.ProjectParts;
 import Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorArchitectNetwork;
@@ -30,7 +29,9 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorRules.*;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.Action.*;
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactor.box;
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactorDraft.Row.WEIGHT;
+import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactorDraft.Row.tierLabel;
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactorDraft.SETTINGS_PAGE;
+import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactorDraft.section;
 
 /** Keeps unsaved values local, including across resize and validation errors. */
 public final class ClientHubReactorAdmin extends Screen {
@@ -66,7 +67,7 @@ public final class ClientHubReactorAdmin extends Screen {
     private static final int TEXT=0xffeef5ff, MUTED=0xff9db2cf, CYAN=0xff61e2ff, GOLD=0xffffbd62,
             GREEN=0xff6be8bb, ERR=0xffff9394, BORDER=0xff294566, LILAC=0xffc7adff;
     private static final int ROWS=6;
-    private enum Mode { EDIT, PREVIEW, EXIT, SWITCH, RELOAD, CONTROL, PICK, REMOVE, SITE }
+    private enum Mode { EDIT, PREVIEW, EXIT, SWITCH, RELOAD, CONTROL, PICK, REMOVE, TIER, SITE }
     private Mode mode=Mode.EDIT;
     private Reply source;
     private ClientHubReactorDraft draft;
@@ -76,6 +77,8 @@ public final class ClientHubReactorAdmin extends Screen {
     private List<String> tags=List.of();
     private boolean bag,liquid;
     private int first,editing,resultStart,gx,gy,columns,lines;
+    private int phase;
+    private List<ClientHubReactorDraft.Row> visibleRows=List.of();
     private Action tagButton;
     private final List<EditBox> fields=new ArrayList<>();
     private int selectedAction;
@@ -92,6 +95,8 @@ public final class ClientHubReactorAdmin extends Screen {
     }
 
     private void accept(Reply next) {
+        if (source==null || source.demo()!=next.demo() || next.kind()!=Kind.SAVED)
+            phase=next.rules().phased()?Math.min(next.completed(),HubReactorPhase.ALL.size()-1):0;
         source=next;
         site=null;
         if (page==11 && source.options()==null) page=0;
@@ -106,14 +111,34 @@ public final class ClientHubReactorAdmin extends Screen {
     }
 
     private void validateDraft() {
+        for (var section:draft.lists) for (var r:section) r.resolve();
         draft.validate();
         if (primary!=null && mode==Mode.EDIT) primary.active=draft.candidate!=null && !draft.changed.isEmpty();
     }
 
-    private List<ClientHubReactorDraft.Row> rows() { return draft.lists.get(page); }
+    private boolean phases() { return page==0 && draft.phased; }
+    private HubReactorPhase selectedPhase() { return HubReactorPhase.ALL.get(phase); }
+    private List<ClientHubReactorDraft.Row> rows() { return visibleRows; }
 
-    private int weightWidth() { return Math.max(36,Math.min(50,(end-left)*14/100)); }
-    private int materialX(int index) { return end-weightWidth()-(WEIGHT-index)*col; }
+    private int tierWidth() { return phases() ? Math.max(33,Math.min(45,(end-left)*13/100)) : 0; }
+    private int weightWidth() { return Math.max(39,Math.min(55,(end-left)*16/100)); }
+    private int materialX(int index) { return end-tierWidth()-weightWidth()-(WEIGHT-index)*col; }
+
+    // Fit long weights and targets in a narrow cell without losing leading digits when focus moves away.
+    private final class NumberInput extends EditBox {
+        private int tint;
+        NumberInput(int x,int y,int width,Component title) {
+            super(ClientHubReactorAdmin.this.font,x,y,width,11,title);
+        }
+        @Override public void setTextColor(int color) {
+            super.setTextColor(color);
+            tint=color;
+        }
+        @Override public void renderWidget(GuiGraphics g,int mx,int my,float dt) {
+            if (isFocused()) super.renderWidget(g,mx,my,dt);
+            else label(g,getValue(),getX(),getY(),getWidth(),tint,false);
+        }
+    }
 
     private void buildInputs() {
         boolean pair=page<SETTINGS_PAGE;
@@ -121,30 +146,38 @@ public final class ClientHubReactorAdmin extends Screen {
         start=POWER+(page-SETTINGS_PAGE)*6;
         int n=pair?Math.min(rows().size()-first,5):3;
         row=pair?Math.min(42,(h-126)/5):(h-108)/3;
-        col=pair?Math.min(72,(end-left-weightWidth())/4):(end-left-6*(inputCols-1))/inputCols;
+        col=pair?Math.min(72,(end-left-weightWidth()-tierWidth())*3/10):(end-left-6*(inputCols-1))/inputCols;
         for (int i=0;i<n;i++) {
             int index=first+i;
             var material=pair?rows().get(index):null;
             int mid=top+31+i*row+row/2;
             if (pair) {
-                String prefix=page==0 && draft.phased
-                        ? Crazer.cubeofinterest.cointcoregto.HubReactorPhase.of(material.id).tier+" · " : "";
-                var edit=button(left,mid-row/2,materialX(0)-left-4,row-2,prefix+material.name,()->pick(index),4);
-                edit.active=!frozen();
+                var edit=button(left,mid-row/2,materialX(0)-left-4,row-2,material.name,()->pick(index),4);
+                edit.active=!frozen() && !required(material);
                 edit.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-                        material.info()+(frozen()?"":"\nЗаменить, выбрать тег или удалить"))));
+                        material.info()+(frozen()?"":required(material)?"\nОбязательная деталь этапа":"\nЗаменить, выбрать тег или удалить"))));
+                if (phases()) {
+                    var tier=button(end-tierWidth(),mid-row/2,tierWidth(),row-2,tierLabel(material.minTier),()->{
+                        editing=index;
+                        show(Mode.TIER);
+                    },6);
+                    tier.active=!frozen();
+                    tier.setTooltip(Tooltip.create(Component.literal(material.name+"\n"+(material.minTier<0?
+                            "Прежние условия поставки":"«Зенит» от "+tierLabel(material.minTier))+
+                            (frozen()?"":"\nНажмите для выбора минимального яруса"))));
+                }
             }
             for (int side=0;side<inputCols;side++) {
                 int key=pair?side:start+side*3+i;
                 boolean weight=pair && side==WEIGHT;
                 int l=pair?materialX(side):left+side*(col+6);
-                var input=new EditBox(font,l+5,mid+(pair?-4:3),(weight?weightWidth():col)-10,11,
+                var input=new NumberInput(l+5,mid+(pair?-4:3),(weight?weightWidth():col)-10,
                         Component.literal(weight?material.name+" · Вес "+material.weightUnit():pair?material.name:FIELDS.get(key).label()));
                 input.setBordered(false);
                 if (weight) {
                     input.setFilter(v->v.matches("[0-9]*"));
                     input.setTooltip(Tooltip.create(Component.literal(material.name+" · Вес "+material.weightUnit()
-                            +"\nЦелое число от 1 до "+HubReactorMaterial.MAX_WEIGHT+" для обоих серверов."
+                            +"\nЦелое число от 1 до "+material.maxWeight()+" для обоих серверов."
                             +"\nОграничивает один рейс «Зенита».\nСуточная квота сохраняется.")));
                 } else {
                     input.setMaxLength(pair?16:7);
@@ -164,7 +197,17 @@ public final class ClientHubReactorAdmin extends Screen {
             int add=Math.min(122,(space-4)*55/100);
             button(left,base,add,19,add<94?"+ Ресурс":"+ Добавить ресурс",()->pick(-1),0)
                     .active=!frozen() && rows().size()<HubReactorMaterial.LIMIT;
-            if (!ClientHub.onLobby()) {
+            if (phases()) {
+                var preset=button(left+add+4,base,Math.min(116,space-add-4),19,space<157?"Сброс":"Сброс этапа",()->{
+                    draft.resetPhase(phase,source.demo());
+                    first=0;
+                    validateDraft();
+                    show(Mode.EDIT);
+                },0);
+                preset.active=!frozen();
+                preset.setTooltip(Tooltip.create(Component.literal("Загрузить стандартную смету только для "+selectedPhase().label()
+                        +"\nИзменится черновик. Взносы игроков сохранятся.")));
+            } else if (!ClientHub.onLobby()) {
                 var additions=ProjectParts.missing(page,source.demo(),rows().stream().map(r->r.id).toList());
                 boolean fits=rows().size()+additions.size()<=HubReactorMaterial.LIMIT;
                 var preset=button(left+add+4,base,Math.min(116,space-add-4),19,space<157?"+ COINT":"+ Комплект COINT",()->{
@@ -207,9 +250,9 @@ public final class ClientHubReactorAdmin extends Screen {
             int value,before,min=1,max=CAP;
             if (pair) {
                 var r=rows().get(first+i);
-                var old=draft.original(page,r.id);
+                var old=draft.original(page,r);
                 before=old==null?0:weight?old.weight():old.goal(side);
-                if (weight) max=HubReactorMaterial.MAX_WEIGHT;
+                if (weight) max=r.maxWeight();
                 value=r.amount(side);
             } else {
                 int k=start+side*3+i;
@@ -227,7 +270,7 @@ public final class ClientHubReactorAdmin extends Screen {
             box(g,l,yy,span-2,14,field.isFocused()?tint:BORDER);
             box(g,l+1,yy+1,span-4,12,0xff081628);
             if (field.isMouseOver(mx,my) || field.isFocused()) {
-                if (weight) help="Вес "+rows().get(first+i).weightUnit()+"  ·  1–"+max+(before==0?"":"  ·  Было "+before);
+                if (weight) help="Вес "+rows().get(first+i).weightUnit()+"  ·  "+field.getValue()+" / "+max+(before==0?"":"  ·  Было "+before);
                 else help=pair?(side==0?"Normal":"Expert")+"   ·   "+(value<1?"Введите от 1 до 50M":"Итого  "+value)
                         +(before==0?"":"    ·    Было  "+before):"От "+min+" до "+max+"   ·   Было "+before;
                 if (page==10 && value>=min && value<=max) help+="   ·   "+HubReactorGrid.timer(value*1000);
@@ -245,8 +288,41 @@ public final class ClientHubReactorAdmin extends Screen {
                 ?ERR:!draft.changed.isEmpty()||!notice.isEmpty()?GREEN:MUTED,false);
     }
 
-    private void pick(int index) {
+    private boolean required(ClientHubReactorDraft.Row row) {
+        return phases() && row.id.equals(selectedPhase().component);
+    }
+
+    private void initTier() {
+        var row=rows().get(editing);
+        int stride=(h-119)/3;
+        int width=(w-16)/3;
+        for (var level:HubReactorPhase.ALL) {
+            int tier=level.ordinal();
+            int max=HubReactorMaterial.maxWeight(tier);
+            int l=x+10+tier%3*width, base=top+35+tier/3*stride;
+            var button=button(l,base,width-4,stride-4,level.tier+"  ·  "+max,()->setTier(tier),tier==row.minTier?2:0);
+            button.setTooltip(Tooltip.create(Component.literal("Минимальный «Зенит» "+level.tier+
+                    "\nГрузоподъёмность  "+max+(row.amount(WEIGHT)>max?"\nДля этого яруса уменьшите вес груза":""))));
+        }
+        button(x+10,y+h-30,77,21,"Назад",()->show(Mode.EDIT),0);
+        if (row.legacy) button(end-143,y+h-30,143,21,"Прежние условия",()->setTier(-1),0);
+    }
+    private void setTier(int tier) {
         if (frozen()) return;
+        var row=rows().get(editing);
+        row.minTier=tier;
+        show(Mode.EDIT);
+    }
+    private void renderTier(GuiGraphics g) {
+        var row=rows().get(editing);
+        ClientHubReactorCatalog.draw(g,row.id,row.icon,x+12,top);
+        label(g,selectedPhase().label()+"  /  "+row.name,x+36,top+4,w-52,TEXT,true);
+        label(g,"Ярус и грузоподъёмность за рейс  ·  Вес "+row.weightUnit()+"  "+row.inputs[WEIGHT],x+12,top+20,w-24,MUTED,false);
+        label(g,"Выбранный ярус и все более высокие принимают этот груз через МЭ.",x+12,y+h-46,w-24,CYAN,false);
+    }
+
+    private void pick(int index) {
+        if (frozen() || index>=0 && required(rows().get(index))) return;
         editing=index;
         if (catalog==null) catalog=new ClientHubReactorCatalog();
         search="";
@@ -273,16 +349,17 @@ public final class ClientHubReactorAdmin extends Screen {
                 return;
             }
         }
-        var entry=ClientHubReactorDraft.Row.select(choice.id(),tag,editing<0?null:rows().get(editing));
-        if (editing<0) {
-            rows().add(entry);
-            first=(rows().size()-1)/5*5;
-        } else rows().set(editing,entry);
+        var original=editing<0?null:rows().get(editing);
+        var entry=ClientHubReactorDraft.Row.select(choice.id(),tag,original,phases()?phase:-1);
+        if (editing<0) first=rows().size()/5*5;
+        draft.put(page,original,entry);
         show(Mode.EDIT);
     }
     private void removeItem() {
-        if (rows().size()>1 && !frozen()) rows().remove(editing);
-        first=Math.min(first,(rows().size()-1)/5*5);
+        if (rows().size()>1 && !frozen() && !required(rows().get(editing))) {
+            first=Math.min(first,(rows().size()-2)/5*5);
+            draft.lists.get(page).remove(rows().get(editing));
+        }
         show(Mode.EDIT);
     }
 
@@ -626,11 +703,8 @@ public final class ClientHubReactorAdmin extends Screen {
         else show(Mode.EDIT);
     }
     @Override public boolean isPauseScreen() { return false; }
-    private boolean frozen() { return page<source.completed(); }
-    static String section(int id) {
-        if (id<6) return HubReactorChain.ALL.get(id).title;
-        if (id<SETTINGS_PAGE) return HubReactorExpedition.ROUTES.get(id-6).title;
-        return id==9 ? "Бонусы" : id==10?"Таймеры":"Управление";
+    private boolean frozen() {
+        return source.rules().phased() ? phases() && phase<source.completed() : page<source.completed();
     }
 
     @Override protected void init() {
@@ -642,10 +716,13 @@ public final class ClientHubReactorAdmin extends Screen {
         y=(height-h)/2;
         end=x+w-10;
         rail=Math.min(148,w/3);
+        if (phases()) rail=Math.min(139,w*26/100);
         left=x+rail+13;
         top=y+33;
+        visibleRows=page<SETTINGS_PAGE?draft.rows(page,phases()?phase:-1):List.of();
         if (waitUntil!=0) return;
         if (mode==Mode.PICK) { initPicker(); return; }
+        if (mode==Mode.TIER) { initTier(); return; }
         if (mode==Mode.SITE) { site.init(); return; }
         if (mode!=Mode.EDIT) {
             button(x+10,y+h-30,77,21,"Назад",()->show(Mode.EDIT),0);
@@ -660,10 +737,21 @@ public final class ClientHubReactorAdmin extends Screen {
         button(end-92,y+6,66,20,"Обновить",()->confirm(Mode.RELOAD),0);
         button(end-22,y+6,22,20,"×",this::onClose,0);
         int hidden=SETTINGS_PAGE-draft.lists.size();
-        int pages=(source.options()==null?11:12)-hidden;
+        int extra=draft.phased?HubReactorPhase.ALL.size()-1:0;
+        int pages=(source.options()==null?11:12)-hidden+extra;
         for (int i=0;i<pages;i++) {
-            int index=i<draft.lists.size()?i:i+hidden;
             int base=top+i*(h-75)/pages, next=top+(i+1)*(h-75)/pages;
+            if (draft.phased && i<=extra) {
+                var which=HubReactorPhase.ALL.get(i);
+                boolean done=source.rules().phased() && i<source.completed();
+                var tab=button(x+8,base,rail-5,next-base-1,(done?"✓ ":"")+which.label(),()->{
+                    first=0;page=0;phase=which.ordinal();
+                    show(Mode.EDIT);
+                },phases() && phase==i?2:3);
+                tab.setTooltip(Tooltip.create(Component.literal(which.label()+(done?"  ·  Завершён":""))));
+                continue;
+            }
+            int index=i-extra<draft.lists.size()?i-extra:i-extra+hidden;
             button(x+8,base,rail-5,next-base-1,section(index),()->{first=0;page=index;show(Mode.EDIT);},index==page?2:3);
         }
         if (page==11) {
@@ -688,13 +776,17 @@ public final class ClientHubReactorAdmin extends Screen {
             button(end-100,y+h-30,100,21,"К настройкам",()->{page=0;show(Mode.EDIT);},0);
             return;
         }
+        for (var r:visibleRows) r.resolve();
         buildInputs();
-        button(x+8,y+h-30,rail-5,21,page==0?"Аврора · 9 этапов":"По умолчанию",()->{
+        var reset=button(x+8,y+h-30,rail-5,21,phases()?"Сброс 9 этапов":page==0?"Аврора · 9 этапов":"По умолчанию",()->{
             draft.reset(page,source.demo());
             first=0;
             validateDraft();
             show(Mode.EDIT);
-        },0).active=!frozen();
+        },0);
+        reset.active=!frozen() && (!phases() || source.completed()==0);
+        if (phases()) reset.setTooltip(Tooltip.create(Component.literal("Загрузить стандартные сметы всех девяти этапов в черновик."
+                +"\nПосле завершения первого этапа доступен сброс только открытых смет.")));
         primary=button(end-100,y+h-30,100,21,"Проверить",()->show(Mode.PREVIEW),1);
         validateDraft();
     }
@@ -721,8 +813,9 @@ public final class ClientHubReactorAdmin extends Screen {
         String profile=source.demo()?"Демо":"Сезон";
         String header=switch (mode) {
             case SITE -> "Управление   /   Площадка реактора";
-            case PICK -> section(page)+"   /   "+(editing<0?"Добавить ресурс":"Изменить ресурс");
-            case EDIT -> "Настройки проектов";
+            case PICK -> (phases()?selectedPhase().label():section(page))+"   /   "+(editing<0?"Добавить ресурс":"Изменить ресурс");
+            case TIER -> "Минимальный ярус «Зенита»";
+            case EDIT -> phases()?"Смета  /  "+selectedPhase().label():"Настройки проектов";
             default -> "Настройки проектов   /   "+profile;
         };
         label(g,header,x+11,y+12,mode==Mode.EDIT?w-184:w-24,TEXT,true);
@@ -732,6 +825,7 @@ public final class ClientHubReactorAdmin extends Screen {
         }
         if (mode==Mode.EDIT) renderFields(g,mx,my);
         else if (mode==Mode.PICK) renderPicker(g,mx,my);
+        else if (mode==Mode.TIER) renderTier(g);
         else if (mode==Mode.SITE) site.render(g);
         else renderReview(g);
         super.render(g,mx,my,dt);
@@ -754,6 +848,7 @@ public final class ClientHubReactorAdmin extends Screen {
             label(g,"Normal",materialX(0)+5,top+6,col-6,CYAN,true);
             label(g,"Expert",materialX(1)+5,top+6,col-6,GOLD,true);
             label(g,"Вес",materialX(WEIGHT)+5,top+6,weightWidth()-6,LILAC,true);
+            if (phases()) label(g,"Зенит",end-tierWidth()+2,top+6,tierWidth()-4,GREEN,true);
         } else {
             label(g,"Реактор",left+5,top+6,col-7,CYAN,true);
             if (draft.settingsColumns==2) label(g,"Экспедиции",left+col+11,top+6,col-7,GOLD,true);
@@ -764,7 +859,7 @@ public final class ClientHubReactorAdmin extends Screen {
     private void renderReview(GuiGraphics g) {
         if (mode==Mode.REMOVE) {
             var mat=rows().get(editing);
-            label(g,section(page)+"   /   Удалить ресурс из списка?",x+18,y+h/2-29,w-36,TEXT,true);
+            label(g,(phases()?selectedPhase().label():section(page))+"   /   Удалить ресурс из списка?",x+18,y+h/2-29,w-36,TEXT,true);
             ClientHubReactorCatalog.draw(g,mat.id,mat.icon,x+18,y+h/2-10);
             label(g,mat.name+"  ·  "+mat.id,x+42,y+h/2-6,w-60,CYAN,false);
             label(g,"Изменение вступит в силу после сохранения. Сданный ресурс удалить нельзя.",x+18,y+h/2+17,w-36,GOLD,false);
@@ -793,7 +888,7 @@ public final class ClientHubReactorAdmin extends Screen {
             label(g,change.title(),x+16,base+stride/2-5,split-19,TEXT,false);
             label(g,change.detail(),x+split,base+stride/2-5,w-split-16,change.remove()?ERR:GREEN,true);
         }
-        label(g,"Цели и вес обновятся сразу. Бонусы и время изменятся со следующего голосования.",
+        label(g,"Цели, вес и ярусы обновятся сразу. Бонусы и время — со следующего голосования.",
                 x+13,y+h-47,w-26,MUTED,false);
         if (draft.changed.size()>ROWS) label(g,(offset/ROWS+1)+" / "+((draft.changed.size()+ROWS-1)/ROWS),x+w/2-14,y+h-24,31,TEXT,false);
     }
@@ -815,12 +910,19 @@ public final class ClientHubReactorAdmin extends Screen {
             if (kind==4) {
                 var mat=rows().get(first+(getY()-top-31)/row);
                 ClientHubReactorCatalog.draw(g,mat.id,mat.icon,getX()+3,getY()+height/2-8);
+                if (width<42) return;
                 boolean marker=active && (width>=112 || !mat.tag.isEmpty());
                 int room=width-(marker?38:27);
                 var name=getMessage().copy().withStyle(ClientHubTabFonts.body());
                 String title=font.width(name)>room*5/4?font.substrByWidth(name,Math.max(0,room-8)).getString()+"…":name.getString();
-                label(g,title,getX()+23,getY()+height/2-4,room,active?TEXT:MUTED,false);
+                label(g,title,getX()+23,getY()+height/2-4,room,active?TEXT:required(mat)?GOLD:MUTED,false);
                 if (marker) label(g,mat.tag.isEmpty()?"›":"#",getX()+width-11,getY()+height/2-4,9,CYAN,false);
+                return;
+            }
+            if (kind==6) {
+                var name=getMessage().getString();
+                int len=font.width(Component.literal(name).withStyle(ClientHubTabFonts.heading()));
+                label(g,name,getX()+Math.max(3,(width-len)/2),getY()+height/2-4,width-6,active?GREEN:MUTED,true);
                 return;
             }
             if (kind==5 && active) box(g,getX(),getY(),width,height,hover?0xffab4054:0xff762e45);

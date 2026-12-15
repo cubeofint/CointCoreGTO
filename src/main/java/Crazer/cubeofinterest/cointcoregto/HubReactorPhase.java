@@ -1,51 +1,34 @@
 package Crazer.cubeofinterest.cointcoregto;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntBinaryOperator;
 
 /** One persisted manifest and ledger for the entire reactor. Stage identity never depends on row order. */
 public enum HubReactorPhase {
-    FOUNDATION("LuV", "Фундамент", "reactor_nucleus", "Термоядерная капсула", 2),
-    COOLING("ZPM", "Охлаждение", "radiator", "Лучистый радиатор", 128),
-    MAGNETS("UV", "Магнитные катушки", "boreas_halo", "Полярная катушка", 64),
-    POWER("UHV", "Силовые линии", "station_emitter", "Ретранслятор", 48),
-    STABILIZERS("UEV", "Стабилизаторы", "clamp", "Захват сухого дока", 32),
-    CONTAINMENT("UIV", "Камера удержания", "shipyard_halo", "Контур левитации", 16),
-    CONTROL("UXV", "Система управления", "lens", "Линза гелиостата", 12),
-    CORE("OpV", "Термоядерное ядро", "dyson_emitter", "Фокусатор короны", 8),
-    IGNITION("MAX", "Активация", "confluence", "Сердце двух миров", 2);
+    FOUNDATION("LuV", "Фундамент", "reactor_nucleus", "Термоядерная капсула"),
+    COOLING("ZPM", "Охлаждение", "radiator", "Лучистый радиатор"),
+    MAGNETS("UV", "Магнитные катушки", "boreas_halo", "Полярная катушка"),
+    POWER("UHV", "Силовые линии", "station_emitter", "Ретранслятор"),
+    STABILIZERS("UEV", "Стабилизаторы", "clamp", "Захват сухого дока"),
+    CONTAINMENT("UIV", "Камера удержания", "shipyard_halo", "Контур левитации"),
+    CONTROL("UXV", "Система управления", "lens", "Линза гелиостата"),
+    CORE("OpV", "Термоядерное ядро", "dyson_emitter", "Фокусатор короны"),
+    IGNITION("MAX", "Активация", "confluence", "Сердце двух миров");
 
     public static final List<HubReactorPhase> ALL = List.of(values());
     public final String tier, title, component, itemName;
-    private final int count;
 
-    HubReactorPhase(String tier, String title, String key, String itemName, int count) {
+    HubReactorPhase(String tier, String title, String key, String itemName) {
         this.tier = tier;
         this.title = title;
         this.component = "cointcoregto:project/" + key;
         this.itemName = itemName;
-        this.count = count;
     }
 
     public String label() { return tier + " · " + title; }
 
     static List<HubReactorMaterial> manifest(boolean demo) {
-        var rows = new ArrayList<HubReactorMaterial>();
-        for (var phase : ALL) {
-            switch (phase) {
-                case FOUNDATION -> rows.add(material(HubReactorMaterial.DENSE_IRON, demo ? 2 : 5000));
-                case COOLING -> rows.add(material(HubReactorMaterial.DENSE_COPPER, demo ? 2 : 2500));
-                case MAGNETS -> rows.add(material(HubReactorMaterial.DENSE_STEEL, demo ? 2 : 1000));
-                default -> { }
-            }
-            rows.add(material(phase.component, demo ? 1 : phase.count));
-        }
-        return List.copyOf(rows);
-    }
-
-    private static HubReactorMaterial material(String key, int count) {
-        return new HubReactorMaterial(key, "", count, count);
+        return HubReactorCargo.manifest(demo);
     }
 
     public static HubReactorPhase of(String id) {
@@ -59,9 +42,10 @@ public enum HubReactorPhase {
 
     static void validate(List<HubReactorMaterial> rows) {
         for (var phase : ALL) {
-            int i = HubReactorMaterial.index(rows, phase.component);
-            if (i < 0 || !rows.get(i).tag().isEmpty())
+            var bill = rows.stream().filter(r -> r.phase()==phase).toList();
+            if (bill.stream().noneMatch(r -> r.id().equals(phase.component) && r.tag().isEmpty()))
                 throw new IllegalArgumentException("Нужен компонент " + phase.tier + " · " + phase.component);
+            HubReactorMaterial.checkUnique(bill);
         }
     }
 
@@ -71,7 +55,7 @@ public enum HubReactorPhase {
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
             if (total.applyAsInt(0,i) < row.normal() || total.applyAsInt(1,i) < row.expert())
-                first = Math.min(first, of(row.id()).ordinal());
+                first = Math.min(first, row.phase().ordinal());
         }
         return first;
     }
@@ -80,7 +64,7 @@ public enum HubReactorPhase {
         int sum = 0, count = 0;
         for (int i = 0; i < rows.size(); i++) {
             var row = rows.get(i);
-            if (of(row.id()) != this) continue;
+            if (row.phase() != this) continue;
             sum += (int)(10000L * total.applyAsInt(side, i) / row.goal(side));
             count++;
         }

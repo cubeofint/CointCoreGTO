@@ -20,7 +20,7 @@ class HubReactorPhaseTest {
     private static HubReactorPlan.Delivery parcel(HubReactorPlan p, int i, int side, int amount) {
         var m=p.rows.get(i);
         return new HubReactorPlan.Delivery(UUID.randomUUID(),p.site.id(),UUID.randomUUID(),
-                side==0?"n":"e",m.id(),amount,HubReactorPlan.Author.UNKNOWN,m.id(),m.tag(),true);
+                side==0?"n":"e",m.id(),amount,HubReactorPlan.Author.UNKNOWN,m.ledgerKey(),m.tag(),true,m.minTier());
     }
 
     private static void compareClient(HubReactorPlan p) {
@@ -44,7 +44,7 @@ class HubReactorPhaseTest {
 
     @Test void eachStageWaitsForBothNodesEvenWhenOneFinishesFirst() {
         var p=plan(HubReactorRules.defaults(false).aurora(false));
-        assertEquals(12,p.rows.size());
+        assertTrue(p.rows.size()>HubReactorMaterial.LIMIT);
         assertEquals(0,p.overall());
         assertFalse(p.complete());
         assertEquals(0,p.accept(parcel(p,11,0,1)));
@@ -57,7 +57,7 @@ class HubReactorPhaseTest {
             for (int side=0;side<2;side++) {
                 for (int i=0;i<p.rows.size();i++) {
                     var m=p.rows.get(i);
-                    if (HubReactorPhase.of(m.id())!=phase) continue;
+                    if (m.phase()!=phase) continue;
                     assertTrue(p.open(i));
                     int left=p.remaining(side,i);
                     assertEquals(left,p.accept(parcel(p,i,side,m.goal(side))));
@@ -99,8 +99,10 @@ class HubReactorPhaseTest {
             var prior=HubReactorRules.defaults(demo);
             var fresh=HubReactorRulesStore.launchRules(new HubReactorRulesStore.Version(0,prior),demo);
             assertTrue(fresh.phased());
-            assertEquals(demo?1:2,fresh.bill(REACTOR).get(11).normal());
-            assertTrue(fresh.serialize().startsWith("v4:"));
+            int finalRow=HubReactorMaterial.index(fresh.bill(REACTOR),HubReactorPhase.IGNITION.component);
+            assertTrue(finalRow>=0);
+            assertEquals(demo?1:HubReactorCargo.manifest(false).get(finalRow).normal(),fresh.bill(REACTOR).get(finalRow).normal());
+            assertTrue(fresh.serialize().startsWith("v5:"));
             assertEquals(fresh,HubReactorRules.parse(fresh.serialize()));
             assertEquals(fresh,HubReactorRulesStore.launchRules(new HubReactorRulesStore.Version(1,fresh),demo));
             var legacy=prior.forNewSeason(true);
@@ -116,15 +118,17 @@ class HubReactorPhaseTest {
         var bills=new ArrayList<>(rules.bills());
         var rows=new ArrayList<>(p.rows);
         bills.set(0,rows);
-        for (int i=0;i<2;i++) for (int side=0;side<2;side++)
+        for (int i=0;i<rows.size() && rows.get(i).phase()==ALL.get(0);i++) for (int side=0;side<2;side++)
             assertTrue(p.accept(parcel(p,i,side,p.rows.get(i).goal(side)))>0);
         assertEquals(1,p.phase());
         rows.set(0,new HubReactorMaterial(rows.get(0).id(),"",6000,6000));
         assertFalse(new HubReactorRules(rules.values(),bills,true).validate(p).isEmpty());
         rows.set(0,p.rows.get(0));
-        Collections.swap(rows,3,11);
+        int nextPhase=HubReactorMaterial.index(rows,ALL.get(1).component);
+        int last=HubReactorMaterial.index(rows,ALL.get(8).component);
+        Collections.swap(rows,nextPhase,last);
         assertTrue(new HubReactorRules(rules.values(),bills,true).validate(p).isEmpty());
-        rows.remove(3);
+        rows.remove(last);
         assertThrows(IllegalArgumentException.class,()->new HubReactorRules(rules.values(),bills,true));
     }
 

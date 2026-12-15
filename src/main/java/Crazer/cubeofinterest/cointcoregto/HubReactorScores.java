@@ -15,8 +15,8 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.*;
 /** Built once per changed project on the reactor worker. Only one viewer-specific page leaves the server. */
 public final class HubReactorScores {
     public static final int BOTH = 2, SIZE = 5;
-    // At most one accepted receipt per unit, across both sides of the largest bill.
-    static final int MAX_ENTRIES = 2 * HubReactorMaterial.LIMIT * HubReactorRules.CAP;
+    // Both sides of a 108-row bill can exceed 2^31 units. Pages index Java lists.
+    static final int MAX_ENTRIES = Integer.MAX_VALUE - SIZE;
     public enum Tab { MINE, PLAYERS, TEAMS, HISTORY }
     public record Counts(int normal, int expert) {
         public int total(int scope) { return scope == BOTH ? normal + expert : scope == 0 ? normal : expert; }
@@ -40,7 +40,7 @@ public final class HubReactorScores {
         final int[][] amounts = new int[rules.bill(project).size()][2];
         void add(int side, int mat, int amount, int goal) {
             var row = amounts[mat];
-            int weight=rules.points(project,mat);
+            int weight=weights[mat];
             // Round once per material, independently of the size and number of deliveries.
             points[side] -= (int)((long)row[side]*weight/goal);
             row[side] += amount;
@@ -64,6 +64,7 @@ public final class HubReactorScores {
     private final List<List<Tally>> playerBoards = new ArrayList<>(), teamBoards = new ArrayList<>();
     private final HubReactorRules rules;
     private final HubReactorChain project;
+    private final int[] weights;
 
     HubReactorScores(boolean demo) { this(demo, HubReactorChain.REACTOR); }
     HubReactorScores(boolean demo, HubReactorChain project) {
@@ -72,6 +73,8 @@ public final class HubReactorScores {
     HubReactorScores(HubReactorRules rules, HubReactorChain project) {
         this.rules = rules;
         this.project = project;
+        this.weights=new int[rules.bill(project).size()];
+        for (int i=0;i<weights.length;i++) weights[i]=rules.points(project,i);
     }
 
     // Receipts arrive in reverse chronological order so the latest known name wins.

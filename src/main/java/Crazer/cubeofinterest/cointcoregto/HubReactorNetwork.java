@@ -29,7 +29,7 @@ import java.util.function.Supplier;
 
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class HubReactorNetwork {
-    private static final String VERSION = "2";
+    private static final String VERSION = "3";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":world_project"), () -> VERSION,
             HubReactorNetwork::compatible, HubReactorNetwork::compatible);
@@ -126,7 +126,7 @@ public final class HubReactorNetwork {
             return HubReactorPhase.ALL.get(index).fraction(rules.bill(project), node, this::total);
         }
         public boolean accepting(int i) {
-            return !phased() || HubReactorPhase.of(rules.bill(project).get(i).id()).ordinal() == phase();
+            return !phased() || rules.bill(project).get(i).phase().ordinal() == phase();
         }
         public int progress(int node) {
             if (phased()) return HubReactorPhase.progress(rules.bill(project), node, this::total);
@@ -271,7 +271,7 @@ public final class HubReactorNetwork {
 
     record Action(UUID window, int sequence, int index, int amount) {
         Action {
-            if (sequence < 0 || index < -1 || index >= HubReactorMaterial.LIMIT
+            if (sequence < 0 || index < -1 || index >= HubReactorMaterial.TOTAL_LIMIT
                     || (index == -1 ? amount != 0 : amount < 1 || amount > 64))
                 throw new DecoderException("Invalid project action");
         }
@@ -312,7 +312,7 @@ public final class HubReactorNetwork {
 
     public record Report(Query query, Page page) {
         public Report {
-            if (page.materials().size()>HubReactorMaterial.LIMIT || (query.tab==Tab.MINE)==page.materials().isEmpty()
+            if (page.materials().size()>HubReactorMaterial.TOTAL_LIMIT || (query.tab==Tab.MINE)==page.materials().isEmpty()
                     || page.ranks().size() > HubReactorScores.SIZE || page.history().size() > HubReactorScores.SIZE
                     || page.count() < 0 || page.count() > HubReactorScores.MAX_ENTRIES || page.place() < 0 || page.deliveries() < 0)
                 throw new DecoderException("Invalid project statistics page");
@@ -372,7 +372,7 @@ public final class HubReactorNetwork {
                 int n=Material.values().length;
                 if (deliveries==-1) {
                     n=b.readUnsignedByte();
-                    if (n<1 || n>HubReactorMaterial.LIMIT) throw new DecoderException("Invalid project statistics");
+                    if (n<1 || n>HubReactorMaterial.TOTAL_LIMIT) throw new DecoderException("Invalid project statistics");
                     deliveries=b.readVarInt();
                 }
                 for (int i=0;i<n;i++) materials.add(counts(b,HubReactorRules.CAP));
@@ -385,7 +385,7 @@ public final class HubReactorNetwork {
                 int side = b.readByte(), mat = b.readByte(), count = b.readByte();
                 boolean bulk = count == -1;
                 if (bulk) count=b.readVarInt();
-                if (side < 0 || side > 1 || mat < 0 || mat >= HubReactorMaterial.LIMIT
+                if (side < 0 || side > 1 || mat < 0 || mat >= HubReactorMaterial.TOTAL_LIMIT
                         || count < (bulk ? 65 : 1) || count > (bulk ? HubReactorRules.CAP : 64))
                     throw new DecoderException("Invalid delivery history");
                 history.add(new Payment(side, mat, count, b.readLong(), b.readUtf(64)));

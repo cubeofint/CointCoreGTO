@@ -432,7 +432,7 @@ final class HubReactorStore {
                         if (!op.project().toString().equals(rs.getString("project_id"))
                                 || !op.node().equals(rs.getString("node_id"))
                                 || !op.player().toString().equals(rs.getString("player_uuid"))
-                                || !(op.requirement().equals(rs.getString("item_id")) || op.item().equals(rs.getString("item_id"))) || op.amount() != rs.getInt("requested")
+                                || !op.matchesReceipt(rs.getString("item_id")) || op.amount() != rs.getInt("requested")
                                 || accepted < 0 || accepted > op.amount()) throw new SQLException("Conflicting reactor receipt");
                         return new Result(accepted, plan, expedition);
                     }

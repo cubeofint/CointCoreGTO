@@ -205,7 +205,8 @@ public final class HubReactorCommands {
         for (int i=0;i<plan.rows.size();i++) {
             var mat=plan.rows.get(i);
             if (plan.phased() && !plan.open(i)) continue;
-            reply(source, mat.label()+"  §b"+plan.total(0,i)+"/"+mat.normal()+"  §6"+plan.total(1,i)+"/"+mat.expert());
+            String tier=mat.minTier()<0?"":" §7[Зенит "+HubReactorPhase.ALL.get(mat.minTier()).tier+"]";
+            reply(source, mat.label()+tier+"  §b"+plan.total(0,i)+"/"+mat.normal()+"  §6"+plan.total(1,i)+"/"+mat.expert());
         }
         if (plan.reactorBuilt()) {
             if (plan.waitingForSite())

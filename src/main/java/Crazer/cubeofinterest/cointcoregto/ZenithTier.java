@@ -32,6 +32,10 @@ public enum ZenithTier {
     public int fluid() { return fluid; }
     public int color() { return color; }
     public boolean automatic() { return ordinal() >= UEV.ordinal(); }
+    public boolean supports(int minTier) { return minTier >= -1 && ordinal() >= minTier; }
+    public static String upgradeHint(int minTier) {
+        return "Нужен «Зенит» " + TIERS[minTier].label() + ". Дострой четыре башни.";
+    }
     public int capacity(String id) { return HubReactorMaterial.liquid(id) ? fluid : items; }
 
     // Thousandths of a unit keep partial buckets exact, including across several lines.

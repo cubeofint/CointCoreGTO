@@ -5,11 +5,13 @@ import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 
+import java.nio.ByteBuffer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.UUID;
+import java.util.zip.CRC32;
 
 import static Crazer.cubeofinterest.cointcoregto.HubReactorBuildNetwork.*;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorBuildView.*;
@@ -117,5 +119,63 @@ class HubReactorBuildViewTest {
         plan.credit("expert",0,5);
         assertEquals(NORMAL,Supplies.from(plan,0));
         assertEquals(EXPERT,Supplies.from(plan,1));
+    }
+
+    @Test void countersSpanAllPhasesAndRoundTripBeyondSignedAndUnsignedInts() {
+        int cap=HubReactorRules.CAP;
+        var defaults=HubReactorRules.defaults(false);
+        var bills=new ArrayList<>(defaults.bills());
+        var rows=new ArrayList<HubReactorMaterial>();
+        for (var phase:HubReactorPhase.ALL) {
+            for (int i=0;i<HubReactorMaterial.LIMIT;i++) {
+                String id=i==0?phase.component:(i%2==0?"test:part_":"fluid@test:coolant_")+i;
+                rows.add(new HubReactorMaterial(id,"",cap,cap,1,phase.ordinal(),phase.ordinal()));
+            }
+        }
+        bills.set(0,rows);
+        var plan=new HubReactorPlan(HubReactorPlan.Site.gui(UUID.randomUUID(),false,false),"normal","expert",
+                new HubReactorRules(defaults.values(),bills,true),null);
+        for (int i=0;i<rows.size();i++) plan.credit("normal",i,cap);
+        var normal=Supplies.from(plan,0);
+        assertEquals(new Supplies(2_700_000_000L,2_700_000_000L),normal);
+        assertEquals(new Supplies(0,0),Supplies.from(plan,1));
+        long limit=(long)HubReactorMaterial.TOTAL_LIMIT*cap;
+        assertThrows(IllegalArgumentException.class,()->new Supplies(limit,1));
+        assertThrows(IllegalArgumentException.class,()->new Supplies(Long.MAX_VALUE,Long.MAX_VALUE));
+        var view=new HubReactorBuildView(HubReactorShell.INDUSTRIAL.layout,Phase.BUILDING,false,OPEN,
+                10000,9999,100,BitSet.valueOf(new long[]{9}),IDLE,normal,new Supplies(7,limit-7));
+        var raw=encode(view);
+        assertEquals(2,raw[0]);
+        assertEquals(view,decode(raw));
+        assertThrows(IllegalArgumentException.class,()->decode(java.util.Arrays.copyOf(raw,MAX_HEADER_BYTES-1)));
+        var first=sample(HubReactorShell.INDUSTRIAL,new BitSet(),IDLE);
+        var frames=List.of(first,HubReactorReplay.timed(view,OPEN+500,false),HubReactorReplay.timed(first,OPEN+900,true));
+        var tape=new HubReactorReplay(OPEN,1000,frames);
+        assertEquals(frames,HubReactorReplay.decode(tape.encode()).frames());
+        var update=new Update(UUID.randomUUID(),true,new Sample(view,100));
+        var b=new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            update.encode(b);
+            assertEquals(update,Update.decode(b));
+        } finally { b.release(); }
+    }
+
+    @Test void legacyBuildAndReplayHeadersKeepTheOriginalMaskOffsets() {
+        var shell=HubReactorShell.INDUSTRIAL;
+        var expected=sample(shell,BitSet.valueOf(new long[]{5}),IDLE);
+        var legacy=ByteBuffer.allocate(45+1).put((byte)1).putInt(shell.layout)
+                .put((byte)Phase.BUILDING.ordinal()).put((byte)0).putLong(OPEN)
+                .putShort((short)10000).putShort((short)8300).putShort((short)shell.parts.size())
+                .putLong(0).putInt(10).putInt(32_000).putInt(5).putInt(0).put((byte)5).array();
+        assertEquals(expected,decode(legacy));
+        assertArrayEquals(legacy,encode(expected));
+        var tape=ByteBuffer.allocate(18+45+6+4).putInt(0x52504c01).putLong(OPEN).putInt(1000).putShort((short)1);
+        tape.put(legacy,0,45).putShort((short)2).putShort((short)0).putShort((short)2);
+        var crc=new CRC32();
+        crc.update(tape.array(),0,tape.position());
+        tape.putInt((int)crc.getValue());
+        var restored=HubReactorReplay.decode(tape.array());
+        assertEquals(expected,restored.at(0));
+        assertEquals(expected,HubReactorReplay.decode(restored.encode()).at(0));
     }
 }

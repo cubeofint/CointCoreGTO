@@ -7,15 +7,15 @@ import java.util.List;
 public record HubReactorBuildView(int layout, Phase phase, boolean demo, long now, int normal, int expert,
                                   int funded, BitSet owned, List<Integer> targets, Supplies normalSupply, Supplies expertSupply)
         implements HubReactorShell.Sized {
-    public record Supplies(int items,int fluid) {
+    public record Supplies(long items,long fluid) {
         public Supplies {
-            long cap=(long)HubReactorMaterial.LIMIT*HubReactorRules.CAP;
-            if (items<0 || fluid<0 || (long)items+fluid>cap)
+            long cap=(long)HubReactorMaterial.TOTAL_LIMIT*HubReactorRules.CAP;
+            if (items<0 || fluid<0 || items>cap-fluid)
                 throw new IllegalArgumentException("Invalid supplied quantities");
         }
 
         static Supplies from(HubReactorPlan plan,int side) {
-            int items=0,fluid=0;
+            long items=0,fluid=0;
             if (plan!=null) for(int i=0;i<plan.rows.size();i++) {
                 if (plan.rows.get(i).liquid()) fluid+=plan.total(side,i);
                 else items+=plan.total(side,i);

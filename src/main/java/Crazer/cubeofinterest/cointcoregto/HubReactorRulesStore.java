@@ -76,7 +76,7 @@ final class HubReactorRulesStore {
         return store.transaction(db -> {
             var active=store.read(db,draft!=null);
             if (active!=null && (!active.site.gui() || active.site.demo()!=demo)) active=null;
-            int done=active==null ? 0 : active.project.ordinal()+(active.complete()?1:0);
+            int done=active==null ? 0 : active.phased() ? active.phase() : active.project.ordinal()+(active.complete()?1:0);
             var prior=read(db,demo);
             if (active == null && prior.revision() == 0)
                 prior = new Version(0, prior.rules().aurora(demo));

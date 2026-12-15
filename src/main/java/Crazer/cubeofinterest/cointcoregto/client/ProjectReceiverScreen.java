@@ -41,7 +41,10 @@ public final class ProjectReceiverScreen extends Screen {
         entries=data.running() ? data.manifest().lines().stream().map(l->ClientHubReactorCatalog.entry(l.id())).toList()
                 : data.rows().stream().map(r->ClientHubReactorCatalog.entry(r.id())).toList();
         index=0;
-        for (int i=0;i<data.rows().size();i++) if (data.rows().get(i).limit()>0) {index=i;break;}
+        for (int i=0;i<data.rows().size();i++) {
+            Row row=data.rows().get(i);
+            if (!row.locked(data.tier()) && row.limit()>0) {index=i;break;}
+        }
     }
 
     public static void receive(Connection source,Panel data) {
@@ -75,6 +78,7 @@ public final class ProjectReceiverScreen extends Screen {
                     if (i>=data.rows().size()) continue;
                     Row before=old.data.rows().get(i),after=data.rows().get(i);
                     if (before.id().equals(after.id()) && before.cargo()==after.cargo() && before.weight()==after.weight()
+                            && before.minTier()==after.minTier() && !after.locked(data.tier())
                             && load.amount()<=after.left() && load.perFlight()<=after.stock()) screen.freight.put(i,load);
                 }
             }
@@ -106,6 +110,7 @@ public final class ProjectReceiverScreen extends Screen {
 
     private int capacity() {
         var row=selected();
+        if (row.locked(data.tier())) return 0;
         return Math.min(row.limit(),data.tier().loadLimit(row.id(),row.weight(),massExcept(index)));
     }
     private int totalLimit() { return automatic ? selected().left() : capacity(); }
@@ -115,7 +120,7 @@ public final class ProjectReceiverScreen extends Screen {
     }
 
     private Load draft() {
-        if (entries.isEmpty() || data.running()) return null;
+        if (entries.isEmpty() || data.running() || selected().locked(data.tier())) return null;
         int n=parse(amount);
         if (n<1 || n>totalLimit()) return null;
         int per=automatic && !rate.isBlank()?parse(rate):Math.min(n,capacity());
@@ -250,6 +255,14 @@ public final class ProjectReceiverScreen extends Screen {
         if (!data.refund().isEmpty()) {
             button("Вернуть остаток",right-124,base,124,true,()->{returning=true;rebuildWidgets();});
         } else if (data.canSend() && !entries.isEmpty()) {
+            if (selected().locked(data.tier())) {
+                var required=ZenithTier.at(selected().minTier());
+                var unlock=button("Как открыть "+required.label(),x+12,base,136,true,()->{modules=true;rebuildWidgets();});
+                unlock.setTooltip(Tooltip.create(Component.literal(ZenithTier.upgradeHint(selected().minTier())
+                        +"\nСобирай ярусы снизу вверх. В «Модулях» есть проекция следующего яруса.")));
+                if (!freight.isEmpty()) review=button("К отправке",right-81,base,81,true,this::checkOrder);
+                return;
+            }
             boolean multi=data.tier().slots()>1;
             if (data.owner() && data.tier().automatic()) {
                 var toggle=button(automatic?"Серия ✓":"Серия",right-68,base-26,68,automatic,()->{
@@ -354,7 +367,7 @@ public final class ProjectReceiverScreen extends Screen {
             card(g,x+12,top,w-24,24,false,false);
             ClientHubReactorCatalog.draw(g,pending.id(),entry.stack(),x+17,top+4);
             String units=HubReactorMaterial.liquid(pending.id())?" мБ":" шт.";
-            text(g,entry.name(),x+38,top+8,w-56-2*col,TEXT);
+            drawName(g,entry.name(),x+38,top,w-56-2*col,pending.minTier(),TEXT);
             text(g,num(pending.left())+units,right-2*col,top+8,col-4,BLUE);
             text(g,num(pending.rate())+units,right-col,top+8,col-4,GOLD);
         }
@@ -374,6 +387,7 @@ public final class ProjectReceiverScreen extends Screen {
     private void drawModules(GuiGraphics g) {
         int step=Math.min(21,(h-107)/9);
         int right=x+w-12;
+        int needed=!data.rows().isEmpty() && selected().locked(data.tier()) ? selected().minTier() : -1;
         text(g,"Ярусы",x+14,y+46,50,MUTED);
         text(g,"Грузов",x+67,y+46,48,MUTED);
         text(g,"Вес рейса",x+118,y+46,67,MUTED);
@@ -383,13 +397,15 @@ public final class ProjectReceiverScreen extends Screen {
             int yy=y+58+t.ordinal()*step;
             boolean ready=t.ordinal()<=data.tier().ordinal();
             int color=0xff000000|t.color();
-            g.fill(x+12,yy,right,yy+step-1,t==data.tier()?0xff1a3862:ready?0xff122841:0xff0f1c2f);
-            g.fill(x+12,yy,x+15,yy+step-1,ready?color:0xff3f536b);
+            boolean target=t.ordinal()==needed;
+            g.fill(x+12,yy,right,yy+step-1,target?0xff493821:t==data.tier()?0xff1a3862:ready?0xff122841:0xff0f1c2f);
+            g.fill(x+12,yy,x+15,yy+step-1,target?GOLD:ready?color:0xff3f536b);
             int top=yy+(step-9)/2;
-            text(g,t.label(),x+20,top,45,color);
+            text(g,(target?"› ":"")+t.label(),x+20,top,45,target?GOLD:color);
             text(g,Integer.toString(t.slots()),x+67,top,43,TEXT);
             text(g,num(t.items()),x+118,top,67,TEXT);
             text(g,num(t.fluid()),x+190,top,w-248,BLUE);
+            if (target && w>470) text(g,"Для груза",right-157,top,58,GOLD);
             if (w>380 && t.automatic()) text(g,"Серии",right-98,top,56,GREEN);
             text(g,t.ticks()/20+" с",right-39,top,39,GOLD);
         }
@@ -416,7 +432,7 @@ public final class ProjectReceiverScreen extends Screen {
             ClientHubReactorCatalog.draw(g,row.id(),entry.stack(),x+17,top+4);
             var count=num(load.amount())+(automatic?" / "+num(load.perFlight()):"")+row.unit();
             int col=Math.min(w-102,font.width(count)+16);
-            text(g,(row.cargo()?"↗ ":"")+entry.name(),x+39,top+8,w-56-col,TEXT);
+            drawName(g,(row.cargo()?"↗ ":"")+entry.name(),x+39,top,w-56-col,row.minTier(),TEXT);
             text(g,count,right-col,top+8,col-4,BLUE);
         }
         weightBar(g,data.tier(),massExcept(-1));
@@ -435,6 +451,7 @@ public final class ProjectReceiverScreen extends Screen {
         }
         if (data.running()) return "Ожидание следующего рейса";
         if (!data.canSend() || entries.isEmpty() || !data.notice().isEmpty() && amount.isEmpty()) return data.notice();
+        if (selected().locked(data.tier())) return ZenithTier.upgradeHint(selected().minTier());
         var q=selected().quota();
         if (q!=null && q.changed()) return q.status();
         if (q!=null && q.left()==0) return "Квота сдана · завтра "+q.tomorrow()+"% с 00:00 МСК";
@@ -485,11 +502,22 @@ public final class ProjectReceiverScreen extends Screen {
             else if (data.canSend()) weightBar(g,tier,draftMass());
             int margin=entries.size()>rows?107:12;
             if (margin==107) text(g,(first/rows+1)+" / "+((entries.size()+rows-1)/rows),x+38,base-20,40,TEXT);
-            text(g,notice(),x+margin,base-20,w-margin-(data.owner()&&tier.automatic()&&data.canSend()?88:12),data.canSend()?BLUE:GOLD);
+            boolean locked=!entries.isEmpty() && selected().locked(tier);
+            text(g,notice(),x+margin,base-20,w-margin-(data.owner()&&tier.automatic()&&data.canSend()&&!locked?88:12),
+                    data.canSend()&&!locked?BLUE:GOLD);
             if (!data.refund().isEmpty()) text(g,ClientHubReactorCatalog.entry(data.refund()).name(),x+12,base+6,w-159,TEXT);
             else if (!data.canSend()) text(g,"Модули  ·  "+tier.label()+"   /   "+num(tier.items())+" шт.   /   "+num(tier.fluid())+" мБ",x+12,base+6,w-24,MUTED);
         }
         super.render(g,mx,my,delta);
+    }
+
+    private void drawName(GuiGraphics g,String name,int left,int top,int space,int minTier,int color) {
+        boolean locked=!data.tier().supports(minTier);
+        text(g,name,left,top+(minTier>=0?2:8),space,locked?MUTED:color);
+        if (minTier>=0) {
+            var required=ZenithTier.at(minTier);
+            text(g,(locked?"Нужен ":"")+"Зенит "+required.label(),left,top+13,space,locked?GOLD:BLUE);
+        }
     }
 
     private final class Line extends AbstractButton {
@@ -499,10 +527,12 @@ public final class ProjectReceiverScreen extends Screen {
                     Component.literal(entries.get(i).name()));
             this.i=i;
             var r=data.rows().get(i);
+            String access=r.locked(data.tier()) ? ZenithTier.upgradeHint(r.minTier())
+                    : "За рейс до "+num(data.tier().loadLimit(r.id(),r.weight(),massExcept(i)))+r.unit()+" по весу и объёму";
             setTooltip(Tooltip.create(Component.literal((r.cargo()?"Экспедиция":data.title())+" · "+getMessage().getString()
                     +"\n"+HubReactorMaterial.registryId(r.id())+"\nВ МЭ-сети  "+num(r.stock())+r.unit()
                     +"\nВес  "+num(r.weight())+(HubReactorMaterial.liquid(r.id())?" за 1 000 мБ":" за 1 шт.")
-                    +"\nЗа рейс до "+num(data.tier().loadLimit(r.id(),r.weight(),massExcept(i)))+r.unit()+" по весу и объёму"
+                    +"\n"+access
                     +(r.quota()==null?"":"\n"+r.quota().hint()))));
         }
         @Override public void onPress() {
@@ -515,8 +545,10 @@ public final class ProjectReceiverScreen extends Screen {
             card(g,l,top,getWidth(),24,i==index,isHoveredOrFocused());
             ClientHubReactorCatalog.draw(g,e.id(),e.stack(),l+5,top+4);
             if (freight.containsKey(i)) g.fill(l+1,top+3,l+4,top+21,GREEN);
-            text(g,(freight.containsKey(i)?"✓ ":"")+(row.cargo()?"↗ ":"")+e.name(),l+26,top+8,getWidth()-2*col-30,i==index?TEXT:MUTED);
-            text(g,num(row.stock()),right-2*col,top+8,col-6,BLUE);
+            boolean locked=row.locked(data.tier());
+            drawName(g,(freight.containsKey(i)?"✓ ":"")+(row.cargo()?"↗ ":"")+e.name(),
+                    l+26,top,getWidth()-2*col-30,row.minTier(),i==index?TEXT:MUTED);
+            text(g,num(row.stock()),right-2*col,top+8,col-6,locked?MUTED:BLUE);
             boolean daily=row.quota()!=null && row.quota().left()==0;
             text(g,daily?"До 00:00":row.left()==0?"Собрано":num(row.left())+(HubReactorMaterial.liquid(row.id())?" мБ":""),right-col,top+8,col-4,row.left()==0?GREEN:GOLD);
         }

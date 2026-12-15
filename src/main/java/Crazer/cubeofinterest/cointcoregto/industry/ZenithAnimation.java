@@ -45,6 +45,12 @@ final class ZenithAnimation {
         ANIMATIONS[tier.ordinal()].render(s, elapsed, loads);
     }
 
+    static void activation(Scene s, ZenithTier tier, float elapsed) {
+        var fx = ANIMATIONS[tier.ordinal()];
+        var light = fx.new Light(s.pose().last().pose(), ZenithLightLayer.vertices());
+        light.activate(s,elapsed);
+    }
+
     private void render(Scene s, float elapsed, int loads) {
         float t = elapsed >= 0 && elapsed < 30 ? elapsed : -1;
         float charge = smooth(10, 14, t) * (1 - smooth(22, 25, t));
@@ -363,7 +369,7 @@ final class ZenithAnimation {
             float power = smooth(10, 13, t) * (1 - smooth(21, 25, t));
             if (power <= 0) return;
             float seconds = (t - 10) * rate;
-            towers(power, seconds, s.detail());
+            towers(power, seconds, s.detail(), false);
             if (t < 14) {
                 float scan = smooth(10, 14, t);
                 float y = 3 + 10 * scan;
@@ -385,18 +391,60 @@ final class ZenithAnimation {
             if (rank >= 7) crown(seconds, power);
         }
 
+        // A single commissioning pulse. Each tower is scanned at the new level, then
+        // four light fronts converge at the corresponding collar and feed the shaft.
+        void activate(Scene s, float t) {
+            float y = ZenithLayout.FIRST_CORE + ZenithLayout.STAGE_HEIGHT * (rank-1);
+            float scan = smooth(0,1.4f,t);
+            float intensity = smooth(0,.23f,t) * (1-smooth(1.35f,1.87f,t));
+            if (intensity > 0) {
+                float height = y + (scan-.5f) * ZenithLayout.STAGE_HEIGHT;
+                int step = s.detail()?1:3;
+                for (int a : SIDES) for (int b : SIDES) {
+                    float x = ZenithLayout.TOWER*a, z = ZenithLayout.TOWER*b;
+                    for (int i=0;i<SEGMENTS;i+=step) {
+                        float x0=x+3.68f*X[i], z0=z+3.68f*Z[i];
+                        float x1=x+3.68f*X[i+step], z1=z+3.68f*Z[i+step];
+                        float marker = ((int)(i+scan*SEGMENTS)%12<3) ? 1 : .53f;
+                        vertex(x0,height,z0,ice,marker*intensity);
+                        vertex(x1,height,z1,ice,marker*intensity);
+                        vertex(x1,height-1.6f,z1,tint,0);
+                        vertex(x0,height-1.6f,z0,tint,0);
+                        vertex(x0,height,z0,tint,intensity);
+                        vertex(x1,height,z1,tint,intensity);
+                        vertex(x1,height+.28f,z1,ice,0);
+                        vertex(x0,height+.28f,z0,ice,0);
+                    }
+                }
+            }
+            float link = smooth(1.15f,1.57f,t) * (1-smooth(2.58f,3.15f,t));
+            if (link>0) towers(link,t-1.4f,s.detail(),true);
+            float surge = smooth(2.35f,2.7f,t) * (1-smooth(3.41f,4.5f,t));
+            if (surge<=0) return;
+            float center = rank<=3 ? 16 : rank<=6 ? 37 : 55;
+            float ring = rank<=3 ? 15.18f : rank<=6 ? 13.18f : 12.18f;
+            float radius = ring + 13*smooth(2.42f,4.36f,t);
+            float lift = center + (72-center)*smooth(2.6f,4.2f,t);
+            for (int sign : SIDES) {
+                cone(center,ring,surge,center+sign*1.25f,ring+.7f,0,ice);
+                cone(center,radius,.81f*surge,center+sign*.25f,radius-1.9f,0,tint);
+                cone(lift,7.2f,surge,lift+sign*2,7.2f,0,bloom);
+            }
+            if (rank==8) crown(t,surge);
+        }
+
         // A quarter turn for each tower, sending an arc out through an open face of the core
         // and around the diagonal support to the matching accelerator. Two crossed strips per
         // step keep each stream visible from the ground and from above.
-        void towers(float power, float seconds, boolean detail) {
+        void towers(float power, float seconds, boolean detail, boolean commissioning) {
             int steps = detail ? 12 : 6;
-            for (int stage = 0; stage < rank; stage++) {
+            for (int stage = commissioning ? rank-1 : 0; stage < rank; stage++) {
                 float y = ZenithLayout.FIRST_CORE + ZenithLayout.STAGE_HEIGHT * stage;
                 float target = stage < 3 ? 16 : stage < 6 ? 37 : 55;
                 float radius = stage < 3 ? 15 : stage < 6 ? 13 : 12;
                 float side = (stage % 3 - 1) * 1.6f;
-                float phase = (seconds * .78f + stage * .31f) % 1;
-                float active = smooth(stage * .055f, 1, power);
+                float phase = commissioning ? smooth(0,1.23f,seconds) : (seconds * .78f + stage * .31f) % 1;
+                float active = commissioning ? power : smooth(stage * .055f, 1, power);
                 if (active <= 0) break;
                 int color = rank == 8 ? SPECTRUM[stage] : ANIMATIONS[stage + 1].tint;
                 float cosPhase = cos(phase * TAU), sinPhase = sin(phase * TAU);
@@ -414,6 +462,7 @@ final class ZenithAnimation {
                         float ny = y + (target - y) * v + 11 * v * (1 - v);
                         float pulse = Math.max(0, 1 - 4 * Math.abs(u - phase));
                         float a = active * (.38f + .6f * pulse);
+                        if (commissioning) a *= 1-smooth(phase,phase+.24f,u);
                         float w = .13f + pulse * .18f;
                         float h = w * X[i], d = w * Z[i];
                         vertex(x - h, startY, z - d, color, a);

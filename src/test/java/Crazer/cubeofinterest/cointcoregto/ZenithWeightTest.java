@@ -22,12 +22,15 @@ class ZenithWeightTest {
         assertEquals(0, LUV.loadLimit(DENSE_COPPER, 8, LUV.payload()-7_999));
         assertEquals(1, LUV.loadLimit(WATER, 4, LUV.payload()-7));
         assertEquals(0, LUV.loadLimit(WATER, 4, LUV.payload()+1));
-        assertEquals(51_200_000_000_000L, mass(DENSE_STEEL, MAX_WEIGHT, HubReactorRules.CAP));
+        assertEquals(52_428_800_000_000_000L, mass(DENSE_STEEL, MAX_WEIGHT, HubReactorRules.CAP));
         long previous = 0;
         for (var tier : ZenithTier.values()) {
             assertTrue(tier.payload() > previous);
             assertEquals(tier.items(), tier.loadLimit("minecraft:iron_ingot", 1, 0));
-            assertTrue(tier.loadLimit(DENSE_STEEL, MAX_WEIGHT, 0) > 0);
+            assertEquals(tier.items(), maxWeight(tier.ordinal()));
+            assertEquals(1, tier.loadLimit(DENSE_STEEL, maxWeight(tier.ordinal()), 0));
+            assertEquals(1000, tier.loadLimit(WATER, maxWeight(tier.ordinal()), 0));
+            assertEquals(tier==MAX?1:0, tier.loadLimit(DENSE_STEEL, MAX_WEIGHT, 0));
             previous = tier.payload();
         }
     }
@@ -78,7 +81,55 @@ class ZenithWeightTest {
         assertEquals(changed, HubReactorRules.parse(changed.serialize()));
         assertEquals("", HubReactorRules.validateBill("Реактор", List.of(rules.bills().get(0).get(0)),
                 List.of(custom), (side,i)->250));
-        for (int weight : List.of(-1, 0, MAX_WEIGHT+1))
+        for (int weight : List.of(-1, 0, maxWeight(-1)+1))
             assertThrows(IllegalArgumentException.class, ()->new HubReactorMaterial(WATER,"",1,1,weight));
+    }
+
+    @Test void evenOneLightParcelNeedsItsDeclaredTier() {
+        for (var tier: ZenithTier.values()) {
+            var row=new HubReactorMaterial(WATER,"",50000,50000,1,tier.ordinal(),tier.ordinal());
+            var cargo=List.of(new ZenithSeries.Parcel(row,WATER,TARGET,1,1));
+            for (var machine: ZenithTier.values()) {
+                if (machine.ordinal()<tier.ordinal())
+                    assertThrows(IllegalArgumentException.class,()->new ZenithSeries(UUID.randomUUID(),machine,cargo));
+                else assertEquals(1L,new ZenithSeries(UUID.randomUUID(),machine,cargo).mass());
+            }
+        }
+    }
+
+    private static HubReactorPlan twoPhases(HubReactorMaterial second) {
+        var base=HubReactorRules.defaults(false);
+        var bills=new ArrayList<>(base.bills());
+        var rows=new ArrayList<HubReactorMaterial>();
+        for (var phase:HubReactorPhase.ALL)
+            rows.add(new HubReactorMaterial(phase.component,"",1,1,1,phase.ordinal(),phase.ordinal()));
+        rows.add(new HubReactorMaterial(WATER,"",50000,50000,1,0,0));
+        rows.add(second);
+        bills.set(0,rows);
+        return new HubReactorPlan(HubReactorPlan.Site.gui(TARGET,false,false),"n","e",
+                new HubReactorRules(base.values(),bills,true),null);
+    }
+
+    @Test void storedOrdersKeepDistinctBudgetAndRecheckTierAfterEdits() {
+        var owner=UUID.randomUUID();
+        var row=new HubReactorMaterial(WATER,"",50000,50000,4,6,UEV.ordinal());
+        var order=new ZenithSeries(UUID.randomUUID(),UEV,List.of(new ZenithSeries.Parcel(row,WATER,TARGET,9000,3000)));
+        var nbt=order.save(owner);
+        var saved=ZenithSeries.load(nbt,owner);
+        assertEquals(order,saved);
+        assertEquals("",saved.weightProblem(twoPhases(row)));
+        var raised=new HubReactorMaterial(WATER,"",50000,50000,4,6,UXV.ordinal());
+        assertTrue(saved.weightProblem(twoPhases(raised)).contains("UXV"));
+        var moved=new HubReactorMaterial(WATER,"",50000,50000,4,7,UEV.ordinal());
+        assertFalse(saved.weightProblem(twoPhases(moved)).isEmpty());
+        nbt.getList("Lines",10).getCompound(0).putInt("MinTier",MAX.ordinal());
+        assertThrows(IllegalArgumentException.class,()->ZenithSeries.load(nbt,owner));
+        var legacy=order.save(owner);
+        var line=legacy.getList("Lines",10).getCompound(0);
+        line.remove("MinTier");
+        line.remove("Phase");
+        var old=ZenithSeries.load(legacy,owner);
+        assertEquals(-1,old.parcels().get(0).requirement().minTier());
+        assertFalse(old.weightProblem(twoPhases(row)).isEmpty());
     }
 }

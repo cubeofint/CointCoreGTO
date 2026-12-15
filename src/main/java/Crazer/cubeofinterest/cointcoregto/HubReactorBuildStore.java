@@ -10,7 +10,18 @@ import java.util.UUID;
 /** One transient display row per hub. The authoritative mask and all block writes stay in SavedData. */
 final class HubReactorBuildStore {
     static final int TTL_MS=14_000, MAX_BYTES=5100;
-    static final int HEADER_BYTES=45;
+    private static final byte COMPACT=1, WIDE=2;
+    static final int HEADER_BYTES=29+4*Integer.BYTES, MAX_HEADER_BYTES=29+4*Long.BYTES;
+
+    // Replays embed the same versioned header, followed by cell deltas instead of a mask.
+    static int headerBytes(byte version) {
+        return switch (version) {
+            case COMPACT -> HEADER_BYTES;
+            case WIDE -> MAX_HEADER_BYTES;
+            default -> throw new IllegalArgumentException("Invalid construction payload version");
+        };
+    }
+
     record Sample(HubReactorBuildView view,long ageMs) {}
     private final String hub;
     private final HubReactorStore.Connections connections;
@@ -37,20 +48,31 @@ final class HubReactorBuildStore {
 
     static byte[] encode(HubReactorBuildView view) {
         byte[] mask=view.owned().toByteArray();
-        ByteBuffer b=ByteBuffer.allocate(HEADER_BYTES+mask.length);
-        b.put((byte)1).putInt(view.layout()).put((byte)view.phase().ordinal()).put((byte)(view.demo()?1:0))
+        // Keep small frames byte-for-byte compatible: a single replay can have 1,800 of them.
+        byte version=compact(view.normalSupply()) && compact(view.expertSupply()) ? COMPACT : WIDE;
+        ByteBuffer b=ByteBuffer.allocate(headerBytes(version)+mask.length);
+        b.put(version).putInt(view.layout()).put((byte)view.phase().ordinal()).put((byte)(view.demo()?1:0))
                 .putLong(view.now()).putShort((short)view.normal()).putShort((short)view.expert()).putShort((short)view.funded());
         for (int target:view.targets()) b.putShort((short)(target+1));
-        b.putInt(view.normalSupply().items()).putInt(view.normalSupply().fluid())
-                .putInt(view.expertSupply().items()).putInt(view.expertSupply().fluid());
+        writeSupplies(b,version,view.normalSupply());
+        writeSupplies(b,version,view.expertSupply());
         return b.put(mask).array();
     }
 
+    private static boolean compact(HubReactorBuildView.Supplies data) {
+        return data.items()<=Integer.MAX_VALUE && data.fluid()<=Integer.MAX_VALUE;
+    }
+
+    private static void writeSupplies(ByteBuffer b,byte version,HubReactorBuildView.Supplies data) {
+        if (version==COMPACT) b.putInt(Math.toIntExact(data.items())).putInt(Math.toIntExact(data.fluid()));
+        else b.putLong(data.items()).putLong(data.fluid());
+    }
+
     static HubReactorBuildView decode(byte[] payload) {
-        if (payload.length<HEADER_BYTES || payload.length>MAX_BYTES || payload[0]!=1)
+        if (payload.length==0 || payload.length>MAX_BYTES || payload.length<headerBytes(payload[0]))
             throw new IllegalArgumentException("Invalid construction payload");
         var b=ByteBuffer.wrap(payload);
-        b.get();
+        byte version=b.get();
         int layout=b.getInt(), phase=Byte.toUnsignedInt(b.get()), demo=Byte.toUnsignedInt(b.get());
         var phases=HubReactorBuildView.Phase.values();
         if (phase>=phases.length || demo>1) throw new IllegalArgumentException("Invalid build phase");
@@ -58,9 +80,14 @@ final class HubReactorBuildStore {
         int normal=b.getShort(), expert=b.getShort(), funded=Short.toUnsignedInt(b.getShort());
         var targets=new ArrayList<Integer>(4);
         for (int i=0;i<4;i++) targets.add(Short.toUnsignedInt(b.getShort())-1);
-        var a=new HubReactorBuildView.Supplies(b.getInt(),b.getInt());
-        var e=new HubReactorBuildView.Supplies(b.getInt(),b.getInt());
+        var a=readSupplies(b,version);
+        var e=readSupplies(b,version);
         return new HubReactorBuildView(layout,phases[phase],demo!=0,now,normal,expert,funded,BitSet.valueOf(b),targets,a,e);
+    }
+
+    private static HubReactorBuildView.Supplies readSupplies(ByteBuffer b,byte version) {
+        return version==COMPACT ? new HubReactorBuildView.Supplies(b.getInt(),b.getInt())
+                : new HubReactorBuildView.Supplies(b.getLong(),b.getLong());
     }
 
     void publish(UUID run,HubReactorBuildView view,long capturedNanos) throws SQLException {

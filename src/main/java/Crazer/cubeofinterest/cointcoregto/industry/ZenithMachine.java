@@ -107,7 +107,8 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
     @Override public boolean allowFlip() { return false; }
     public BlockPos receiverPos() { return getPos().relative(getFrontFacing().getCounterClockWise()); }
 
-    public record Inspection(int tierIndex, BlockPos missingPos, Block missingBlock) {}
+    // A lower tier caused by a missing chunk is a safe shipment limit, never an observed downgrade.
+    public record Inspection(int tierIndex, BlockPos missingPos, Block missingBlock, boolean observed) {}
 
     public int tierIndex() { return inspectModules().tierIndex(); }
     public BlockPos missingPos() { return inspectModules().missingPos(); }
@@ -116,7 +117,7 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
     /** Server requests always see the current build. Only the purely visual client scan is cached. */
     public Inspection inspectModules() {
         Level level = getLevel();
-        if (level == null || holder.isRemoved()) return new Inspection(-1, null, null);
+        if (level == null || holder.isRemoved()) return new Inspection(-1, null, null, false);
         if (!level.isClientSide) return scan(level);
         long now = level.getGameTime();
         if (clientInspection == null || now < clientCheckedAt || now - clientCheckedAt >= 40) {
@@ -148,10 +149,10 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
             }
             Block expected = ModuleBlocks.REQUIRED[part.code()];
             if (chunk == null || !chunk.getBlockState(pos).is(expected)) {
-                return new Inspection(part.stage() - 1, pos.immutable(), expected);
+                return new Inspection(part.stage() - 1, pos.immutable(), expected, chunk != null);
             }
         }
-        return new Inspection(ZenithLayout.STAGES, null, null);
+        return new Inspection(ZenithLayout.STAGES, null, null, true);
     }
 
     @Override public InteractionResult onUse(BlockState state, Level level, BlockPos pos, Player player,

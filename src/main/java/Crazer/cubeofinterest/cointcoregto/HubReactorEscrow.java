@@ -148,6 +148,7 @@ final class HubReactorEscrow {
         receipt.putUUID("Project", delivery.project());
         receipt.putString("Node", delivery.node());
         receipt.putString("Requirement",delivery.requirement());
+        if (delivery.network()) receipt.putByte("FlightTier",(byte)delivery.flightTier());
         receipt.putString("MatchTag",delivery.tag());
         var author = delivery.author();
         receipt.putString("PlayerName", author.name());
@@ -231,7 +232,7 @@ final class HubReactorEscrow {
                 receipt.getString("Node"), me?receipt.getString("NetworkResource"):item(stack),
                 me?receipt.getInt("Units"):stack.getCount(), author,
                 receipt.contains("Requirement") ? receipt.getString("Requirement") : HubReactorPlan.Material.find(item(stack)).ids.get(0),
-                receipt.getString("MatchTag"),me);
+                receipt.getString("MatchTag"),me,me?receipt.getByte("FlightTier"):-1);
         File file = player.server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(player.getStringUUID() + ".dat").toFile();
         storage(player).save(player);
         return new Ticket(op, receipt, file);

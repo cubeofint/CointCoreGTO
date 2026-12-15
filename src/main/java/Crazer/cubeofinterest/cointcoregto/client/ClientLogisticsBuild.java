@@ -105,7 +105,7 @@ final class ClientLogisticsBuild {
         return in(mx,my,x,y,canvas,h-23);
     }
 
-    private static String number(int n) { return n<1000?Integer.toString(n):number(n/1000)+" "+Integer.toString(1000+n%1000).substring(1); }
+    private static String number(long n) { return n<1000?Long.toString(n):number(n/1000)+" "+Long.toString(1000+n%1000).substring(1); }
     private static String supplies(HubReactorBuildView.Supplies data) {
         return number(data.items())+" шт."+(data.fluid()==0?"":"   ·   "+number(data.fluid())+" мБ");
     }

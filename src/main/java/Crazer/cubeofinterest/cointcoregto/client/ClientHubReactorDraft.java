@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.HubReactorChain;
 import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
+import Crazer.cubeofinterest.cointcoregto.HubReactorPhase;
 import Crazer.cubeofinterest.cointcoregto.HubReactorRules;
 import net.minecraft.world.item.ItemStack;
 
@@ -13,28 +14,44 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorRules.*;
 
 final class ClientHubReactorDraft {
     static final class Row {
-        final String id,tag,name;
-        final ItemStack icon;
+        final String id,tag;
+        final int phase;
+        final boolean legacy;
+        int minTier;
+        String name;
+        ItemStack icon;
         static final int WEIGHT=2;
         final String[] inputs;
         Row(HubReactorMaterial mat) {
-            this(mat.id(),mat.tag(),new String[]{""+mat.normal(),""+mat.expert(),""+mat.weight()});
+            this(mat.id(),mat.tag(),new String[]{""+mat.normal(),""+mat.expert(),""+mat.weight()},
+                    mat.phase().ordinal(),mat.minTier(),mat.phaseIndex()<0);
         }
-        static Row select(String id,String tag,Row previous) {
+        static Row select(String id,String tag,Row previous,int phase) {
             String[] values=previous==null?new String[]{"1","1",""}:previous.inputs.clone();
             if (previous==null || !id.equals(previous.id)) values[WEIGHT]=Integer.toString(HubReactorMaterial.defaultWeight(id));
-            return new Row(id,tag,values);
+            boolean retain=previous!=null && previous.id.equals(id);
+            int tier=previous!=null && (previous.minTier>=0 || retain)?previous.minTier:phase;
+            return new Row(id,tag,values,phase,tier,retain?previous.legacy:phase<0);
         }
-        private Row(String id,String tag,String[] inputs) {
+        private Row(String id,String tag,String[] inputs,int phase,int minTier,boolean legacy) {
             this.id=id;
             this.tag=tag;
+            this.phase=phase;
+            this.minTier=minTier;
+            this.legacy=legacy;
+            this.inputs=inputs;
+            this.name=id;
+        }
+        void resolve() {
+            if (icon!=null) return;
             icon=ClientHubReactorCatalog.icon(id);
             name=ClientHubReactorCatalog.name(new HubReactorMaterial(id,tag,1,1),icon);
-            this.inputs=inputs;
         }
         HubReactorMaterial value() {
-            return new HubReactorMaterial(id,tag,amount(0),amount(1),amount(WEIGHT));
+            return new HubReactorMaterial(id,tag,amount(0),amount(1),amount(WEIGHT),minTier<0?-1:phase,minTier);
         }
+        int maxWeight() { return HubReactorMaterial.maxWeight(minTier); }
+        static String tierLabel(int tier) { return tier<0?"—":HubReactorPhase.ALL.get(tier).tier; }
         static int parseWeight(String input) {
             if (input.isEmpty()) return -1;
             int value=0;
@@ -96,9 +113,45 @@ final class ClientHubReactorDraft {
                 draft[i]=Integer.toString(FIELDS.get(i).initial(demo));
         }
     }
-    HubReactorMaterial original(int section,String id) {
-        for (var row:saved.bills().get(section)) if (row.id().equals(id)) return row;
+    // Keep saved order intact, including old v4 manifests with interleaved phases.
+    List<Row> rows(int section,int phase) {
+        var all=lists.get(section);
+        if (phase<0) return all;
+        return all.stream().filter(r->r.phase==phase).toList();
+    }
+    void put(int section,Row original,Row replacement) {
+        var all=lists.get(section);
+        if (original!=null) all.set(all.indexOf(original),replacement);
+        else {
+            int at=all.size();
+            if (phased && section==0) {
+                while (at>0 && all.get(at-1).phase>replacement.phase) at--;
+            }
+            all.add(at,replacement);
+        }
+    }
+    void resetPhase(int phase,boolean demo) {
+        var rows=lists.get(0);
+        int start=0;
+        while (start<rows.size() && rows.get(start).phase!=phase) start++;
+        rows.removeIf(r->r.phase==phase);
+        for (var m:defaults(demo).aurora(demo).bill(HubReactorChain.REACTOR))
+            if (m.phase().ordinal()==phase) rows.add(start++,new Row(m));
+    }
+    private boolean matches(int section,Row row,HubReactorMaterial mat) {
+        return row.id.equals(mat.id()) && (section!=0 || !phased || row.phase==mat.phase().ordinal());
+    }
+    HubReactorMaterial original(int section,Row row) {
+        for (var savedRow:saved.bills().get(section)) if (matches(section,row,savedRow)) return savedRow;
         return null;
+    }
+    static String section(int id) {
+        if (id<6) return HubReactorChain.ALL.get(id).title;
+        if (id<SETTINGS_PAGE) return HubReactorExpedition.ROUTES.get(id-6).title;
+        return id==9 ? "Бонусы" : id==10?"Таймеры":"Управление";
+    }
+    private String title(int page,int phase) {
+        return (page==0 && phased ? HubReactorPhase.ALL.get(phase).tier : section(page))+"  ·  ";
     }
     private static String targets(HubReactorMaterial r) { return r.normal()+" / "+r.expert(); }
 
@@ -121,32 +174,35 @@ final class ClientHubReactorDraft {
         // Untouched route supplies and their bonus/timing fields pass through as received.
         var bills=new ArrayList<>(saved.bills());
         for (int section=0;section<lists.size();section++) {
-            String title=ClientHubReactorAdmin.section(section)+"  ·  ";
             var rows=lists.get(section);
             var proposed=new ArrayList<HubReactorMaterial>();
-            for (var old:saved.bills().get(section)) if (rows.stream().noneMatch(r->r.id.equals(old.id())))
-                changed.add(new Change(title+old.id(),"Удалить",true));
+            int current=section;
+            for (var old:saved.bills().get(section)) if (rows.stream().noneMatch(r->matches(current,r,old)))
+                changed.add(new Change(title(section,old.phase().ordinal())+old.label(),"Удалить",true));
             for (var row:rows) {
-                if (row.amount(Row.WEIGHT)<1) {
-                    if (invalid.isEmpty()) invalid=title+"вес от 1 до "+HubReactorMaterial.MAX_WEIGHT;
+                String title=title(section,row.phase);
+                if (row.amount(Row.WEIGHT)<1 || row.amount(Row.WEIGHT)>row.maxWeight()) {
+                    if (invalid.isEmpty()) invalid=title+"вес от 1 до "+row.maxWeight();
                     changed.add(new Change(title+row.name,"Вес",false));
                     continue;
                 }
                 try {
                     var r=row.value();
-                    var old=original(section,r.id());
+                    var old=original(section,row);
                     proposed.add(r);
                     if (old==null || !old.equals(r)) {
                         if (old==null || old.normal()!=r.normal() || old.expert()!=r.expert())
                             changed.add(new Change(title+row.name,(old==null?"Добавить   ":targets(old)+"  →  ")+targets(r),false));
                         if (old==null || old.weight()!=r.weight())
                             changed.add(new Change(title+row.name,"Вес "+(old==null?"":old.weight()+" → ")+r.weight()+" "+row.weightUnit(),false));
+                        if (r.minTier()>=0 && (old==null || old.minTier()!=r.minTier()))
+                            changed.add(new Change(title+row.name,"«Зенит» "+(old==null?"":Row.tierLabel(old.minTier())+" → ")+Row.tierLabel(r.minTier()),false));
                         if (!r.tag().equals(old==null?"":old.tag()))
                             changed.add(new Change(title+row.name,r.tag().isEmpty()?"Убрать тег":"#"+r.tag(),false));
                     }
                 } catch (IllegalArgumentException ex) {
-                    if (invalid.isEmpty()) invalid=title+"количество от 1 до 50M";
-                    changed.add(new Change(title+row.name,"Количество",false));
+                    if (invalid.isEmpty()) invalid=title+ex.getMessage();
+                    changed.add(new Change(title+row.name,ex.getMessage(),false));
                 }
             }
             bills.set(section,proposed);

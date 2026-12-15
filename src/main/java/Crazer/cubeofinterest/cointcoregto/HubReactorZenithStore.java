@@ -103,7 +103,7 @@ final class HubReactorZenithStore {
     private static String requirement(HubReactorPlan plan,String item) throws SQLException {
         int index=plan.index(item);
         if (index<0) throw new SQLException("Unknown project requirement");
-        return plan.rows.get(index).id();
+        return plan.rows.get(index).ledgerKey();
     }
 
     private Daily daily(Connection db,HubReactorPlan plan,String node,long now) throws SQLException {
@@ -161,15 +161,17 @@ final class HubReactorZenithStore {
         var today=daily(db,plan,node,now);
         String account=HubReactorQuota.account(player,author.team());
         var result=new ArrayList<Goal>();
+        int phase=plan.phase();
         for (int i=0;i<plan.rows.size();i++) {
             var row=plan.rows.get(i);
-            String item=row.id();
+            if (phase>=0 && row.phase().ordinal()!=phase) continue;
+            String item=row.ledgerKey();
             var totals=today.groups.getOrDefault(new Key(account,item),new Totals());
             int personal=today.personal.getOrDefault(new Key(player.toString(),item),0);
             int remaining=row.goal(side)-today.delivered.getOrDefault(item,0);
             var quota=today.quota==null?null:today.quota.view(player,author.team(),item,row.goal(side));
             long eta=plan.site.paused()?0:totals.forecast(now,remaining,quota);
-            result.add(new Goal(item,personal,totals.paid,totals.network,remaining,quota,eta));
+            result.add(new Goal(row.id(),personal,totals.paid,totals.network,remaining,quota,eta));
         }
         return result;
     }

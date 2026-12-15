@@ -133,7 +133,16 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
         if (bills==null) bills=legacy(values);
         else {
             if (bills.size()!=9) throw new IllegalArgumentException("Неверное число разделов");
-            bills=bills.stream().map(HubReactorMaterial::check).toList();
+            var checked = new ArrayList<List<HubReactorMaterial>>();
+            for (int i=0;i<bills.size();i++) {
+                var rows=bills.get(i);
+                if (phased && i==HubReactorChain.REACTOR.ordinal()) {
+                    if (rows.size()>HubReactorMaterial.TOTAL_LIMIT)
+                        throw new IllegalArgumentException("Слишком много строк в смете реактора");
+                    checked.add(List.copyOf(rows));
+                } else checked.add(HubReactorMaterial.check(rows));
+            }
+            bills=List.copyOf(checked);
             // Derive the old numeric view from the manifest, so two drafts of the same rules are equal.
             var flat=new ArrayList<Integer>();
             for (int section=0;section<9;section++) {
@@ -146,17 +155,21 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
             flat.addAll(values.subList(POWER,values.size()));
             values=List.copyOf(flat);
         }
-        if (phased) HubReactorPhase.validate(bills.get(HubReactorChain.REACTOR.ordinal()));
+        if (phased) {
+            HubReactorPhase.validate(bills.get(HubReactorChain.REACTOR.ordinal()));
+            // Validate the actual UTF-8 payload before the editor tries to send it.
+            encode(values,bills,true);
+        }
     }
     public List<HubReactorMaterial> bill(HubReactorChain stage) { return bills.get(stage.ordinal()); }
     public int points(HubReactorChain stage, int index) {
         var rows = bill(stage);
         if (!phased || stage != HubReactorChain.REACTOR) return HubReactorMaterial.weight(index,rows.size());
-        var phase = HubReactorPhase.of(rows.get(index).id());
+        var phase = rows.get(index).phase();
         int budget = HubReactorMaterial.weight(phase.ordinal(), HubReactorPhase.ALL.size());
         int rank = 0, count = 0;
         for (int i=0; i<rows.size(); i++) {
-            if (HubReactorPhase.of(rows.get(i).id()) != phase) continue;
+            if (rows.get(i).phase() != phase) continue;
             if (i<index) rank++;
             count++;
         }
@@ -194,14 +207,21 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
     }
 
     String serialize() {
-        boolean v1=bills.equals(legacy(values));
-        var out=new StringJoiner(",",v1?"v1:":phased?"v4:":"v3:","");
+        return encode(values,bills,phased);
+    }
+
+    private static String encode(List<Integer> values,List<List<HubReactorMaterial>> bills,boolean phased) {
+        boolean v1=!phased && bills.equals(legacy(values));
+        var reactor=bills.get(HubReactorChain.REACTOR.ordinal());
+        boolean scoped=phased && (reactor.size()>HubReactorMaterial.LIMIT || reactor.stream().anyMatch(r -> r.phaseIndex()>=0));
+        var out=new StringJoiner(",",v1?"v1:":scoped?"v5:":phased?"v4:":"v3:","");
         for (int i=v1?0:POWER;i<values.size();i++) out.add(values.get(i).toString());
         if (v1) return out.toString();
         var text=new StringBuilder(out.toString());
         for (var rows:bills) {
             var section=new StringJoiner(";");
-            for (var r:rows) section.add(r.id()+","+r.tag()+","+r.normal()+","+r.expert()+","+r.weight());
+            for (var r:rows) section.add(r.id()+","+r.tag()+","+r.normal()+","+r.expert()+","+r.weight()
+                    +(scoped?","+r.phaseIndex()+","+r.minTier():""));
             text.append('|').append(section);
         }
         if (text.length()>MAX_BYTES) throw new IllegalArgumentException("Слишком большой список материалов");
@@ -209,7 +229,8 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
     }
     static HubReactorRules parse(String data) {
         boolean v1=data.startsWith("v1:");
-        boolean phased=data.startsWith("v4:");
+        boolean scoped=data.startsWith("v5:");
+        boolean phased=scoped || data.startsWith("v4:");
         boolean weighted=phased || data.startsWith("v3:");
         if ((!v1 && !weighted && !data.startsWith("v2:")) || data.length()>MAX_BYTES) throw new IllegalArgumentException("Project rules version");
         String[] parts=data.substring(3).split("\\|",11);
@@ -221,11 +242,15 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
         var bills=new ArrayList<List<HubReactorMaterial>>();
         for (int i=1;i<parts.length;i++) {
             var rows=new ArrayList<HubReactorMaterial>();
-            for (var line:parts[i].split(";",HubReactorMaterial.LIMIT+1)) {
-                var f=line.split(",",6);
-                if (f.length!=(weighted?5:4)) throw new IllegalArgumentException("Project material");
+            int limit=scoped && i==1+HubReactorChain.REACTOR.ordinal() ? HubReactorMaterial.TOTAL_LIMIT : HubReactorMaterial.LIMIT;
+            var encoded=parts[i].split(";",limit+1);
+            if (encoded.length>limit) throw new IllegalArgumentException("Project material limit");
+            for (var line:encoded) {
+                var f=line.split(",",8);
+                if (f.length!=(scoped?7:weighted?5:4)) throw new IllegalArgumentException("Project material");
                 int weight=weighted?Integer.parseInt(f[4]):HubReactorMaterial.defaultWeight(f[0]);
-                rows.add(new HubReactorMaterial(f[0],f[1],Integer.parseInt(f[2]),Integer.parseInt(f[3]),weight));
+                rows.add(new HubReactorMaterial(f[0],f[1],Integer.parseInt(f[2]),Integer.parseInt(f[3]),weight,
+                        scoped?Integer.parseInt(f[5]):-1,scoped?Integer.parseInt(f[6]):-1));
             }
             bills.add(rows);
         }
@@ -241,8 +266,8 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
             var next = bill(active.project);
             for (var phase : HubReactorPhase.ALL) {
                 if (phase.ordinal() >= current) break;
-                var previous = active.rows.stream().filter(r -> HubReactorPhase.of(r.id()) == phase).toList();
-                if (!previous.equals(next.stream().filter(r -> HubReactorPhase.of(r.id()) == phase).toList()))
+                var previous = active.rows.stream().filter(r -> r.phase() == phase).toList();
+                if (!previous.equals(next.stream().filter(r -> r.phase() == phase).toList()))
                     return phase.label() + " · этап уже завершён";
             }
         }
@@ -264,7 +289,7 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
         for (var r:after) left+=(long)r.normal()+r.expert();
         for (int i=0;i<before.size();i++) {
             var old=before.get(i);
-            int next=HubReactorMaterial.index(after,old.id());
+            int next=HubReactorMaterial.index(after,old.ledgerKey());
             for (int side=0;side<2;side++) {
                 int n=total.applyAsInt(side,i);
                 if (n==0) continue;

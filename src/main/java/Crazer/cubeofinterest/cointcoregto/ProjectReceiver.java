@@ -440,7 +440,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                 State state=authorization!=null ? (waiting ? State.WAITING : State.ACTIVE)
                         : reason.isEmpty() ? State.PAUSED : State.BLOCKED;
                 manifest=new Manifest(state,series.tier(),series.parcels().stream()
-                        .map(p->new Pending(p.actual(),p.left(),p.rate(),p.requirement().weight())).toList());
+                        .map(p->new Pending(p.actual(),p.left(),p.rate(),p.requirement().weight(),p.requirement().minTier())).toList());
                 blocked=switch (state) {
                     case PAUSED -> pauseReason.isEmpty()?"Серия приостановлена.":pauseReason;
                     case BLOCKED -> reason;
@@ -474,7 +474,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                     int left=plan.remaining(side,i);
                     var l=line(grid,m,plan.site.id(),q==null?left:Math.min(left,q.left()));
                     lines.add(l);
-                    rows.add(new Row(l.actual,l.left,l.stock,false,daily?q:null,m.weight()));
+                    rows.add(new Row(l.actual,l.left,l.stock,false,daily?q:null,m.weight(),m.minTier()));
                 }
                 var cargo=core.expeditions.panel(player.getUUID());
                 if (cargo!=null && cargo.phase()==HubReactorExpedition.Phase.LOAD) {
@@ -482,7 +482,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                         var m=cargo.rules().bill(cargo.route()).get(i);
                         var l=line(grid,m,cargo.mission(),cargo.remaining(plan.site.demo(),side,i));
                         lines.add(l);
-                        rows.add(new Row(l.actual,l.left,l.stock,true,null,m.weight()));
+                        rows.add(new Row(l.actual,l.left,l.stock,true,null,m.weight(),m.minTier()));
                     }
                 }
             }
@@ -529,6 +529,8 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             for (var load:request.loads()) {
                 if (load.index()>=session.lines.size()) return "Проверь строку.";
                 var line=session.lines.get(load.index());
+                if (!session.tier.supports(line.requirement.minTier()))
+                    return ZenithTier.upgradeHint(line.requirement.minTier());
                 if (!seen.add(line.actual)) return "Один ресурс можно выбрать только один раз за рейс.";
                 if (load.perFlight()>session.tier.capacity(line.actual)) return "Превышена вместимость секции.";
                 if (load.amount()>line.left || load.perFlight()>line.stock) return "Проверь квоту и наличие груза.";
@@ -670,7 +672,8 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                 }
                 if (n>0) {
                     var op=new HubReactorPlan.Delivery(UUID.randomUUID(),parcel.target(),player.getUUID(),core.settings.node(),
-                            parcel.actual(),n,author,parcel.requirement().id(),parcel.requirement().tag(),true);
+                            parcel.actual(),n,author,parcel.requirement().ledgerKey(),parcel.requirement().tag(),true,
+                            trip.tier().ordinal());
                     transfers.add(new Transfer(key,op));
                 }
                 if (automatic && budget>0) budgeted.add(parcel.remainder(budget,0));

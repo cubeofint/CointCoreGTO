@@ -60,7 +60,7 @@ class ProjectReceiverTest {
     @Test void pausedSeriesAndPendingFlightLimitsRoundTrip() {
         var buf=new FriendlyByteBuf(Unpooled.buffer());
         var lines=List.of(new Pending("minecraft:iron_ingot",100000,10000,2),
-                new Pending("fluid@minecraft:water",50000000,4000000,3));
+                new Pending("fluid@minecraft:water",50000000,4000000,3,ZenithTier.UEV.ordinal()));
         try {
             for (var state:State.values()) {
                 var manifest=new Manifest(state,ZenithTier.UEV,lines);
@@ -71,6 +71,8 @@ class ProjectReceiverTest {
                 assertEquals(panel,Panel.decode(buf));
             }
             assertThrows(DecoderException.class,()->new Manifest(State.ACTIVE,ZenithTier.UHV,lines));
+            assertThrows(DecoderException.class,()->new Manifest(State.ACTIVE,ZenithTier.UEV,
+                    List.of(new Pending("minecraft:iron_ingot",2,1,1,ZenithTier.UIV.ordinal()))));
             assertThrows(DecoderException.class,()->new Pending("minecraft:iron_ingot",100,101));
             assertThrows(DecoderException.class,()->new Request(BlockPos.ZERO,UUID.randomUUID(),RESUME,1));
         } finally {buf.release();}
@@ -130,7 +132,13 @@ class ProjectReceiverTest {
     @Test void quotesBoundedByAvailableStockAndRemainingTarget() {
         var token=UUID.randomUUID();
         var pos=new BlockPos(-37,54,10);
-        var a=new Row("fluid@minecraft:water",50000000,Long.MAX_VALUE,false,null,43);
+        var a=new Row("fluid@minecraft:water",50000000,Long.MAX_VALUE,false,null,43,ZenithTier.UHV.ordinal());
+        assertTrue(a.locked(ZenithTier.LUV));
+        assertFalse(a.locked(ZenithTier.UHV));
+        assertFalse(a.locked(ZenithTier.MAX));
+        for (int tier: List.of(-2,9,127))
+            assertThrows(DecoderException.class,()->new Row(a.id(),50,1,false,null,1,tier));
+        assertThrows(DecoderException.class,()->new Row(a.id(),50,1,false,null,1025,0));
         assertThrows(DecoderException.class,()->new Row(a.id(),50,1,false,null,0));
         assertThrows(DecoderException.class,()->new Pending(a.id(),50,1,1025));
         var b=new Row("cointcoregto:project/matrix",1000000,500,true);

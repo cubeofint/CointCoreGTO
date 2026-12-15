@@ -1,7 +1,9 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Each game node supplies its own half, without transferring items. */
@@ -61,7 +63,11 @@ public final class HubReactorPlan {
     }
 
     record Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author,
-                    String requirement, String tag, boolean network) {
+                    String requirement, String tag, boolean network, int flightTier) {
+        Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author,
+                String requirement, String tag, boolean network) {
+            this(id,project,player,node,item,amount,author,requirement,tag,network,network?0:-1);
+        }
         Delivery(UUID id, UUID project, UUID player, String node, String item, int amount, Author author,
                 String requirement, String tag) {
             this(id,project,player,node,item,amount,author,requirement,tag,false);
@@ -73,10 +79,13 @@ public final class HubReactorPlan {
             this(id, project, player, node, item, amount, Author.UNKNOWN);
         }
         Delivery {
-            if (!HubReactorMaterial.resource(item) || !HubReactorMaterial.resource(requirement)
+            String resource=HubReactorMaterial.ledgerResource(requirement);
+            if (network ? flightTier<0 || flightTier>=HubReactorPhase.ALL.size() : flightTier!=-1)
+                throw new IllegalArgumentException("Invalid freight tier");
+            if (!HubReactorMaterial.resource(item) || !HubReactorMaterial.resource(resource)
                     || !tag.isEmpty() && !HubReactorMaterial.valid(tag)
-                    || (HubReactorMaterial.liquid(item) || HubReactorMaterial.liquid(requirement))
-                        && (!network || !item.equals(requirement) || !tag.isEmpty()))
+                    || (HubReactorMaterial.liquid(item) || HubReactorMaterial.liquid(resource))
+                        && (!network || !item.equals(resource) || !tag.isEmpty()))
                 throw new IllegalArgumentException("Invalid receipt item");
             if (amount < 1 || amount > (network ? HubReactorRules.CAP : 64) || node.isBlank())
                 throw new IllegalArgumentException("Invalid delivery");
@@ -84,7 +93,13 @@ public final class HubReactorPlan {
         // The game thread checked the actual stack against the tag. Recheck that exact rule under the SQL lock.
         int index(List<HubReactorMaterial> rows) {
             int i=HubReactorMaterial.index(rows,requirement);
-            return i>=0 && rows.get(i).id().equals(requirement) && rows.get(i).tag().equals(tag) ? i : -1;
+            return i>=0 && rows.get(i).ledgerKey().equals(requirement) && rows.get(i).tag().equals(tag) ? i : -1;
+        }
+        // Before requirement IDs, a receipt could store the physical item (e.g. the other steel plate).
+        // A phase-qualified request must never match that same item in another phase.
+        boolean matchesReceipt(String stored) {
+            return requirement.equals(stored)
+                    || requirement.equals(HubReactorMaterial.ledgerResource(requirement)) && item.equals(stored);
         }
     }
 
@@ -102,6 +117,7 @@ public final class HubReactorPlan {
     HubReactorLaunch launch;
     private final String[] nodes;
     final List<HubReactorMaterial> rows;
+    private final Map<String,Integer> ledgerIndices = new HashMap<>();
     private final int[][] amounts;
 
     HubReactorPlan(Site site, String normal, String expert) {
@@ -116,6 +132,10 @@ public final class HubReactorPlan {
         this.run = previous == null ? site.id() : previous.run;
         this.project = previous == null ? HubReactorChain.REACTOR : previous.project.next();
         this.rows = rules.bill(project);
+        for (int i=0;i<rows.size();i++) {
+            if (ledgerIndices.put(rows.get(i).ledgerKey(),i)!=null)
+                throw new IllegalArgumentException("Duplicate project receipt key");
+        }
         this.amounts = new int[2][rows.size()];
         this.nodes = new String[]{normal, expert};
     }
@@ -177,13 +197,17 @@ public final class HubReactorPlan {
     }
 
     int total(int side, int i) { return amounts[side][i]; }
-    int index(String id) { return HubReactorMaterial.index(rows,id); }
+    int index(String id) {
+        Integer i=ledgerIndices.get(id);
+        if (i==null && HubReactorMaterial.OTHER_STEEL.equals(id)) i=ledgerIndices.get(HubReactorMaterial.STEEL);
+        return i==null ? -1 : i;
+    }
     int total(int side, Material mat) { return total(side,index(mat.ids.get(0))); }
     int goal(Material mat) { return goal(0,mat); }
     int goal(int side, Material mat) { return rules.goal(project,mat,side); }
     boolean phased() { return project == HubReactorChain.REACTOR && rules.phased(); }
     int phase() { return phased() ? HubReactorPhase.active(rows, this::total) : -1; }
-    boolean open(int i) { return !phased() || HubReactorPhase.of(rows.get(i).id()).ordinal() == phase(); }
+    boolean open(int i) { return !phased() || rows.get(i).phase().ordinal() == phase(); }
     int acceptable(int side, int i) { return open(i) ? remaining(side,i) : 0; }
     int remaining(int side, int i) { return rows.get(i).goal(side)-total(side,i); }
     int remaining(int side, Material mat) { return remaining(side,index(mat.ids.get(0))); }
@@ -202,7 +226,7 @@ public final class HubReactorPlan {
     int accept(Delivery delivery,int allowance) {
         if (!site.id().equals(delivery.project())) throw new IllegalArgumentException("Different project");
         int i=delivery.index(rows);
-        if (site.paused() || i<0 || !open(i)) return 0;
+        if (site.paused() || i<0 || !open(i) || delivery.flightTier()<rows.get(i).minTier()) return 0;
         int take=Math.min(allowance,Math.min(delivery.amount(),remaining(side(delivery.node()),i)));
         credit(delivery.node(),i,take);
         return take;
