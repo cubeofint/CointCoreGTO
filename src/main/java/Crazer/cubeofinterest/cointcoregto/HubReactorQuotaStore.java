@@ -33,6 +33,10 @@ final class HubReactorQuotaStore {
             if (!r.next()) throw new SQLException("Missing database clock");
             day=r.getInt(1);
         }
+        return counters(db,plan,node,day,op);
+    }
+
+    static HubReactorQuota counters(Connection db,HubReactorPlan plan,String node,int day,Delivery op) throws SQLException {
         var result=new HubReactorQuota(plan.site.id(),node,day);
         String where=op==null ? "" : " AND item_id=? AND actor IN (?,?) FOR UPDATE";
         try (var q=db.prepareStatement("""

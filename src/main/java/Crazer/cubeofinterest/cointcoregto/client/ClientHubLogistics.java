@@ -6,6 +6,8 @@ import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
 import Crazer.cubeofinterest.cointcoregto.HubReactorReplay;
 import Crazer.cubeofinterest.cointcoregto.HubReactorReplayNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
+import Crazer.cubeofinterest.cointcoregto.HubReactorZenith;
+import Crazer.cubeofinterest.cointcoregto.HubReactorZenithNetwork;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -41,9 +43,10 @@ public final class ClientHubLogistics extends Screen {
     private int ticks,filter=-1,offset;
     private int x,y,w,h,mapW,mapH,table,stride,visible;
     private long selected,received;
-    private boolean build,buildSupported,history,historySupported;
+    private boolean build,buildSupported,history,historySupported,zenith,zenithSupported;
     private final ClientLogisticsBuild construction=new ClientLogisticsBuild();
     private final ClientLogisticsReplay replay;
+    private final ClientLogisticsZenith zenithView;
 
     ClientHubLogistics(Screen parent,Connection connection,UUID window) {
         super(Component.literal("Орбитальная логистика"));
@@ -51,6 +54,7 @@ public final class ClientHubLogistics extends Screen {
         this.connection=connection;
         this.window=window;
         replay=new ClientLogisticsReplay(window);
+        zenithView=new ClientLogisticsZenith(window);
     }
 
     public static void receive(Connection from,UUID token,Panel data) {
@@ -96,12 +100,30 @@ public final class ClientHubLogistics extends Screen {
             s.replay.receive(serial,shifts,clip,failed);
     }
 
+    public static void receiveZenith(Connection from,UUID window,int serial,HubReactorZenith.Panel panel) {
+        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.zenith && s.zenithSupported
+                && from==s.connection && from==ClientHub.connection() && from.isConnected() && s.window.equals(window))
+            s.zenithView.receive(serial,panel);
+    }
+
+    void showZenith() {
+        if (!zenithSupported || zenith) return;
+        if (history) replay.close();
+        construction.close();
+        history=build=false;
+        zenith=true;
+        request();
+        zenithView.open();
+    }
+
     private void showHistory(long start) {
         if (!historySupported) return;
         if (history) {
             replay.back();
             return;
         }
+        if (zenith) zenithView.close();
+        zenith=false;
         construction.close();
         history=build=true;
         request();
@@ -109,7 +131,9 @@ public final class ClientHubLogistics extends Screen {
     }
 
     void showBuild(boolean enabled) {
-        if (build==enabled && !history || enabled && !buildSupported) return;
+        if (build==enabled && !history && !zenith || enabled && !buildSupported) return;
+        if (zenith) zenithView.close();
+        zenith=false;
         if (history) replay.close();
         history=false;
         build=enabled;
@@ -148,16 +172,24 @@ public final class ClientHubLogistics extends Screen {
         if (!buildSupported) build=false;
         historySupported=buildSupported && HubReactorReplayNetwork.supported(connection);
         if (!historySupported) history=false;
+        zenithSupported=buildSupported && HubReactorZenithNetwork.supported(connection);
+        if (!zenithSupported && zenith) {
+            zenithView.close();
+            zenith=false;
+        }
         construction.layout(x,y,w,h);
         replay.layout(x+10,y+34,w-20,h-44);
+        zenithView.layout(x+10,y+34,w-20,h-44);
         request();
     }
 
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void removed() { construction.close(); replay.close(); super.removed(); }
+    @Override public void removed() { construction.close(); replay.close(); zenithView.close(); super.removed(); }
     @Override public void onClose() {
         if (history) {
             if (!replay.back()) showBuild(true);
+        } else if (zenith) {
+            if (!zenithView.back()) showBuild(false);
         } else Minecraft.getInstance().setScreen(parent);
     }
     @Override public void tick() {
@@ -166,6 +198,7 @@ public final class ClientHubLogistics extends Screen {
             return;
         }
         if (++ticks%(history?100:10)==0) request();
+        if (zenith) zenithView.tick();
     }
 
     private void scroll(int by) { offset=Math.max(0,Math.min(offset+by,rows.size()-visible)); }
@@ -178,10 +211,12 @@ public final class ClientHubLogistics extends Screen {
     private boolean compact() { return w<450; }
     private boolean showTitle() { return w>=(historySupported?560:500); }
     private int tabs() { return x+(showTitle()?154:35); }
-    private int freightWidth() { return compact()?54:78; }
+    private int freightWidth() { return zenithSupported && w<360?42:compact()?54:78; }
     private int buildWidth() { return compact()?86:105; }
     private int historyLeft() { return tabs()+freightWidth()+buildWidth()+6; }
-    private int historyWidth() { return compact()?58:70; }
+    private int historyWidth() { return zenithSupported && w<360?52:compact()?58:70; }
+    private int zenithLeft() { return historyLeft()+(historySupported?historyWidth()+3:0); }
+    private int zenithWidth() { return w<360?42:compact()?52:65; }
     private int cell() { return compact()?41:53; }
     private int chips() { return x+w-9-3*cell(); }
     private int up() { return chips()-(compact()?38:49); }
@@ -205,7 +240,9 @@ public final class ClientHubLogistics extends Screen {
             if (inside(mx,my,tabs(),y+6,freightWidth(),21)) { showBuild(false); return true; }
             if (inside(mx,my,tabs()+freightWidth()+3,y+6,buildWidth(),21)) { showBuild(true); return true; }
             if (historySupported && inside(mx,my,historyLeft(),y+6,historyWidth(),21)) { showHistory(0); return true; }
+            if (zenithSupported && inside(mx,my,zenithLeft(),y+6,zenithWidth(),21)) { showZenith(); return true; }
         }
+        if (zenith) return zenithView.click(mx,my);
         if (history) return replay.click(mx,my);
         if (build) return construction.click(mx,my,connection);
         if (inside(mx,my,chips(),table-23,cell()*3,18)) {
@@ -227,6 +264,7 @@ public final class ClientHubLogistics extends Screen {
     }
     @Override public boolean mouseScrolled(double mx,double my,double delta) {
         if (delta==0) return false;
+        if (zenith) return zenithView.scroll(mx,my,delta);
         if (history) return replay.scroll(mx,my,delta);
         if (build) return construction.scroll(mx,my,delta);
         scroll(delta>0?-1:1);
@@ -242,6 +280,7 @@ public final class ClientHubLogistics extends Screen {
         return super.mouseReleased(mx,my,button);
     }
     @Override public boolean keyPressed(int key,int scan,int mods) {
+        if (zenith) return zenithView.key(key) || super.keyPressed(key,scan,mods);
         if (history && replay.key(key)) return true;
         if (build) return super.keyPressed(key,scan,mods);
         if (key==265 || key==264) {
@@ -280,10 +319,12 @@ public final class ClientHubLogistics extends Screen {
         return Integer.toString(c.amount()).replaceAll("(?<=\\d)(?=(\\d{3})+$)"," ")
                 +(HubReactorMaterial.liquid(c.resource())?" мБ":" шт.");
     }
-    private ItemStack icon(Cargo c) { return icons.computeIfAbsent(c.resource(),ClientHubReactorCatalog::icon); }
-    private String material(Cargo c) {
-        return names.computeIfAbsent(c.resource(),id->{
-            String name=ClientHubReactorCatalog.name(new HubReactorMaterial(id,"",1,1),icon(c));
+    private ItemStack icon(Cargo c) { return icon(c.resource()); }
+    ItemStack icon(String resource) { return icons.computeIfAbsent(resource,ClientHubReactorCatalog::icon); }
+    private String material(Cargo c) { return material(c.resource()); }
+    String material(String resource) {
+        return names.computeIfAbsent(resource,id->{
+            String name=ClientHubReactorCatalog.name(new HubReactorMaterial(id,"",1,1),icon(id));
             return name.endsWith(" · мБ")?name.substring(0,name.length()-5):name;
         });
     }
@@ -317,12 +358,14 @@ public final class ClientHubLogistics extends Screen {
         if (buildSupported) {
             if (showTitle()) text(g,"Диспетчерская",x+37,y+12,110,PAPER,0,true);
             int l=tabs(),r=l+freightWidth()+3;
-            button(g,l,y+6,freightWidth(),21,compact()?"Грузы":"Поставки",build?MUTED:CYAN,inside(mx,my,l,y+6,freightWidth(),21));
+            button(g,l,y+6,freightWidth(),21,compact()?"Грузы":"Поставки",build || zenith?MUTED:CYAN,inside(mx,my,l,y+6,freightWidth(),21));
             button(g,r,y+6,buildWidth(),21,"Строительство",build && !history?CYAN:MUTED,inside(mx,my,r,y+6,buildWidth(),21));
             if (historySupported) button(g,historyLeft(),y+6,historyWidth(),21,"История",history?CYAN:MUTED,
                     inside(mx,my,historyLeft(),y+6,historyWidth(),21));
-            int start=history?historyLeft():build?r:l;
-            g.fill(start+2,y+26,start+(history?historyWidth():build?buildWidth():freightWidth())-2,y+27,CYAN);
+            if (zenithSupported) button(g,zenithLeft(),y+6,zenithWidth(),21,"Зенит",zenith?CYAN:MUTED,
+                    inside(mx,my,zenithLeft(),y+6,zenithWidth(),21));
+            int start=zenith?zenithLeft():history?historyLeft():build?r:l;
+            g.fill(start+2,y+26,start+(zenith?zenithWidth():history?historyWidth():build?buildWidth():freightWidth())-2,y+27,CYAN);
             if (history) {
                 replay.render(this,g,mx,my,now);
                 return;
@@ -333,16 +376,23 @@ public final class ClientHubLogistics extends Screen {
             if (w<360) status=live?"В сети":status.equals("Соединение")?"Поиск":"Нет связи";
         }
         int number=font.width(Component.literal(status).withStyle(ClientHubTabFonts.body()));
-        if (historySupported && x+w-55-number<historyLeft()+historyWidth()) {
+        int tabEnd=zenithSupported?zenithLeft()+zenithWidth():historySupported?historyLeft()+historyWidth():x;
+        if (x+w-55-number<tabEnd) {
             status="";
             number=0;
         }
         int lx=x+w-39-number;
         int dot=live?GREEN:GOLD;
         if (!buildSupported) text(g,title.getString(),x+37,y+12,lx-x-56,PAPER,0,true);
-        box(g,lx-12,y+13,7,7,(live?0x405cfbc2:0x45ffbc66));
-        g.fill(lx-10,y+15,lx-7,y+18,dot);
-        label(g,status,lx,y+12,number+1,dot);
+        if (lx-14>=tabEnd) {
+            box(g,lx-12,y+13,7,7,(live?0x405cfbc2:0x45ffbc66));
+            g.fill(lx-10,y+15,lx-7,y+18,dot);
+            label(g,status,lx,y+12,number+1,dot);
+        }
+        if (zenith) {
+            zenithView.render(this,g,mx,my,now,panel,age,live);
+            return;
+        }
         if (build) {
             construction.render(this,g,mx,my,now);
             return;

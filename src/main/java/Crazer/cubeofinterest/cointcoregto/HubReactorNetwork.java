@@ -439,6 +439,7 @@ public final class HubReactorNetwork {
         long nextStats;
         long nextDispatch;
         long nextReplay;
+        long nextZenith;
         long nextVote;
         boolean voting;
         long nextExpedition;
@@ -488,6 +489,16 @@ public final class HubReactorNetwork {
                 w.nextDispatch=tick+10;
                 w.expires=tick+400;
             }
+            return true;
+        }
+
+        boolean zenith(ServerPlayer player,HubReactor core,UUID token) {
+            if (!dispatch(player,core,token,false)) return false;
+            var w=windows.get(player);
+            long tick=core.clock();
+            if (w.nextZenith>tick+20) return false;
+            w.nextZenith=Math.max(tick,w.nextZenith)+10;
+            w.expires=tick+400;
             return true;
         }
 

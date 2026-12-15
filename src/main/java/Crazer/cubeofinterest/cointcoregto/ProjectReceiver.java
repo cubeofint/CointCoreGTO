@@ -50,7 +50,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
     @Override public BlockEntity newBlockEntity(BlockPos pos,BlockState state) { return new Device(pos,state); }
     @Override public void setPlacedBy(Level level,BlockPos pos,BlockState state,LivingEntity placer,ItemStack stack) {
         if (placer instanceof ServerPlayer player && level.getBlockEntity(pos) instanceof Device device) {
-            device.owner=player.getUUID();
+            device.setOwner(player.getUUID());
             device.node.setOwningPlayer(player);
             device.setChanged();
         }
@@ -109,6 +109,10 @@ public final class ProjectReceiver extends Block implements EntityBlock {
 
     static final class Device extends BlockEntity implements IInWorldGridNodeHost, IActionHost {
         private UUID owner;
+        private boolean loaded;
+        private ZenithTier inspectedTier;
+        // For the owner overview only. No expired order or permission is retained.
+        private String lastClosure;
         private long flightEnd;
         private ZenithTier airborne=ZenithTier.LUV;
         private int inFlight=1;
@@ -144,9 +148,43 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             return level==null ? 0 : (int)Math.max(0,Math.min(airborne.ticks(),flightEnd-level.getGameTime()));
         }
 
+        boolean visibleTo(ServerPlayer player) {
+            return loaded && !isRemoved() && player.getUUID().equals(owner)
+                    && level instanceof ServerLevel world && world.getServer()==player.server
+                    && ZenithDiagnostics.loadedAt(world,worldPosition)==this;
+        }
+
+        int diagnosticPriority() {
+            if (series!=null) return authorization==null || waiting ? 0 : 1;
+            return flightTicks()>0 ? 2 : 3;
+        }
+
+        // Never run checkAuthorization, schedule a tick or rescan module towers for an overview.
+        // The tier is the order's requirement or the last actual controller inspection.
+        HubReactorZenith.Port diagnostic(ServerPlayer player,HubReactor core,HubReactorPlan.Author author) {
+            int ticks=flightTicks();
+            var tier=ticks>0 ? airborne : series!=null ? series.tier() : inspectedTier;
+            var parcels=series==null ? List.<HubReactorZenith.Parcel>of() : series.parcels().stream()
+                    .map(p->new HubReactorZenith.Parcel(p.actual(),p.left(),p.rate())).toList();
+            var advice=ZenithDiagnostics.inspect(player,core,author,this,node,series,lastClosure,waiting,ticks);
+            return new HubReactorZenith.Port(ZenithDiagnostics.dimension(this),
+                    worldPosition.getX(),worldPosition.getY(),worldPosition.getZ(),tier==null?"—":tier.label(),
+                    advice.status(),advice.reason(),ticks,parcels);
+        }
+
+        String pausedFor(ServerPlayer player,IGrid grid,ZenithMachine machine) {
+            if (authorization==null) return pauseReason.isEmpty()?"Серия приостановлена.":pauseReason;
+            if (authorization.playerId!=player.getId() || player.hasDisconnected() || player.level()!=level
+                    || !player.isAlive() || player.isRemoved() || player.gameMode.getGameModeForPlayer()!=GameType.SURVIVAL)
+                return "Владелец вышел, сменил измерение или режим.";
+            if (authorization.grid!=grid || authorization.machine!=machine) return "Сеть или контроллер изменились.";
+            return "";
+        }
+
         // This is a visual and launch cooldown only. The existing receipt is the sole source
         // of credit and refunds, even when the structure unloads or breaks during the ascent.
         private void launch(ZenithTier tier,int loads) {
+            lastClosure=null;
             airborne=tier;
             inFlight=loads;
             flightEnd=level.getGameTime()+tier.ticks();
@@ -180,8 +218,26 @@ public final class ProjectReceiver extends Block implements EntityBlock {
         @Override public void onLoad() {
             super.onLoad();
             if (level!=null && !level.isClientSide && !node.isReady()) node.create(level,worldPosition);
+            if (level instanceof ServerLevel world) {
+                loaded=true;
+                ZenithDiagnostics.track(world,owner,this);
+            }
+        }
+        private void setOwner(UUID next) {
+            if (Objects.equals(owner,next)) return;
+            if (loaded && level instanceof ServerLevel world) {
+                ZenithDiagnostics.untrack(world,owner,this);
+                ZenithDiagnostics.track(world,next,this);
+            }
+            owner=next;
+            inspectedTier=null;
+            lastClosure=null;
         }
         private void detach() {
+            if (loaded && level instanceof ServerLevel world) ZenithDiagnostics.untrack(world,owner,this);
+            loaded=false;
+            inspectedTier=null;
+            lastClosure=null;
             pause("Приёмник был выгружен.");
             sessions.clear();
             if (node.isReady()) node.destroy();
@@ -200,7 +256,9 @@ public final class ProjectReceiver extends Block implements EntityBlock {
         }
         @Override public void load(CompoundTag tag) {
             super.load(tag);
-            owner=tag.hasUUID("Owner")?tag.getUUID("Owner"):null;
+            setOwner(tag.hasUUID("Owner")?tag.getUUID("Owner"):null);
+            inspectedTier=null;
+            lastClosure=null;
             handleUpdateTag(tag);
             series=null;
             authorization=null;
@@ -224,7 +282,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                     && team.getMembers().contains(player.getUUID());
         }
 
-        private static AEKey key(String id) {
+        static AEKey key(String id) {
             var name=ResourceLocation.tryParse(HubReactorMaterial.registryId(id));
             if (name==null) return null;
             if (HubReactorMaterial.liquid(id)) {
@@ -318,6 +376,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             var zenith=zenith();
             var parts=zenith!=null && zenith.isFormed() ? zenith.inspectModules() : null;
             var tier=parts==null ? null : ZenithTier.at(parts.tierIndex());
+            inspectedTier=tier;
             boolean isOwner=owner.equals(player.getUUID());
             var grid=node.isOnline()?node.getGrid():null;
             checkAuthorization(player.serverLevel(),zenith,tier,grid);
@@ -532,6 +591,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             try {
                 var machine=zenith();
                 var tier=machine!=null && machine.isFormed()?ZenithTier.at(machine.tierIndex()):null;
+                inspectedTier=tier;
                 checkAuthorization(world,machine,tier,node.isOnline()?node.getGrid():null);
                 if (authorization==null) return;
                 var player=world.getServer().getPlayerList().getPlayer(owner);
@@ -604,6 +664,8 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             if (transfers.isEmpty()) {
                 if (budgeted.isEmpty()) {
                     clearSeries();
+                    var stopped=ZenithDiagnostics.checkCargo(player,core,author,trip,null);
+                    lastClosure=stopped==null?null:stopped.reason();
                     return "Квоты закрыты или проект изменился.";
                 }
                 if (!budgeted.equals(trip.parcels())) {

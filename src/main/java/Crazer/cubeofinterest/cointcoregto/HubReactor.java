@@ -456,6 +456,11 @@ public final class HubReactor {
 
     Author contributor(ServerPlayer player) {
         if (settings.lobby() || progress==null || progress.site.demo() || progress.complete()) return null;
+        return currentAuthor(player);
+    }
+
+    Author currentAuthor(ServerPlayer player) {
+        if (settings.lobby()) return null;
         try {
             return HubReactorTeams.capture(player);
         } catch (RuntimeException | LinkageError error) {

@@ -19,6 +19,7 @@ final class HubReactorStore {
     final HubReactorDispatchStore dispatch;
     final HubReactorBuildStore construction;
     final HubReactorReplayStore replays;
+    final HubReactorZenithStore zenith;
     private final HubReactorNoticeStore notices;
     final HubReactorRulesStore rules;
     private boolean ready;
@@ -29,6 +30,7 @@ final class HubReactorStore {
         this.dispatch = new HubReactorDispatchStore(hub,connections,freight);
         this.construction = new HubReactorBuildStore(hub,connections);
         this.replays = new HubReactorReplayStore(hub,connections);
+        this.zenith = new HubReactorZenithStore(connections);
         this.notices = new HubReactorNoticeStore(hub);
         this.rules = new HubReactorRulesStore(this,hub);
         this.normal = normal;
@@ -94,6 +96,7 @@ final class HubReactorStore {
         }
         HubReactorExpeditionStore.initialize(db);
         freight.initialize(db);
+        HubReactorZenithStore.initialize(db);
         HubReactorRulesStore.initialize(db);
         HubReactorQuotaStore.initialize(db);
         ready = true;

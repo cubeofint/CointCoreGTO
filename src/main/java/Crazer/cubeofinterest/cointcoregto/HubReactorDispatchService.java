@@ -39,6 +39,30 @@ final class HubReactorDispatchService {
                 && core.views.dispatch(p,core,v.window(),false);
     }
 
+    void zenith(ServerPlayer player,HubReactorZenithNetwork.Query q) {
+        if (!core.views.zenith(player,core,q.window())) return;
+        var plan=core.progress();
+        var id=player.getUUID();
+        String node=core.settings.lobby()?null:core.settings.node();
+        var author=core.currentAuthor(player);
+        if (!core.fresh()) {
+            HubReactorZenithNetwork.send(player,q,null);
+            return;
+        }
+        core.history.read(()->core.store.zenith.read(plan,node,id,author,q.before()),data->{
+            if (player.isRemoved() || !player.connection.connection.isConnected()
+                    || core.server.getPlayerList().getPlayer(id)!=player
+                    || !core.views.dispatch(player,core,q.window(),false)) return;
+            if (!core.fresh() || !java.util.Objects.equals(author,core.currentAuthor(player))) data=null;
+            if (data!=null && node!=null) {
+                var ports=ZenithDiagnostics.snapshot(player,core);
+                data=new HubReactorZenith.Panel(data.side(),data.team(),data.now(),data.demo(),data.teamsReady(),
+                        data.mine(),data.more(),data.goals(),ports);
+            }
+            HubReactorZenithNetwork.send(player,q,data);
+        });
+    }
+
     void tick() {
         long tick=core.clock();
         feed.publish();

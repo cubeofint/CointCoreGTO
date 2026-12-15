@@ -60,12 +60,19 @@ public final class HubReactorDispatchNetwork {
                         .writeVarLong(l.waiting()).writeBoolean(l.preview());
             }
             b.writeVarInt(panel.cargo().size());
-            for (Cargo c:panel.cargo()) {
-                b.writeVarLong(c.id()).writeByte(c.side());
-                b.writeEnum(c.project());
-                b.writeUtf(c.player(),32).writeUtf(c.team(),64).writeUtf(c.resource(),128)
-                        .writeVarInt(c.amount()).writeVarLong(c.time());
-            }
+            for (Cargo c:panel.cargo()) writeCargo(b,c);
+        }
+
+        static void writeCargo(FriendlyByteBuf b,Cargo c) {
+            b.writeVarLong(c.id()).writeByte(c.side());
+            b.writeEnum(c.project());
+            b.writeUtf(c.player(),32).writeUtf(c.team(),64).writeUtf(c.resource(),128)
+                    .writeVarInt(c.amount()).writeVarLong(c.time());
+        }
+
+        static Cargo readCargo(FriendlyByteBuf b) {
+            return new Cargo(b.readVarLong(),b.readUnsignedByte(),b.readEnum(HubReactorChain.class),
+                    b.readUtf(32),b.readUtf(64),b.readUtf(128),b.readVarInt(),b.readVarLong());
         }
 
         static Update decode(FriendlyByteBuf b) {
@@ -78,8 +85,7 @@ public final class HubReactorDispatchNetwork {
                 int count=b.readVarInt();
                 if (count<0 || count>MAX_ROWS) throw new DecoderException("Invalid freight count");
                 var rows=new ArrayList<Cargo>(count);
-                for (int i=0;i<count;i++) rows.add(new Cargo(b.readVarLong(),b.readUnsignedByte(),b.readEnum(HubReactorChain.class),
-                        b.readUtf(32),b.readUtf(64),b.readUtf(128),b.readVarInt(),b.readVarLong()));
+                for (int i=0;i<count;i++) rows.add(readCargo(b));
                 if (b.isReadable()) throw new DecoderException("Trailing dispatch data");
                 return new Update(window,new Panel(online,lanes[0],lanes[1],rows));
             } catch (IllegalArgumentException | IndexOutOfBoundsException error) {

@@ -66,7 +66,7 @@ final class HubReactorFreightStore {
         if (!eligible(plan, op, accepted)) return;
         String extra=teams?",team_name":"";
         try (var p = db.prepareStatement("INSERT INTO coint_gto_project_freight (run_id,stage_key,side,player_name,resource_id,accepted"
-                +extra+") VALUES (?,?,?,?,?,?"+(teams?",?":"")+")")) {
+                +extra+") VALUES (?,?,?,?,?,?"+(teams?",?":"")+")",java.sql.Statement.RETURN_GENERATED_KEYS)) {
             p.setString(1, plan.run.toString());
             p.setString(2, plan.project.key);
             p.setInt(3, plan.side(op.node()));
@@ -76,6 +76,10 @@ final class HubReactorFreightStore {
             p.setInt(6, accepted);
             if (teams) p.setString(7,op.author().teamName());
             p.executeUpdate();
+            try (var keys=p.getGeneratedKeys()) {
+                if (!keys.next() || keys.getLong(1)<=0) throw new SQLException("Missing freight sequence");
+                HubReactorZenithStore.record(db,plan,op,keys.getLong(1));
+            }
         }
     }
 

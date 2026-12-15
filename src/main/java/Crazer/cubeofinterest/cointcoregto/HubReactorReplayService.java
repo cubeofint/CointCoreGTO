@@ -53,7 +53,7 @@ final class HubReactorReplayService {
 
     void close() { reader.shutdownNow(); }
 
-    private <T> void read(Callable<T> action,Consumer<T> done) {
+    <T> void read(Callable<T> action,Consumer<T> done) {
         try {
             reader.execute(()->{
                 try {
@@ -62,7 +62,7 @@ final class HubReactorReplayService {
                 } catch (Exception ex) {
                     core.callback(()->{
                         if (core.clock()>=nextWarning) {
-                            LogManager.getLogger("CointCoreGTO:ConstructionHistory").warn("Cannot read construction history",ex);
+                            LogManager.getLogger("CointCoreGTO:ProjectHistory").warn("Cannot read project history",ex);
                             nextWarning=core.clock()+1200;
                         }
                         done.accept(null);

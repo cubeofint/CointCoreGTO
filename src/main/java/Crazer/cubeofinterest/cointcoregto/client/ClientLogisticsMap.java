@@ -23,6 +23,15 @@ final class ClientLogisticsMap {
     }
 
     static void draw(GuiGraphics g,int x,int y,int w,int h,long millis,float normal,float expert,int selected) {
+        draw(g,x,y,w,h,millis,normal,expert,selected,false);
+    }
+
+    static void track(GuiGraphics g,int x,int y,int w,int h,long millis,int side,float travel) {
+        draw(g,x,y,w,h,millis,side==0?travel:-1,side==1?travel:-1,side,true);
+    }
+
+    private static void draw(GuiGraphics g,int x,int y,int w,int h,long millis,float normal,float expert,int selected,
+                             boolean tracking) {
         if (w<64 || h<32) return;
         float time=(millis%3_600_000L)/1000f;
         int left=x+round(.16f*w), right=x+w-round(.16f*w), planets=y+round(.56f*h);
@@ -41,8 +50,8 @@ final class ClientLogisticsMap {
         var map=new ClientLogisticsMap(g,time);
         map.belt(right,planets,radius,true);
         map.station(hubX,hubY,size);
-        map.route(left,planets,radius,hubX,hubY,size,1,normal,AQUA,selected==0);
-        map.route(right,planets,radius,hubX,hubY,size,-1,expert,AMBER,selected==1);
+        map.route(left,planets,radius,hubX,hubY,size,1,normal,AQUA,selected==0,tracking);
+        map.route(right,planets,radius,hubX,hubY,size,-1,expert,AMBER,selected==1,tracking);
         g.flush();
     }
 
@@ -127,7 +136,8 @@ final class ClientLogisticsMap {
         }
     }
 
-    private void route(float px,float py,float r,float hubX,float hubY,float s,int dir,float progress,int tint,boolean selected) {
+    private void route(float px,float py,float r,float hubX,float hubY,float s,int dir,float progress,int tint,
+                       boolean selected,boolean tracking) {
         float x0=px+dir*r*.64f, x1=hubX-dir*s, y0=py-r*.80f;
         float arc=1.12f*s;
         boolean active=progress>=0;
@@ -137,7 +147,7 @@ final class ClientLogisticsMap {
             float t=i/44f, x=x0+(x1-x0)*t, y=y0+(hubY-y0)*t-4*arc*t*(1-t);
             boolean passed=active && t<=progress;
             if (passed || i%3!=0) {
-                int alpha=passed?255:(selected?183:117);
+                int alpha=passed?255:(selected?183:tracking?65:117);
                 line(lastX,lastY,x,y,selected?1.36f:1,alpha<<24|(tint&0xffffff));
             }
             lastX=x; lastY=y;
@@ -150,6 +160,10 @@ final class ClientLogisticsMap {
         float dx=(float)cos(angle), dy=(float)sin(angle);
         float k=min(1.3f,max(.68f,s/27f));
         art.glow(x,y,15*k,15*k,0x92000000|(tint&0xffffff));
+        if (tracking && selected) {
+            float radius=(11+.9f*(float)sin(time*4))*k;
+            for (int i=0;i<4;i++) art.ring(x,y,radius,radius,1,0,tint,time*.12f+i*.25f,.125f);
+        }
         if (progress<1) {
             float reach=(13+(float)sin(time*17))*k;
             line(x-dx*reach,y-dy*reach,x,y,3.6f*k,0x70000000|(tint&0xffffff));
