@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorNetwork;
+import Crazer.cubeofinterest.cointcoregto.HubReactorDispatchNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorRules;
 import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition;
 import Crazer.cubeofinterest.cointcoregto.HubReactorExpedition.Panel;
@@ -544,10 +545,12 @@ public final class ClientHubReactor extends Screen {
         String server = (view.demo() ? "Демо   /   " : "") + node;
         boolean hasGrid = overview && HubReactorGridNetwork.supported(connection);
         boolean hasFlight = overview && expeditionsAvailable();
-        if ((hasGrid || hasFlight) && w < 450) server = "";
+        boolean hasDispatch = overview && logisticsAvailable();
+        if ((hasGrid || hasFlight || hasDispatch) && (w < 450 || hasFlight && hasDispatch)) server = "";
         int cell = font.width(Component.literal(server).withStyle(ClientHubTabFonts.body()));
         int left = x + (detail ? 40 : 13);
-        int right = x+w-40-cell-(hasGrid ? gridWidth()+5 : 0)-(hasFlight ? flightWidth()+5 : 0);
+        int right = x+w-40-cell-(hasGrid ? gridWidth()+5 : 0)-(hasFlight ? flightWidth()+5 : 0)
+                -(hasDispatch ? logisticsWidth()+5 : 0);
         var name = Component.literal(detail ? view.project().title : title.getString()).withStyle(ClientHubTabFonts.heading());
         float factor = Math.min(1.32f,(right-left-6f)/Math.max(1,font.width(name)));
         g.pose().pushPose();
@@ -954,6 +957,10 @@ public final class ClientHubReactor extends Screen {
 
     private int gridWidth() { return w<450 ? 62 : 107; }
     private int flightWidth() { return w<450 ? 76 : 90; }
+    private int logisticsWidth() { return w<450 ? 62 : 83; }
+    private boolean logisticsAvailable() {
+        return directory!=null && directory.started() && HubReactorDispatchNetwork.supported(connection);
+    }
 
     private void initMap() {
         w = Math.min(570,width-12);
@@ -967,6 +974,11 @@ public final class ClientHubReactor extends Screen {
         if (HubReactorGridNetwork.supported(connection)) {
             button(end-gridWidth(),y+7,gridWidth(),20,w<450?"Энергия":"Энергосистема",this::openEnergy,-1);
             end-=gridWidth()+5;
+        }
+        if (logisticsAvailable()) {
+            button(end-logisticsWidth(),y+7,logisticsWidth(),20,"Логистика",()->
+                    Minecraft.getInstance().setScreen(new ClientHubLogistics(this,connection,directory.current().window())),-1);
+            end-=logisticsWidth()+5;
         }
         if (expeditionsAvailable())
             button(end-flightWidth(),y+7,flightWidth(),20,"Экспедиции",this::openExpedition,-1);

@@ -69,6 +69,7 @@ public final class HubReactor {
     final HubReactorGridService grid;
     final HubReactorExpeditionService expeditions;
     final HubReactorFreight freight;
+    final HubReactorDispatchService dispatch;
     private final HubReactorAnnouncements announcements = new HubReactorAnnouncements();
     HubReactorShift shift = HubReactorShift.at(System.currentTimeMillis());
     private long announcedShift = Long.MIN_VALUE;
@@ -81,6 +82,7 @@ public final class HubReactor {
         this.architect = settings.lobby() ? new HubReactorArchitect(this) : null;
         this.freight = settings.lobby() ? HubReactorFreight.get(server.overworld()) : null;
         this.store = new HubReactorStore(() -> HubStore.connect(cluster), settings.hub(), settings.defaultGame(), settings.expert());
+        this.dispatch = new HubReactorDispatchService(this);
         this.grid = new HubReactorGridService(this, new HubReactorGridStore(store));
         this.expeditions = new HubReactorExpeditionService(this,new HubReactorExpeditionStore(store));
     }
@@ -164,6 +166,7 @@ public final class HubReactor {
         announcements.tick(this);
         if (architect != null) architect.tick(changing);
         if (freight != null) freight.tick(this);
+        dispatch.tick();
         if (!fresh()) return;
         if (builder != null) {
             if (tick % 4 == 0 && !changing && shift.allows(progress) && !progress.site.gui() && !progress.site.paused())

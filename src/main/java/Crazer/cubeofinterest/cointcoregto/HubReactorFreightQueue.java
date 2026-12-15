@@ -12,7 +12,7 @@ final class HubReactorFreightQueue {
     private static final class Shipment {
         final Arrival first;
         final boolean preview;
-        long amount;
+        long amount, last;
         int other;
         long started;
 
@@ -20,9 +20,11 @@ final class HubReactorFreightQueue {
             this.first=first;
             this.preview=preview;
             amount=first.amount();
+            last=first.sequence();
         }
 
         void add(Arrival row) {
+            last=row.sequence();
             if (first.player().equals(row.player()) && first.resource().equals(row.resource())) {
                 amount=Math.addExact(amount,row.amount());
             } else if (other<Integer.MAX_VALUE) other++;
@@ -54,6 +56,19 @@ final class HubReactorFreightQueue {
     private long cursor=-1;
 
     long cursor() { return cursor; }
+
+    // Both endpoints are required: one crane cycle can contain several players' nonconsecutive
+    // receipts. Only IDs on the same side inside this interval are aboard this particular capsule.
+    HubReactorDispatch.Lane lane(int side,boolean dock,long now) {
+        if (!dock) return HubReactorDispatch.IDLE;
+        var lane=lanes[side];
+        var a=lane.active;
+        var next=lane.waiting.peekFirst();
+        long waiting=next!=null?next.first.sequence():cursor<0?0:cursor+1;
+        int elapsed=a==null?0:(int)Math.min(DURATION-1,Math.max(0,now-a.started));
+        if (a==null || a.preview) return new HubReactorDispatch.Lane(true,0,0,elapsed,waiting,a!=null);
+        return new HubReactorDispatch.Lane(true,a.first.sequence(),a.last,elapsed,waiting,false);
+    }
 
     void accept(List<Arrival> rows,long now) {
         boolean initial=cursor<0;

@@ -437,6 +437,7 @@ public final class HubReactorNetwork {
         long expires;
         long nextPoll;
         long nextStats;
+        long nextDispatch;
         long nextVote;
         boolean voting;
         long nextExpedition;
@@ -473,6 +474,20 @@ public final class HubReactorNetwork {
 
         void clean(long now) {
             windows.entrySet().removeIf(entry -> entry.getValue().expires <= now || entry.getKey().isRemoved());
+        }
+
+        boolean dispatch(ServerPlayer player,HubReactor service,UUID token,boolean renew) {
+            var w=windows.get(player);
+            long tick=service.clock();
+            if (w==null || w.expires<=tick || !w.token.equals(token)) return false;
+            var plan=service.progress();
+            if (plan==null || !plan.site.id().equals(w.project) || !plan.rules.equals(w.rules)) return false;
+            if (renew) {
+                if (tick<w.nextDispatch) return false;
+                w.nextDispatch=tick+10;
+                w.expires=tick+400;
+            }
+            return true;
         }
 
         private boolean supported(ServerPlayer player,HubReactorPlan plan) {

@@ -16,6 +16,7 @@ final class HubReactorStore {
     private final Connections connections;
     private final String hub, normal, expert;
     private final HubReactorFreightStore freight = new HubReactorFreightStore();
+    final HubReactorDispatchStore dispatch;
     private final HubReactorNoticeStore notices;
     final HubReactorRulesStore rules;
     private boolean ready;
@@ -23,6 +24,7 @@ final class HubReactorStore {
     HubReactorStore(Connections connections, String hub, String normal, String expert) {
         this.connections = connections;
         this.hub = hub;
+        this.dispatch = new HubReactorDispatchStore(hub,connections,freight);
         this.notices = new HubReactorNoticeStore(hub);
         this.rules = new HubReactorRulesStore(this,hub);
         this.normal = normal;
@@ -87,7 +89,7 @@ final class HubReactorStore {
                     """);
         }
         HubReactorExpeditionStore.initialize(db);
-        HubReactorFreightStore.initialize(db);
+        freight.initialize(db);
         HubReactorRulesStore.initialize(db);
         HubReactorQuotaStore.initialize(db);
         ready = true;
@@ -446,7 +448,7 @@ final class HubReactorStore {
                 p.setInt(7, accepted);
                 p.executeUpdate();
             }
-            HubReactorFreightStore.appendIfEligible(db, plan, op, accepted);
+            freight.appendIfEligible(db, plan, op, accepted);
             if (accepted > 0) {
                 try (var p = db.prepareStatement("""
                         INSERT INTO coint_gto_reactor_authors (operation_id, player_name, team_id, team_name)

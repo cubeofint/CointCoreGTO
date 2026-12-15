@@ -15,7 +15,9 @@ final class HubReactorFreightStore {
     private static final int PRUNE_BATCH = 2048;
     private long nextPrune = System.nanoTime();
 
-    static void initialize(Connection db) throws SQLException {
+    private boolean teams;
+
+    void initialize(Connection db) throws SQLException {
         try (var s = db.createStatement()) {
             s.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS coint_gto_project_freight (
@@ -24,6 +26,7 @@ final class HubReactorFreightStore {
                         stage_key VARCHAR(32) CHARACTER SET ascii NOT NULL,
                         side TINYINT NOT NULL,
                         player_name VARCHAR(32) CHARACTER SET utf8mb4 NOT NULL,
+                        team_name VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
                         resource_id VARCHAR(128) CHARACTER SET ascii NOT NULL,
                         accepted INT NOT NULL,
                         recorded_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -31,8 +34,26 @@ final class HubReactorFreightStore {
                         INDEX freight_expiry (recorded_at)
                     ) ENGINE=InnoDB
                     """);
+            // Optional display-only extension of the short-lived feed. Existing v7 writers
+            // omit this field. Do not require ALTER to keep accepting deliveries.
+            if (!hasTeams(db)) {
+                try {
+                    s.executeUpdate("ALTER TABLE coint_gto_project_freight ADD COLUMN team_name VARCHAR(64) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
+                } catch (SQLException e) {
+                    if (e.getErrorCode()!=1060 && e.getErrorCode()!=1142 && e.getErrorCode()!=1143) throw e;
+                }
+            }
+            teams=hasTeams(db);
         }
     }
+
+    private static boolean hasTeams(Connection db) throws SQLException {
+        try (var s=db.createStatement(); var r=s.executeQuery("SHOW COLUMNS FROM coint_gto_project_freight LIKE 'team_name'")) {
+            return r.next();
+        }
+    }
+
+    boolean teams() { return teams; }
 
     // Expedition IDs and any late deliveries belong to a different project.
     static boolean eligible(HubReactorPlan plan, HubReactorPlan.Delivery op, int accepted) {
@@ -41,12 +62,11 @@ final class HubReactorFreightStore {
 
     // Called after the unique ledger insert, under the run lock until commit. Within one run
     // a later sequence therefore cannot become visible ahead of an earlier uncommitted one.
-    static void appendIfEligible(Connection db, HubReactorPlan plan, HubReactorPlan.Delivery op, int accepted) throws SQLException {
+    void appendIfEligible(Connection db, HubReactorPlan plan, HubReactorPlan.Delivery op, int accepted) throws SQLException {
         if (!eligible(plan, op, accepted)) return;
-        try (var p = db.prepareStatement("""
-                INSERT INTO coint_gto_project_freight (run_id, stage_key, side, player_name, resource_id, accepted)
-                VALUES (?,?,?,?,?,?)
-                """)) {
+        String extra=teams?",team_name":"";
+        try (var p = db.prepareStatement("INSERT INTO coint_gto_project_freight (run_id,stage_key,side,player_name,resource_id,accepted"
+                +extra+") VALUES (?,?,?,?,?,?"+(teams?",?":"")+")")) {
             p.setString(1, plan.run.toString());
             p.setString(2, plan.project.key);
             p.setInt(3, plan.side(op.node()));
@@ -54,6 +74,7 @@ final class HubReactorFreightStore {
             // The ledger stores the rule's representative item, which can differ for tags.
             p.setString(5, op.item());
             p.setInt(6, accepted);
+            if (teams) p.setString(7,op.author().teamName());
             p.executeUpdate();
         }
     }
@@ -80,7 +101,7 @@ final class HubReactorFreightStore {
         return List.copyOf(result);
     }
 
-    private static HubReactorChain project(String key) throws SQLException {
+    static HubReactorChain project(String key) throws SQLException {
         for (var stage : HubReactorChain.ALL) if (stage.key.equals(key)) return stage;
         throw new SQLException("Unknown freight stage: " + key);
     }
