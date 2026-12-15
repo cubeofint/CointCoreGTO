@@ -43,11 +43,21 @@ class ProjectReceiverTest {
         var b=new Row("cointcoregto:project/matrix",1000000,500,true);
         assertEquals(50000000,a.limit());
         assertEquals(500,b.limit());
-        var panel=new Panel(pos,token,"Реактор",0,List.of(a,b),"",false,a.id(),1000000);
+        var panel=new Panel(pos,token,"Реактор",0,List.of(a,b),"",false,a.id(),1000000,-1);
+        assertFalse(panel.zenith());
         var buf=new FriendlyByteBuf(Unpooled.buffer());
         try {
             panel.encode(buf);
             assertEquals(panel,Panel.decode(buf));
+            for (int time : List.of(0,1,FLIGHT_TICKS)) {
+                var zenith=new Panel(pos,token,"Реактор",0,List.of(a,b),"",time==0,"",0,time);
+                assertTrue(zenith.zenith());
+                zenith.encode(buf);
+                assertEquals(zenith,Panel.decode(buf));
+            }
+            for (int time : List.of(-2,FLIGHT_TICKS+1))
+                assertThrows(DecoderException.class,()->new Panel(pos,token,"",0,List.of(),"",false,"",0,time));
+            assertThrows(DecoderException.class,()->new Panel(pos,token,"",0,List.of(),"",true,"",0,1));
             for (int action:List.of(REFRESH,RETURN,0,23)) {
                 var request=new Request(pos,token,action,action<0?0:50000000);
                 request.encode(buf);

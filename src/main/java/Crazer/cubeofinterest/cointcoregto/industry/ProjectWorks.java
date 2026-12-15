@@ -120,6 +120,7 @@ public enum ProjectWorks {
 
     public static void registerMachines(GTRegistrate registry) {
         for (var works : values()) works.register(registry);
+        ZenithMachine.register(registry);
     }
 
     private void register(GTRegistrate registry) {

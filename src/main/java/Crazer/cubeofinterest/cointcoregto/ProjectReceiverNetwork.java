@@ -20,7 +20,8 @@ import java.util.UUID;
 /** The client may only select a row from a short-lived, single-use server quote. */
 public final class ProjectReceiverNetwork {
     public static final int REFRESH=-1, RETURN=-2;
-    private static final String VERSION="1";
+    public static final int FLIGHT_TICKS=600;
+    private static final String VERSION="2";
     private static final SimpleChannel NET=NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse("cointcoregto:project_receiver"),()->VERSION,
             ProjectReceiverNetwork::compatible, ProjectReceiverNetwork::compatible);
@@ -77,10 +78,12 @@ public final class ProjectReceiverNetwork {
     }
 
     public record Panel(BlockPos pos,UUID token,String title,int side,List<Row> rows,String notice,
-                        boolean canSend,String refund,int units) {
+                        boolean canSend,String refund,int units,int flightTicks) {
+        public boolean zenith() { return flightTicks>=0; }
         public Panel {
             rows=List.copyOf(rows);
-            if (rows.size()>HubReactorMaterial.LIMIT*2 || side< -1 || side>1 || units<0 || units>HubReactorRules.CAP
+            if (flightTicks< -1 || flightTicks>FLIGHT_TICKS || flightTicks>0 && canSend
+                    || rows.size()>HubReactorMaterial.LIMIT*2 || side< -1 || side>1 || units<0 || units>HubReactorRules.CAP
                     || !refund.isEmpty() && !HubReactorMaterial.resource(refund))
                 throw new DecoderException("Invalid ME panel");
         }
@@ -88,7 +91,7 @@ public final class ProjectReceiverNetwork {
             b.writeBlockPos(pos).writeUUID(token).writeUtf(title,80).writeByte(side).writeByte(rows.size());
             for (var row:rows) b.writeUtf(row.id,128).writeVarInt(row.left).writeVarLong(row.stock).writeBoolean(row.cargo);
             b.writeUtf(notice,192).writeBoolean(canSend);
-            b.writeUtf(refund,128).writeVarInt(units);
+            b.writeUtf(refund,128).writeVarInt(units).writeShort(flightTicks);
         }
         static Panel decode(FriendlyByteBuf b) {
             var pos=b.readBlockPos();
@@ -98,7 +101,7 @@ public final class ProjectReceiverNetwork {
             if (size>HubReactorMaterial.LIMIT*2) throw new DecoderException("Too many receiver rows");
             var rows=new ArrayList<Row>();
             for(int i=0;i<size;i++) rows.add(new Row(b.readUtf(128),b.readVarInt(),b.readVarLong(),b.readBoolean()));
-            var panel=new Panel(pos,token,title,side,rows,b.readUtf(192),b.readBoolean(),b.readUtf(128),b.readVarInt());
+            var panel=new Panel(pos,token,title,side,rows,b.readUtf(192),b.readBoolean(),b.readUtf(128),b.readVarInt(),b.readShort());
             if (b.isReadable()) throw new DecoderException("Trailing ME panel data");
             return panel;
         }

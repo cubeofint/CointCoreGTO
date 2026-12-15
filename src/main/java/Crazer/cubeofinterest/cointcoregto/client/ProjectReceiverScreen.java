@@ -24,14 +24,16 @@ public final class ProjectReceiverScreen extends Screen {
     private final List<ClientHubReactorCatalog.Entry> entries;
     private int x,y,w,h,first,rows,index,confirm,timeout,refreshAfterDebit;
     private boolean returning;
+    private int flight;
     private String amount="";
     private EditBox input;
     private Control review;
 
     private ProjectReceiverScreen(Connection connection,Panel data) {
-        super(Component.translatable("block.cointcoregto.project_receiver"));
+        super(Component.translatable(data.zenith()?"gui.cointcoregto.zenith":"block.cointcoregto.project_receiver"));
         this.connection=connection;
         this.data=data;
+        this.flight=data.flightTicks();
         entries=data.rows().stream().map(r->ClientHubReactorCatalog.entry(r.id())).toList();
         index=0;
         for (int i=0;i<entries.size();i++) if (data.rows().get(i).limit()>0) {index=i;break;}
@@ -46,6 +48,12 @@ public final class ProjectReceiverScreen extends Screen {
         // SQL acceptance and AE2's cached stock both lag the initial reply. Refresh once after either operation.
         if (mc.screen instanceof ProjectReceiverScreen old && old.data.pos().equals(data.pos())
                 && old.timeout>0) {
+            if (old.confirm>0 && data.flightTicks()>0 && old.data.zenith()) {
+                // Clear the view for liftoff. The server confirms actual credit separately.
+                mc.setScreen(null);
+                mc.player.displayClientMessage(Component.literal("Зенит · "+data.notice()),true);
+                return;
+            }
             if (old.returning) screen.refreshAfterDebit=20;
             else if (old.confirm>0 && !data.canSend()) screen.refreshAfterDebit=60;
         }
@@ -79,6 +87,7 @@ public final class ProjectReceiverScreen extends Screen {
         if (minecraft.getConnection()==null || minecraft.getConnection().getConnection()!=connection ||
                 minecraft.player==null || !data.pos().closerToCenterThan(minecraft.player.position(),7)) super.onClose();
         if (minecraft.screen!=this) return;
+        if (flight>0 && --flight==0 && timeout==0 && !returning) send(REFRESH,0);
         if (refreshAfterDebit>0 && --refreshAfterDebit==0 && timeout==0 && !returning && confirm==0 && amount.isEmpty())
             send(REFRESH,0);
         if (input!=null) input.tick();
@@ -96,7 +105,7 @@ public final class ProjectReceiverScreen extends Screen {
         button("×",right-22,y+9,22,false,this::onClose);
         if (confirm>0 || returning) {
             button("Назад",x+12,base,87,false,this::back);
-            button(returning?"Вернуть в МЭ":"Подтвердить",right-120,base,120,true,
+            button(returning?"Вернуть в МЭ":data.zenith()?"Запустить рейс":"Подтвердить",right-120,base,120,true,
                     ()->send(returning?RETURN:index,confirm));
             return;
         }
@@ -120,7 +129,7 @@ public final class ProjectReceiverScreen extends Screen {
             addRenderableWidget(input);
             button("Макс.",right-144,base,48,false,()->input.setValue(""+selected().limit()))
                     .active=selected().limit()>0 && data.canSend();
-            review=button("Сдать",right-91,base,91,true,()->{confirm=value();rebuildWidgets();});
+            review=button(data.zenith()?"К отправке":"Сдать",right-91,base,91,true,()->{confirm=value();rebuildWidgets();});
             updateButton();
         }
     }
@@ -148,11 +157,16 @@ public final class ProjectReceiverScreen extends Screen {
         text(g,title.getString(),x+13,y+11,w-126,TEXT);
         text(g,(data.side()==0?"Normal":data.side()==1?"Expert":"GTO")+"  /  "+data.title(),x+13,y+24,w-126,BLUE);
         g.fill(x+12,y+39,right,y+40,0xff26466b);
+        if (data.zenith()) {
+            int length=right-x-12;
+            g.fill(x+12,y+38,x+12+length*(FLIGHT_TICKS-flight)/FLIGHT_TICKS,y+40,flight>0?GOLD:BLUE);
+        }
         if (confirm>0 || returning) {
             String id=returning?data.refund():selected().id();
             var e=ClientHubReactorCatalog.entry(id);
             int l=x+19,mid=y+h/2;
-            text(g,returning?"Возврат остатка в подключённую сеть":"Списание из подключённой МЭ-сети",l,mid-41,w-38,GOLD);
+            text(g,returning?"Возврат остатка в подключённую сеть":data.zenith()
+                    ?"Списание из МЭ-сети  ·  Рейс 30 с":"Списание из подключённой МЭ-сети",l,mid-41,w-38,GOLD);
             card(g,x+12,mid-24,w-24,46,true,false);
             ClientHubReactorCatalog.draw(g,id,e.stack(),l+2,mid-9);
             text(g,e.name(),l+26,mid-15,w-70,TEXT);
@@ -172,6 +186,12 @@ public final class ProjectReceiverScreen extends Screen {
             String tip=data.notice();
             if (timeout>0) tip="Ожидание ответа…";
             else if (!data.refund().isEmpty()) tip="К возврату  ·  "+num(data.units())+(HubReactorMaterial.liquid(data.refund())?" мБ":" шт.");
+            else if (flight>0) {
+                int age=FLIGHT_TICKS-flight;
+                String phase=age<60?"Подготовка":age<200?"Погрузка":age<280?"Зарядка колец":
+                        age<460?"Подъём":age<540?"На орбите":"Возврат платформы";
+                tip=phase+"  ·  до нового рейса "+((flight+19)/20)+" с";
+            }
             else if (data.canSend() && !entries.isEmpty() && (tip.isEmpty() || !amount.isEmpty())) {
                 if (selected().left()==0) tip="Эта квота закрыта.";
                 else if (selected().stock()==0) tip="Ресурса нет в МЭ-сети.";

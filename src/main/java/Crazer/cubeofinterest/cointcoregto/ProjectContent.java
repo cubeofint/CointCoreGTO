@@ -63,6 +63,7 @@ public final class ProjectContent {
                 .icon(()->new ItemStack(ITEM.get()))
                 .displayItems((ctx,out)->{
                     out.accept(ITEM.get());
+                    out.accept(Crazer.cubeofinterest.cointcoregto.industry.ZenithMachine.machine().asStack());
                     for (var works : Crazer.cubeofinterest.cointcoregto.industry.ProjectWorks.values())
                         out.accept(works.machine().asStack());
                     for (var item:entries) out.accept(item.get());

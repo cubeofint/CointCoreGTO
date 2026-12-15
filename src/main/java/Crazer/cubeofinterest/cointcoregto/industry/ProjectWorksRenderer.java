@@ -40,7 +40,8 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
     // The animation occupies the entire chamber, often outside the controller's visible block.
     @SubscribeEvent
     public static void renderChambers(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES || LOADED.isEmpty()) return;
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES
+                || LOADED.isEmpty() && ZenithVisuals.isEmpty()) return;
         var level = Minecraft.getInstance().level;
         if (level == null) return;
         var eye = event.getCamera().getPosition();
@@ -61,10 +62,15 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
             if (!event.getFrustum().isVisible(bounds)) continue;
             drawChamber(machine, event.getPoseStack(), time, pos.getX()+.5-eye.x, pos.getY()-eye.y, pos.getZ()+.5-eye.z);
         }
+        if (!ZenithVisuals.isEmpty()) {
+            ZenithVisuals.render(event, time, solids.getBuffer(RenderType.entityCutout(PIXEL)),
+                    effects.getBuffer(RenderType.entityTranslucentEmissive(PIXEL)));
+        }
         // The large conveyor, pistons and trim need a depth pass. Sorting their faces by
         // distance like translucent particles hides parts of the belt and warning stripes.
         solids.endBatch();
         effects.endBatch();
+        if (!ZenithVisuals.isEmpty()) ZenithLightLayer.finish();
     }
 
     private static void drawChamber(ProjectWorks.Controller machine, PoseStack pose, float time,

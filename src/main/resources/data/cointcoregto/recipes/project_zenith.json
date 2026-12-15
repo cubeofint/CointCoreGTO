@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["TMT", "AHA", "SCS"],
+  "key": {
+    "T": {"item": "cointcoregto:project/truss"},
+    "M": {"item": "gtceu:luv_electric_motor"},
+    "A": {"item": "gtceu:luv_robot_arm"},
+    "H": {"item": "gtceu:luv_machine_hull"},
+    "S": {"item": "cointcoregto:project/microbus"},
+    "C": {"item": "ae2:engineering_processor"}
+  },
+  "result": {"item": "cointcoregto:project_zenith"}
+}

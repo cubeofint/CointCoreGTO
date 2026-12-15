@@ -1,4 +1,9 @@
 {
+  "block.cointcoregto.project_zenith": "Орбитальный грузовой комплекс «Зенит»",
+  "item.cointcoregto.project_zenith": "Орбитальный грузовой комплекс «Зенит»",
+  "cointcoregto.project_zenith": "Орбитальный грузовой комплекс «Зенит»",
+  "project.works.project_zenith": "LuV · 49×64×49 · Справа подключи МЭ-приёмник к сети",
+  "gui.cointcoregto.zenith": "Зенит  /  Орбитальный грузовой комплекс",
   "block.cointcoregto.project_press": "Орбитальный пресс",
   "item.cointcoregto.project_press": "Орбитальный пресс",
   "cointcoregto.project_press": "Орбитальный пресс",

@@ -1,0 +1,179 @@
+package Crazer.cubeofinterest.cointcoregto.industry;
+
+import java.util.Map;
+
+import static java.util.Map.entry;
+
+/** Zenith launch pad. The controller and ME receiver sit together on the south apron. */
+final class ZenithLayout {
+    private static final int EDGE = 24;
+    private static final int HEIGHT = 64;
+    private static final Map<Character, String> PANELS = Map.ofEntries(
+            entry('D', "ad_astra:steel_plating"),
+            entry('L', "ad_astra:glowing_iron_pillar"),
+            entry('B', "xtonesreworked:vect_block_2"),
+            entry('W', "xtonesreworked:lave_block_1"),
+            entry('A', "xtonesreworked:azur_block_1"),
+            entry('K', "xtonesreworked:korp_block_12"),
+            entry('F', "factory_blocks:sturdy"),
+            entry('Y', "factory_blocks:hazard"),
+            entry('M', "factory_blocks:wopanel"),
+            entry('V', "factory_blocks:exhaust"),
+            entry('H', "gtocore:integral_framework_luv"),
+            entry('U', "gtocore:strengthen_the_base_block"),
+            entry('T', "gtceu:orange_lamp"));
+
+    private ZenithLayout() {}
+
+    static ProjectWorksLayout build() {
+        int side = 2 * EDGE + 1;
+        String[][] aisles = new String[side][HEIGHT];
+        for (int z = -EDGE; z <= EDGE; z++) {
+            for (int y = 0; y < HEIGHT; y++) {
+                StringBuilder row = new StringBuilder(side);
+                for (int x = -EDGE; x <= EDGE; x++) {
+                    if (y == 0 && z == EDGE && (x == 0 || x == 1)) row.append(x == 0 ? 'X' : 'R');
+                    else row.append(block(Math.abs(x), y, Math.abs(z)));
+                }
+                aisles[z + EDGE][y] = row.toString();
+            }
+        }
+        return new ProjectWorksLayout(side, HEIGHT, side, aisles, PANELS.keySet(), PANELS);
+    }
+
+    private static char block(int x, int y, int z) {
+        int a = Math.max(x, z), b = Math.min(x, z);
+        if (y < 3) return deck(a, b, y);
+        if (a <= 6) return '#'; // Platform, cargo and guide cables
+        if (y <= 11 && z <= 4 && x <= 15) return '#'; // Side loaders
+        if (y <= 12 && x >= 16 && z <= 5) return hangar(x, y, z);
+
+        // Three accelerator collars are supported at the diagonal pylon joints.
+        int joint = y < 26 ? 16 : y < 46 ? 37 : 55;
+        int offset = Math.abs(y - joint);
+        int axis = y < 7 ? 15 : y < 11 ? 14 : y < 15 ? 13 : y < 22 ? 12
+                : y < 29 ? 11 : y < 36 ? 10 : 9;
+        if (offset <= 1) {
+            int radius = joint == 16 ? 12 : joint == 37 ? 10 : 9;
+            double gap = Math.hypot(a, b) - radius;
+            // Allow ~0.71 for a block corner plus the thickness of a moving light segment.
+            if (gap >= -1.1 && gap < 1.2) return '#';
+            if (gap >= 1.2 && (gap <= 2.8 || a - b <= 2 && a <= axis)) {
+                if (offset == 0) {
+                    if (b == 0) return joint == 37 ? 'L' : 'T';
+                    if (b <= 2) return joint == 37 ? 'A' : 'M';
+                    return a - b <= 2 ? 'A' : joint == 55 ? 'L' : 'K';
+                }
+                if (b <= 2 || a - b <= 2) return 'W';
+                return gap < 2 ? 'D' : 'F';
+            }
+        }
+        char column = pylon(a, b, y, axis, offset);
+        return column == ' ' ? brace(a, b, y) : column;
+    }
+
+    // Concentric service track, radial walkways, diagonal anchor pads and raised cargo deck.
+    private static char deck(int a, int b, int y) {
+        double r = Math.hypot(a, b);
+        int pad = Math.abs(a - 15) + Math.abs(b - 15);
+        if (pad <= 5) {
+            if (pad == 5) return y == 1 ? 'A' : 'D';
+            if (y == 2 && pad == 4) return a == b ? 'T' : 'M';
+            return 'U';
+        }
+        if (a <= 8 && a + b <= 13) {
+            if (y == 0) return 'B';
+            if (y == 1) return a == b || b == 0 ? 'F' : a == 8 ? 'K' : ' ';
+            if (a == 8 || a + b == 13) return b <= 1 ? 'M' : 'Y';
+            if (a == 6 || a == 2) return b == 0 ? 'L' : 'A';
+            return a == b ? 'K' : 'D';
+        }
+        if (y == 0 && a <= 19 && a - b <= 2) return a == b ? 'K' : 'D';
+        if (a >= 23 && b >= 2 && b <= 3) {
+            if (y == 2) return a == 23 ? 'W' : b == 2 ? 'T' : ' ';
+            if (y == 1) return b == 2 ? 'A' : 'W';
+        }
+        if (b <= 3 && a <= EDGE - 2 * y) {
+            if (y == 0) return b == 3 ? 'W' : a == EDGE ? 'U' : 'D';
+            if (b == 3) return y == 2 ? ' ' : a % 4 == 0 ? 'T' : 'W';
+            if (y == 1) return 'B';
+            return b == 2 ? 'K' : b == 0 && a % 3 == 0 ? 'M' : 'F';
+        }
+        if (y == 0 && r > 20.5 && r <= 22) return r > 21.3 ? 'B' : 'A';
+        if (y == 0 && r < 11) return r < 9.5 ? 'D' : 'F';
+        return ' ';
+    }
+
+    // The recessed faces at x = ±16 carry the retracting manipulators.
+    private static char hangar(int x, int y, int z) {
+        if (x == 16) {
+            if (y == 12) return z <= 2 ? 'M' : 'W';
+            if (z == 5) return y == 3 || y == 11 ? 'M' : 'W';
+            if (y == 3 || y == 11) return z == 4 ? 'T' : 'Y';
+            if (z == 4) return 'L';
+            return y == 6 || y == 8 ? 'K' : 'B';
+        }
+        if (x == 17 && (z == 5 || y == 11 || y == 3)) return 'D';
+        if (x > 21 - y / 3 || z > 2 || y > 10) return ' ';
+        if (z == 2) return y == 4 || y == 9 ? 'A' : 'W';
+        return x == 21 - y / 3 ? (z == 1 ? 'V' : 'L') : 'F';
+    }
+
+    // Paired flying buttresses at the foot, armoured rails along the taper and
+    // split signal fins on the crown. Each feature steps into the pylon at its root.
+    private static char brace(int a, int b, int y) {
+        if (y <= 15) {
+            int reach = 22 - y / 2 - a;
+            int side = Math.abs(b - Math.max(12, 16 - y / 2));
+            if (reach < 0 || reach > 2 || side > 1) return ' ';
+            if (y == 5 || y == 13) return reach == 0 && side == 0 ? 'T' : 'M';
+            return reach == 0 ? (side == 0 ? 'A' : 'W') : side == 0 ? 'F' : 'D';
+        }
+        if (y >= 19 && y <= 34) {
+            int shift = a - (16 - (y - 19) / 4);
+            int side = b - (12 - (y - 19) / 6);
+            if (shift < -2 || shift > 0 || side < 0 || side > 1) return ' ';
+            if (y == 19 || y == 34) return 'M';
+            return shift == 0 ? (side == 0 ? 'K' : 'W') : side == 0 ? 'D' : 'A';
+        }
+        if (y >= 38 && y <= 58 && b == 9) {
+            int length = Math.min(7, 3 + (y - 38) / 3);
+            int ridge = 9 + length - a;
+            if (ridge < 0 || ridge > (y >= 55 ? 1 : 2)) return ' ';
+            if (y == 58) return 'T';
+            if (y == 40 || y == 54 || y == 57) return 'M';
+            return ridge == 0 ? 'W' : ridge == 1 ? 'A' : 'K';
+        }
+        return ' ';
+    }
+
+    // Four folded pylons, with a bright inner guide rail and a forked tip above the top collar.
+    private static char pylon(int a, int b, int y, int axis, int offset) {
+        int u = a - axis, v = b - axis;
+        int distance = Math.abs(u) + Math.abs(v);
+        if (y >= 57) {
+            if (distance == 0) return y == 63 ? 'T' : y <= 59 ? 'W' : 'L';
+            if (y <= 60 && u == 1 && v == 0) return y == 60 ? 'M' : 'A';
+            if (y <= 61 && u == 2 && v == 0) return y == 61 ? 'T' : 'W';
+            return ' ';
+        }
+        if (offset <= 1 && distance <= 3) {
+            if (distance == 3) return offset == 0 ? 'M' : 'W';
+            if (offset == 0 && distance == 1) return 'H';
+            return offset == 0 ? 'A' : 'D';
+        }
+        if (y <= 12 && distance <= (y <= 6 ? 4 : 3)) {
+            if (y == 6 || y == 12) return distance <= 2 ? 'D' : 'M';
+            if (distance <= 1) return 'U';
+            if (u == 0 || v == 0) return y == 4 ? 'V' : 'L';
+            return u + v == 0 ? 'A' : 'W';
+        }
+        if (distance > 2) return ' ';
+        if (distance == 0) return 'F';
+        if (offset == 2) return 'B';
+        if (u == 0 && v == -2) return 'L';
+        if (u == 2 && v == 0) return 'K';
+        if (u == 1 && v == -1) return 'A';
+        return distance == 2 ? 'W' : 'D';
+    }
+}

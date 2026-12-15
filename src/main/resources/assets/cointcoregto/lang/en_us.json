@@ -1,4 +1,9 @@
 {
+  "block.cointcoregto.project_zenith": "Zenith Orbital Freight Terminal",
+  "item.cointcoregto.project_zenith": "Zenith Orbital Freight Terminal",
+  "cointcoregto.project_zenith": "Zenith Orbital Freight Terminal",
+  "project.works.project_zenith": "LuV · 49×64×49 · Connect the ME receiver on the right to the network",
+  "gui.cointcoregto.zenith": "Zenith  /  Orbital Freight Terminal",
   "block.cointcoregto.project_press": "Orbital Press",
   "item.cointcoregto.project_press": "Orbital Press",
   "cointcoregto.project_press": "Orbital Press",
