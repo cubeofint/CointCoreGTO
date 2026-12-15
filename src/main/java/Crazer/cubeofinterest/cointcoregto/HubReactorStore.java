@@ -45,6 +45,14 @@ final class HubReactorStore {
                     ) ENGINE=InnoDB
                     """);
             s.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_project_demo_archive (
+                        run_id CHAR(36) PRIMARY KEY, hub_id VARCHAR(64) NOT NULL,
+                        next_run_id CHAR(36) NOT NULL UNIQUE, actor CHAR(36) NOT NULL,
+                        rules_revision BIGINT NOT NULL,
+                        archived_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+                    ) ENGINE=InnoDB
+                    """);
+            s.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS coint_gto_project_stages (
                         run_id CHAR(36) NOT NULL, stage_no SMALLINT NOT NULL,
                         stage_key VARCHAR(32) NOT NULL, project_id CHAR(36) NOT NULL UNIQUE,
@@ -135,6 +143,40 @@ final class HubReactorStore {
                 p.executeUpdate();
             }
             return read(db, false);
+        });
+    }
+
+    // Keep every ledger and round keyed to its original run. The new demo stays paused.
+    HubReactorPlan resetDemo(UUID expectedStage, UUID actor) throws SQLException {
+        return transaction(db -> {
+            var old = read(db, true);
+            if (old == null || !old.site.id().equals(expectedStage) || !old.canResetDemo())
+                throw new SQLException("Paused GUI demo changed before reset");
+            UUID next = UUID.randomUUID();
+            try (var p = db.prepareStatement("""
+                    INSERT INTO coint_gto_project_demo_archive (run_id,hub_id,next_run_id,actor,rules_revision)
+                    VALUES (?,?,?,?,?)
+                    """)) {
+                p.setString(1, old.run.toString());
+                p.setString(2, hub);
+                p.setString(3, next.toString());
+                p.setString(4, actor.toString());
+                p.setLong(5, rules.read(db, true).revision());
+                p.executeUpdate();
+            }
+            try (var p = db.prepareStatement("""
+                    UPDATE coint_gto_reactor_gui SET project_id=?
+                    WHERE hub_id=? AND project_id=? AND demo=1 AND paused=1
+                    """)) {
+                p.setString(1, next.toString());
+                p.setString(2, hub);
+                p.setString(3, old.run.toString());
+                if (p.executeUpdate() != 1) throw new SQLException("Demo changed during reset");
+            }
+            var fresh = read(db, true);
+            if (fresh == null || !fresh.site.id().equals(next) || !fresh.site.demo() || !fresh.site.paused())
+                throw new SQLException("Could not verify paused demo");
+            return fresh;
         });
     }
 
@@ -281,8 +323,13 @@ final class HubReactorStore {
                 UNION ALL
                 SELECT s.project_id FROM coint_gto_project_stages s JOIN coint_gto_reactor_gui g
                     ON g.project_id=s.run_id WHERE g.hub_id=? AND s.project_id=? AND g.demo AND g.paused
+                UNION ALL
+                SELECT run_id FROM coint_gto_project_demo_archive WHERE hub_id=? AND run_id=?
+                UNION ALL
+                SELECT s.project_id FROM coint_gto_project_stages s JOIN coint_gto_project_demo_archive a
+                    ON a.run_id=s.run_id WHERE a.hub_id=? AND s.project_id=?
                 """)) {
-            for (int i : new int[]{1, 3, 5}) {
+            for (int i : new int[]{1, 3, 5, 7, 9}) {
                 p.setString(i, hub);
                 p.setString(i + 1, id.toString());
             }

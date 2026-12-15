@@ -59,6 +59,28 @@ class HubReactorChainTest {
         assertFalse(blocks.canAdvance(GATE));
     }
 
+    @Test void resetOnlyForPausedGuiDemoWithProgressOutsideLaunch() {
+        for (var p : List.of(start(false, true), start(true, false),
+                new HubReactorPlan(new Site(root, 0, 50, 0, true, true), "normal", "expert"))) {
+            supply(p,"normal");
+            assertFalse(p.canResetDemo());
+        }
+        var p = start(true,true);
+        assertFalse(p.canResetDemo());
+        p.credit("expert",Material.IRON,1);
+        assertTrue(p.canResetDemo());
+        p = start(true,true);
+        supply(p,"normal");
+        supply(p,"expert");
+        p.launch = new HubReactorLaunch(System.nanoTime(),"A",0);
+        assertFalse(p.canResetDemo());
+        p.launch = new HubReactorLaunch(System.nanoTime()-25_000_000_000L,"A",0);
+        assertTrue(p.canResetDemo());
+        var gate = p.successor(UUID.randomUUID(),GATE.key);
+        assertEquals(0,gate.overall());
+        assertTrue(gate.canResetDemo());
+    }
+
     @Test void independentQuotasAndScoresForAllStagesAndSizes() {
         for (boolean demo : new boolean[]{true,false}) {
             var p=start(demo,false);

@@ -16,7 +16,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorAdminNetwork.*;
 
 final class HubReactorAdmin {
     static final String PERMISSION="cointcoregto.project.admin";
-    private enum Action { START, PAUSE, RESUME, ADVANCE }
+    private enum Action { START, PAUSE, RESUME, ADVANCE, RESET_DEMO }
     private record Menu(UUID stage,boolean demo,List<Action> actions,Options display) {}
     private static final class Session {
         Menu menu;
@@ -92,6 +92,13 @@ final class HubReactorAdmin {
                 actions.add(Action.ADVANCE);
                 labels.add("Начать этап «"+p.project.next().title+"»");
             }
+            if (p.canResetDemo()) {
+                var blocker=service.demoResetBlocker();
+                if (blocker.isEmpty()) {
+                    actions.add(Action.RESET_DEMO);
+                    labels.add("Сбросить демо · все этапы с нуля");
+                } else status=blocker;
+            }
         }
         return new Menu(p==null?null:p.site.id(),demo,actions,new Options(UUID.randomUUID(),status,labels));
     }
@@ -122,6 +129,7 @@ final class HubReactorAdmin {
             case PAUSE -> service.pause(true,finish);
             case RESUME -> service.pause(false,finish);
             case ADVANCE -> service.advance(service.progress().project.next(),finish);
+            case RESET_DEMO -> service.resetDemo(player.getUUID(),finish);
         }
     }
 

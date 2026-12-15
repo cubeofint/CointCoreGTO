@@ -222,7 +222,7 @@ final class HubReactorWorldSite extends SavedData {
             else permit(player,run,center,turns,tick,status());
             return;
         }
-        if (!service.fresh() || plan==null || !plan.site.gui()) {
+        if (!service.readyToMount() || plan==null || !plan.site.gui()) {
             reply(player,null,"Сначала запусти проект в GUI и дождись ответа базы.");
             return;
         }
@@ -274,6 +274,8 @@ final class HubReactorWorldSite extends SavedData {
         shell=HubReactorShell.CLASSIC;
         setDirty();
     }
+
+    boolean bound() { return run!=null; }
 
     String status() {
         if (run==null) return "";

@@ -326,6 +326,26 @@ public final class HubReactor {
         return builder.dismantle(server.overworld(), progress, center);
     }
 
+    String demoResetBlocker() {
+        if (installation == null || architect == null || !readyToMount() || progress == null || !progress.canResetDemo())
+            return "Обнови данные и проверь паузу демо.";
+        if (installation.bound()) return "Сначала разбери корпус в разделе «Площадка реактора».";
+        if (architect.library.unavailable()) return "Библиотека чертежей недоступна. Сброс заблокирован.";
+        if (architect.library.hasMount(progress.run)) return "Сначала разбери постройки демо в разделе «Чертежи».";
+        return "";
+    }
+
+    void resetDemo(UUID actor, Consumer<String> message) {
+        String blocker = demoResetBlocker();
+        if (!blocker.isEmpty()) {
+            message.accept(blocker);
+            return;
+        }
+        UUID expected = progress.site.id();
+        change(() -> store.resetDemo(expected, actor),
+                "Демо сброшено. Реактор · 0% · Пауза. Настройки сохранены. Размести площадку и возобнови сбор.", message);
+    }
+
     void pause(boolean paused, Consumer<String> message) {
         if (!settings.lobby() || !fresh() || changing || progress == null
                 || (!paused && !progress.site.gui() && !builder.matches(progress.site.id()))) {

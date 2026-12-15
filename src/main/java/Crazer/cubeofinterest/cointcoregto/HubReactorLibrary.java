@@ -127,6 +127,10 @@ final class HubReactorLibrary {
     }
 
     boolean unavailable() { return unavailable; }
+    boolean hasMount(UUID run) {
+        for (var entry:library) if (entry.mount!=null && entry.mount.run.equals(run)) return true;
+        return false;
+    }
     List<Card> cards() { return library.stream().map(Entry::card).toList(); }
     Entry find(UUID id) {
         for (var entry:library) if (entry.id.equals(id)) return entry;

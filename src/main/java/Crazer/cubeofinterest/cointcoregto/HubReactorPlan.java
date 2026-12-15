@@ -129,6 +129,14 @@ public final class HubReactorPlan {
         return site.gui() && !site.paused() && complete() && !launching() && next != null && next == project.next();
     }
 
+    boolean canResetDemo() {
+        if (!site.gui() || !site.demo() || !site.paused() || launching()) return false;
+        if (previous != null) return true;
+        // A small delivery can still display as 0% for custom quotas.
+        for (int[] side : amounts) for (int count : side) if (count > 0) return true;
+        return false;
+    }
+
     // Rehydrate the ordered stages first. Totals for each come from the receipt ledger.
     HubReactorPlan successor(UUID id, String key) {
         var next = project.next();

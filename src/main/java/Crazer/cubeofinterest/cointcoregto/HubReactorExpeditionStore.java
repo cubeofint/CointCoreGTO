@@ -178,9 +178,14 @@ final class HubReactorExpeditionStore {
         try (var q=db.prepareStatement("""
                 SELECT 1 FROM coint_gto_expeditions e JOIN coint_gto_reactor_gui g ON e.run_id=g.project_id
                 WHERE g.hub_id=? AND e.mission_id=?
+                UNION ALL
+                SELECT 1 FROM coint_gto_expeditions e JOIN coint_gto_project_demo_archive a ON e.run_id=a.run_id
+                WHERE a.hub_id=? AND e.mission_id=?
                 """)) {
             q.setString(1,hub);
             q.setString(2,mission.toString());
+            q.setString(3,hub);
+            q.setString(4,mission.toString());
             try (var r=q.executeQuery()) { return r.next(); }
         }
     }
