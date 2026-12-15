@@ -87,8 +87,10 @@ public final class ClientHubReactorWorld {
         var center = s.center();
         var eye = event.getCamera().getPosition();
         double x = center.getX()+.5, y = center.getY()+19.5, z = center.getZ()+.5;
+        boolean ceremony=s.built() && s.launch()>=0 && now-scene.ignition<HubReactorLaunch.DURATION;
         if (eye.distanceToSqr(x,y,z) > 160*160 || !mc.level.hasChunkAt(center)
-                || !event.getFrustum().isVisible(new AABB(x-17,y-20,z-17,x+17,y+21,z+17))) return;
+                || !event.getFrustum().isVisible(ceremony ? new AABB(x-32,y-20,z-32,x+32,y+86,z+32)
+                : new AABB(x-17,y-20,z-17,x+17,y+21,z+17))) return;
 
         if (buffers == null) buffers = MultiBufferSource.immediate(new BufferBuilder(65536));
         var pose = event.getPoseStack();
@@ -102,6 +104,7 @@ public final class ClientHubReactorWorld {
             if (!s.built()) model.blueprint(s,clock);
             int total = s.normal()+s.expert();
             if (s.built() && total >= 18000) model.core(seconds,clock,.53f+.47f*smooth((total-18000)/2000f),eye.distanceToSqr(x,y,z) < 70*70);
+            if (ceremony) model.ignition(seconds);
             double front = switch (s.turns()) {
                 case 1 -> x-eye.x;
                 case 2 -> z-eye.z;
@@ -187,6 +190,90 @@ public final class ClientHubReactorWorld {
             float dz = (axis == 1 && y != v || axis == 0 && alongX) ? .093f : 0;
             vertex(x-dx,y-dy,z-dz,c); vertex(u-dx,v-dy,w-dz,c);
             vertex(u+dx,v+dy,w+dz,c); vertex(x+dx,y+dy,z+dz,c);
+        }
+    }
+
+    // Phase is absolute so spectators who arrive late see the same wave and beam.
+    // Rotate the winding plane once. Positive local Z now follows the tower axis.
+    private void ignition(float t) {
+        pose.pushPose();
+        pose.mulPose(Axis.XP.rotationDegrees(-90));
+        float rise=smooth(t/9.6f), power=smooth(t/1.5f)*smooth((12-t)/2.8f);
+        float y=-18+39*rise;
+        if (power>0) {
+            halo(16.6f,y,.23f,power,0xffb3fff4);
+            halo(16.6f,y-1.25f,.095f,.58f*power,ICE);
+            // Travelling charge along the eight external bus bars.
+            for (int i=0;i<N;i+=6) {
+                float a=16.78f*X[i], b=16.78f*Y[i];
+                float tail=max(-18,y-8);
+                for(int sign=-1;sign<=1;sign+=2) {
+                    float dx=-Y[i]*.48f*sign,dy=X[i]*.48f*sign;
+                    vertex(a,b,y,alpha(ICE,power)); vertex(a+dx,b+dy,y,0x009bfff2);
+                    vertex(a+dx,b+dy,tail,0x009bfff2); vertex(a,b,tail,0x009bfff2);
+                }
+            }
+        }
+        float gather=smooth((t-8)/4.85f), flare=smooth((t-12.65f)/.55f);
+        float charge=smooth((t-7.5f)/2.5f)*smooth((14.7f-t)/1.65f);
+        if (charge>0) {
+            for(int j=0;j<3;j++) {
+                pose.pushPose();
+                pose.mulPose(Axis.ZP.rotation((j==1?-1:1)*(.18f*t+gather*1.7f)));
+                float r=2.3f+(14-j*2.7f)*(1-gather), h=21+j*1.2f;
+                halo(r,h,.12f,charge*.7f,ICE);
+                for(int i=0;i<N;i+=4)
+                    band(i,2,r+.15f,h,r+.84f,h,alpha(0xff9af5ed,charge));
+                pose.popPose();
+            }
+        }
+        float beam=flare*smooth((23-t)/4);
+        if (beam>0) {
+            float peak=1-smooth((t-13.25f)/1.8f);
+            float radius=(.59f+.86f*peak+.07f*Mth.sin(t*5))*beam;
+            float top=20.48f+65*smooth((t-12.88f)/1.2f);
+            for (int i=0;i<N;i+=3) {
+                band(i,3,radius,20.44f,radius*.48f,top,alpha(ICE,.96f*beam));
+                for (int j=1;j<=4;j++) {
+                    float r=radius*(1+j*.68f);
+                    band(i,3,r,20.44f,r*.54f,top,alpha(0xff82f8ff,beam*.32f/j));
+                }
+            }
+            for (int j=0;j<3;j++) {
+                float p=(t-12.95f-j*1.08f)/4.1f;
+                if (p>0 && p<1) {
+                    halo(2+29*p,21.1f+7*p,.26f,beam*(1-p*p),j==1?ICE:0xff9efff7);
+                    halo(3+6*p,21+45*p,.18f,beam*(1-p),ICE);
+                }
+            }
+            // A fan of bright fragments follows ballistic arcs and fades above the roof.
+            for (int i=0;i<N;i++) {
+                float age=t-13.1f-(i%4)*1.13f;
+                if (age<=0 || age>=4.2f) continue;
+                float v=10.4f+(i*7%11)*.72f, speed=2.5f+(i*5%7)*.53f;
+                float r=age*speed, h=21+age*(v-2.55f*age);
+                float tail=max(0,age-.16f), back=tail*speed, low=21+tail*(v-2.55f*tail);
+                float w=.095f;
+                int c=alpha(i%3==0?0xffffeabe:ICE,beam*smooth((4.2f-age)/2));
+                vertex(r*X[i]-w*Y[i],r*Y[i]+w*X[i],h,c);
+                vertex(r*X[i]+w*Y[i],r*Y[i]-w*X[i],h,c);
+                vertex(back*X[i]+w*Y[i],back*Y[i]-w*X[i],low,alpha(c,0));
+                vertex(back*X[i]-w*Y[i],back*Y[i]+w*X[i],low,alpha(c,0));
+            }
+        }
+        pose.popPose();
+    }
+
+    private void halo(float r,float h,float w,float strength,int tint) {
+        for (int i=0;i<N;i++) {
+            band(i,1,r-w,h,r+w,h,alpha(tint,strength));
+            band(i,1,r,h-w,r,h+w,alpha(ICE,strength));
+            for(int side=-1;side<=1;side+=2) {
+                float height=h+side*w*5;
+                int c=alpha(tint,strength*.46f);
+                vertex(r*X[i],r*Y[i],h,c); vertex(r*X[i+1],r*Y[i+1],h,c);
+                vertex(r*X[i+1],r*Y[i+1],height,alpha(tint,0)); vertex(r*X[i],r*Y[i],height,alpha(tint,0));
+            }
         }
     }
 

@@ -39,7 +39,10 @@ final class HubReactorWorldSite extends SavedData {
     private HubReactorAssembly assembly=new HubReactorAssembly();
     private HubReactorConstruction builders;
     private long localIgnition=-1;
-    private boolean paused, removing, incompatible;
+    private boolean ceremony;
+    private long ceremonyShift;
+    private HubReactorNotice result;
+    private boolean paused, removing, incompatible, commissioned;
     private boolean occupied;
     private CompoundTag original;
     private int cursor, normal, expert;
@@ -85,6 +88,7 @@ final class HubReactorWorldSite extends SavedData {
         site.owned.or(BitSet.valueOf(tag.getLongArray("Owned")));
         var saved=HubReactorShell.saved(tag.getInt("Layout"));
         if(saved!=null)site.shell=saved;
+        site.commissioned=tag.getBoolean("Commissioned") || site.owned.cardinality()==site.shell.parts.size();
         if (saved==null || !tag.contains("Center",4) || !tag.contains("Owned",12)
                 || site.owned.length()>site.shell.parts.size() || site.turns<0 || site.turns>3) {
             site.incompatible=true;
@@ -102,6 +106,7 @@ final class HubReactorWorldSite extends SavedData {
             tag.putInt("Turns",turns);
             tag.putBoolean("Paused",paused);
             tag.putBoolean("Removing",removing);
+            if (commissioned) tag.putBoolean("Commissioned",true);
             tag.putLongArray("Owned",owned.toLongArray());
         }
         return tag;
@@ -279,7 +284,7 @@ final class HubReactorWorldSite extends SavedData {
         run=null;
         center=BlockPos.ZERO;
         turns=normal=expert=cursor=0;
-        paused=removing=occupied=false;
+        paused=removing=occupied=commissioned=false;
         issue=obstruction="";
         nextWork=0;
         permits.clear();
@@ -287,6 +292,8 @@ final class HubReactorWorldSite extends SavedData {
         assembly=new HubReactorAssembly();
         builders=null;
         localIgnition=-1;
+        ceremony=false;
+        result=null;
         palette.clear();
         paletteChecked=false;
         shell=HubReactorShell.CLASSIC;
@@ -309,6 +316,30 @@ final class HubReactorWorldSite extends SavedData {
 
     static HubReactorPlan reactor(HubReactorPlan current,UUID id) {
         return current!=null && current.site.gui() && current.run.equals(id) ? current.find(id) : null;
+    }
+
+    HubReactorNotice notice(HubReactor service) {
+        var current=service.progress();
+        if (run==null || removing || incompatible || !paletteChecked || reactor(current,run)==null) return null;
+        var shift=service.shift;
+        if (result!=null) return result.live(run,shift.now()) ? result : null;
+        if (ceremony && last.built()) {
+            var n=HubReactorNotice.ceremony(run,center.asLong(),ceremonyShift,last.launch(),shift.now());
+            if (n.phase()==HubReactorNotice.Phase.ONLINE) result=n;
+            return n;
+        }
+        if (commissioned || paused || current.site.paused() || !service.readyToMount() || normal+expert==0) return null;
+        boolean demo=current.site.demo();
+        boolean financed=false;
+        if (!demo && !shift.open() && shift.nextStart()-shift.now()<=HubReactorNotice.INVITE_MS) {
+            // Only invite people if there is at least one earned block left to install.
+            for (int i=owned.nextClearBit(0);i<shell.parts.size();i=owned.nextClearBit(i+1)) {
+                if (shell.parts.get(i).earned(normal,expert)) { financed=true; break; }
+            }
+        }
+        boolean flying=builders!=null && builders.flying() && builders.issue.isEmpty() && !occupied;
+        boolean lastSections=normal==10000 && expert==10000 && owned.cardinality()*5>=shell.parts.size()*4;
+        return HubReactorNotice.work(run,center.asLong(),shift,demo,financed,flying,lastSections);
     }
 
     void tick(HubReactor service,boolean changing) {
@@ -342,12 +373,15 @@ final class HubReactorWorldSite extends SavedData {
             }
         }
         boolean building=unfinished(run);
+        boolean scheduled=building && !halted && !service.shift.allows(current);
+        halted|=scheduled;
         if (halted) {
             if (builders!=null) builders.suspend();
-            issue=!online?"Ждём базу":project==null?"Другой сезон":current.site.paused()?"Сбор на паузе":"";
+            occupied=false;
+            issue=scheduled?service.shift.status():!online?"Ждём базу":project==null?"Другой сезон":current.site.paused()?"Сбор на паузе":"";
         } else if (tick>=nextWork && (removing || normal+expert>0)) {
             String boundary=bounds(level,center);
-            if (boundary.isEmpty()) advance(level,tick);
+            if (boundary.isEmpty()) advance(service,level,tick);
             else {
                 if (builders!=null) builders.suspend();
                 issue=boundary;
@@ -357,13 +391,20 @@ final class HubReactorWorldSite extends SavedData {
         boolean active=run!=null && project!=null && !removing;
         boolean ready=active && normal==10000 && expert==10000 && owned.cardinality()==shell.parts.size();
         int at=ready ? (project.launch==null ? HubReactorLaunch.DURATION : Math.max(-1,project.launch.position())) : -1;
-        // A bulk donation can finish the shared countdown before the last physical course.
-        // Ignite locally once on the final edit, without delaying rewards or replaying on load.
-        if (ready && building && at>=0) localIgnition=tick;
+        // The physical ceremony belongs to this installation. The SQL broadcast and rewards
+        // keep their own clock, even when the last material arrived several shifts ago.
+        if (ready && building && !commissioned) {
+            commissioned=true;
+            ceremony=true;
+            ceremonyShift=project.site.demo()?0:service.shift.start();
+            setDirty();
+            if (!project.site.demo() || at>=0) localIgnition=tick;
+        }
         if (ready && localIgnition>=0)
             at=(int)Math.min(HubReactorLaunch.DURATION,(tick-localIgnition)*50);
         if (tick%40==0 || active!=last.active() || ready!=last.built() || halted!=last.paused() || occupied!=last.occupied()
-                || normal!=last.normal() || expert!=last.expert() || (at>=0)!=(last.launch()>=0)) {
+                || normal!=last.normal() || expert!=last.expert() || (at>=0)!=(last.launch()>=0)
+                || (at==HubReactorLaunch.DURATION)!=(last.launch()==HubReactorLaunch.DURATION)) {
             if (!active && !last.active()) return;
             last=active ? new State(true,center,turns,normal,expert,ready,at,halted,occupied) : State.HIDDEN;
             for (var player:level.players()) send(player,last);
@@ -387,13 +428,16 @@ final class HubReactorWorldSite extends SavedData {
                 BuiltInRegistries.BLOCK.get(ResourceLocation.tryParse(id)).defaultBlockState());
     }
 
-    private void advance(ServerLevel level,long tick) {
+    private void advance(HubReactor service,ServerLevel level,long tick) {
         if (!removing) {
+            boolean demo=service.progress().site.demo();
             if (builders==null) builders=new HubReactorConstruction(shell.parts.size(),new BitSet(),center,turns,
                     boundsAt(center),owned,i->position(center,turns,shell.parts.get(i)),i->block(shell.parts.get(i)),
-                    i->shell.parts.get(i).earned(normal,expert),assembly);
+                    i->shell.parts.get(i).earned(normal,expert),assembly,demo);
             if (builders.busy()) {
-                if (builders.advance(level,tick)) setDirty();
+                if (builders.advance(level,tick,demo?Long.MAX_VALUE:service.shift.remaining())) {
+                    setDirty();
+                }
                 occupied=builders.occupied;
                 issue=builders.issue;
                 nextWork=builders.due();

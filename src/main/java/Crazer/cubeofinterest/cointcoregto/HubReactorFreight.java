@@ -176,6 +176,8 @@ final class HubReactorFreight extends SavedData {
             if (!queue.preview(project,now)) return "Дождись завершения текущего рейса.";
             ceremony.preview(now);
             nextFrame=0;
+            if (service.progress()!=null && !service.shift.allows(service.progress()))
+                return "Пробный рейс Normal и Expert · 20 с разгрузки без списаний · дроны по расписанию · "+service.shift.status();
             return "Пробный рейс Normal и Expert · 20 с разгрузки · дроны вернутся на 30-й секунде · без списаний и вклада.";
         }
         return "Док · "+(manual==null?"Авто":"Вручную")+" · "+project.title+" · Normal "+position.pad(0).toShortString()
@@ -231,6 +233,12 @@ final class HubReactorFreight extends SavedData {
     }
 
     private Job job(HubReactor service,Port port,int side,long now) {
+        // Keep accepting containers all day. A fitting shuttle is visual only, but works the same shift.
+        // A standalone dock without a season can only be running an operator preview.
+        if (service.progress()!=null && !service.shift.allows(service.progress())) {
+            workers[side]=null;
+            return null;
+        }
         var worker=workers[side];
         if (worker!=null) {
             Job current=worker.at(port,now);

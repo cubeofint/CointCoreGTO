@@ -22,20 +22,28 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorConstructionNetwork.*
 
 /** A build pass is a promise to try, never a reservation. Only successful world edits survive a restart. */
 final class HubReactorConstruction {
-    static final int DURATION=5*60*20;
+    static final int DURATION=HubReactorShift.WINDOW_SECONDS*20;
+    // Leave room for the 24-second ignition and server tick jitter in a full shift.
+    static final int SHIFT_WORK=DURATION-30*20;
     private static final int FLAGS=Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
 
     /** Work in blueprint coordinates. Preserve the stable bit indices used for ownership and removal. */
     static final class Route {
-        final int ticks, total;
+        final int ticks, total, steps;
         private final int[][] lanes=new int[4][];
         private final int[] carry=new int[4];
         private final BitSet[] ready=new BitSet[4];
 
         Route(int size,BitSet animated,BlockPos center,int turns,IntFunction<BlockPos> position) {
+            this(size,animated,center,turns,position,true);
+        }
+
+        Route(int size,BitSet animated,BlockPos center,int turns,IntFunction<BlockPos> position,boolean demo) {
             total=size-animated.cardinality();
-            // Even the largest template stays below 48 edits in a single server tick.
-            ticks=total<=26_400?10:6;
+            // Reserve four round-up slots. Even a 40k template fits into 900 six-tick passes.
+            int duration=demo?DURATION:SHIFT_WORK;
+            ticks=total<=44*(duration/10)?10:6;
+            steps=duration/ticks;
             long[] order=new long[total];
             int[] counts=new int[4];
             int n=0;
@@ -79,7 +87,6 @@ final class HubReactorConstruction {
             var bits=ready[lane];
             int at=bits.nextSetBit(0);
             if (at<0) return new int[0];
-            int steps=DURATION/ticks;
             carry[lane]+=Math.max(steps,lanes[lane].length);
             int[] result=new int[carry[lane]/steps];
             carry[lane]%=steps;
@@ -112,7 +119,7 @@ final class HubReactorConstruction {
 
     HubReactorConstruction(int size,BitSet animated,BlockPos center,int turns,AABB bounds,BitSet owned,
                            IntFunction<BlockPos> position,IntFunction<BlockState> state,IntPredicate earned,
-                           HubReactorAssembly assembly) {
+                           HubReactorAssembly assembly,boolean demo) {
         this.center=center;
         this.turns=turns;
         this.bounds=bounds;
@@ -121,7 +128,7 @@ final class HubReactorConstruction {
         this.state=state;
         this.earned=earned;
         this.assembly=assembly;
-        route=new Route(size,animated,center,turns,position);
+        route=new Route(size,animated,center,turns,position,demo);
     }
 
     void suppliesChanged() { refresh=true; }
@@ -146,7 +153,7 @@ final class HubReactorConstruction {
     }
 
     /** Called only with a fresh project and all chunks loaded. Recheck the whole site on touch-down. */
-    boolean advance(ServerLevel level,long tick) {
+    boolean advance(ServerLevel level,long tick,long remainingMs) {
         if (tick<due) return false;
         // A complete site or an unfunded course must never ask a visitor to move.
         if (count==0) {
@@ -188,6 +195,12 @@ final class HubReactorConstruction {
         }
         boolean finishedPass=count!=0;
         count=0;
+        // A pending pass may land until closing. Never advertise a new one across the boundary.
+        if (remainingMs<=route.ticks*50L) {
+            if (finishedPass) send(level,new Frame(center,turns,route.ticks,owned.cardinality(),route.total,List.of()));
+            due=tick+route.ticks;
+            return edited;
+        }
         refreshRoute();
         var passes=new ArrayList<Pass>(4);
         for (int lane=0;lane<4;lane++) {

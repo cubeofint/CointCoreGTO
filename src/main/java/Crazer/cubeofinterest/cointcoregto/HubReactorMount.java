@@ -127,7 +127,9 @@ final class HubReactorMount {
     }
 
     // Only one mount per tick uses the edit budget, even with multiple concurrent projects.
-    boolean advance(ServerLevel level,HubReactorPlan current,HubReactorChain project,boolean fresh,long tick) {
+    boolean advance(HubReactor service,HubReactorChain project,boolean fresh,long tick) {
+        var level=service.server.overworld();
+        var current=service.progress();
         if (!removing) {
             if (paused) return false;
             if (!fresh || current==null) return waitFor("Ждём базу");
@@ -141,6 +143,12 @@ final class HubReactorMount {
                 if (builders!=null) builders.suppliesChanged();
             }
             if (normal+expert==0) return waitFor("Ждём поставок");
+            if (!service.shift.allows(current) && owned.cardinality()+animated.cardinality()<template.size()) {
+                if (builders!=null && builders.flying())
+                    HubReactorConstructionNetwork.send(level,new HubReactorConstructionNetwork.Frame(
+                            center,turns,10,owned.cardinality(),template.size()-animated.cardinality(),java.util.List.of()));
+                return waitFor(service.shift.status());
+            }
         }
         if (tick<next) return false;
         String error=bounds(level);
@@ -148,9 +156,10 @@ final class HubReactorMount {
         if (!removing) {
             if (builders==null) builders=new HubReactorConstruction(template.size(),animated,center,turns,box,owned,
                     i->template.position(center,turns,i),i->template.state(turns,i),
-                    i->template.earned(i,normal,expert),assembly);
+                    i->template.earned(i,normal,expert),assembly,current.site.demo());
             if (builders.busy()) {
-                boolean edited=builders.advance(level,tick);
+                boolean edited=builders.advance(level,tick,current.site.demo()?Long.MAX_VALUE:service.shift.remaining());
+                if (edited) service.constructionStarted(center);
                 next=builders.due();
                 issue=builders.issue;
                 return edited;

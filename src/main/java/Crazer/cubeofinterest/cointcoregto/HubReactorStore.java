@@ -16,12 +16,14 @@ final class HubReactorStore {
     private final Connections connections;
     private final String hub, normal, expert;
     private final HubReactorFreightStore freight = new HubReactorFreightStore();
+    private final HubReactorNoticeStore notices;
     final HubReactorRulesStore rules;
     private boolean ready;
 
     HubReactorStore(Connections connections, String hub, String normal, String expert) {
         this.connections = connections;
         this.hub = hub;
+        this.notices = new HubReactorNoticeStore(hub);
         this.rules = new HubReactorRulesStore(this,hub);
         this.normal = normal;
         this.expert = expert;
@@ -94,16 +96,20 @@ final class HubReactorStore {
 
     <T> T transaction(Transaction<T> tx) throws SQLException {
         try (Connection db = connections.open()) {
-            initialize(db);
-            db.setAutoCommit(false);
-            try {
-                T result = tx.run(db);
-                db.commit();
-                return result;
-            } catch (SQLException | RuntimeException e) {
-                try { db.rollback(); } catch (SQLException suppressed) { e.addSuppressed(suppressed); }
-                throw e;
-            }
+            return transaction(db, tx);
+        }
+    }
+
+    private <T> T transaction(Connection db, Transaction<T> tx) throws SQLException {
+        initialize(db);
+        db.setAutoCommit(false);
+        try {
+            T result = tx.run(db);
+            db.commit();
+            return result;
+        } catch (SQLException | RuntimeException e) {
+            try { db.rollback(); } catch (SQLException suppressed) { e.addSuppressed(suppressed); }
+            throw e;
         }
     }
 
@@ -201,6 +207,29 @@ final class HubReactorStore {
     }
 
     HubReactorPlan read() throws SQLException { return transaction(db -> read(db, false)); }
+
+    record Poll(HubReactorPlan plan, HubReactorNotice notice, SQLException noticeFailure) {}
+
+    Poll poll(boolean lobby) throws SQLException {
+        try (Connection db = connections.open()) {
+            var plan = transaction(db, c -> read(c, false));
+            if (lobby || plan == null || !plan.site.gui()) return new Poll(plan, null, null);
+            // Reuse the normal poll connection. An optional notice must not stall project progress.
+            try {
+                db.setAutoCommit(true);
+                return new Poll(plan, notices.read(db, plan.run), null);
+            } catch (SQLException error) {
+                return new Poll(plan, null, error);
+            }
+        }
+    }
+
+    void publish(HubReactorNotice notice) throws SQLException {
+        try (Connection db = connections.open()) {
+            db.setAutoCommit(true);
+            notices.publish(db, notice);
+        }
+    }
 
     List<HubReactorFreightStore.Arrival> arrivals(UUID run, long after) throws SQLException {
         return transaction(db -> freight.arrivals(db, run, after));

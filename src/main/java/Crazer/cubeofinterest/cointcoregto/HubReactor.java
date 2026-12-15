@@ -66,6 +66,9 @@ public final class HubReactor {
     final HubReactorGridService grid;
     final HubReactorExpeditionService expeditions;
     final HubReactorFreight freight;
+    private final HubReactorAnnouncements announcements = new HubReactorAnnouncements();
+    HubReactorShift shift = HubReactorShift.at(System.currentTimeMillis());
+    private long announcedShift = Long.MIN_VALUE;
 
     private HubReactor(MinecraftServer server, HubConfig.Settings settings, ClusterConfig cluster) {
         this.server = server;
@@ -119,6 +122,7 @@ public final class HubReactor {
     }
 
     private void update() {
+        if (installation != null) shift = HubReactorShift.at(System.currentTimeMillis());
         admin.tick(this);
         tick++;
         if (progress != null && progress.launch != null && progress.project == HubReactorChain.REACTOR
@@ -127,9 +131,11 @@ public final class HubReactor {
         if (!reading && tick >= nextRead) {
             reading = true;
             nextRead = tick + (progress == null ? 120 : 60);
-            async(store::read, snapshot -> {
+            async(() -> store.poll(settings.lobby()), snapshot -> {
                 reading = false;
-                accept(snapshot);
+                accept(snapshot.plan());
+                if (snapshot.noticeFailure() != null) warn(snapshot.noticeFailure());
+                else if (installation == null) announcements.receive(snapshot.notice());
             }, () -> {
                 reading = false;
                 nextRead = tick + 200;
@@ -139,11 +145,12 @@ public final class HubReactor {
         grid.tick();
         expeditions.tick();
         if (installation != null) installation.tick(this, changing);
+        announcements.tick(this);
         if (architect != null) architect.tick(changing);
         if (freight != null) freight.tick(this);
         if (!fresh()) return;
         if (builder != null) {
-            if (tick % 4 == 0 && !changing && progress != null && !progress.site.gui() && !progress.site.paused())
+            if (tick % 4 == 0 && !changing && shift.allows(progress) && !progress.site.gui() && !progress.site.paused())
                 builder.tick(server.overworld(), progress, tick);
         } else if (tick % 40 == 0) {
             cooldown.entrySet().removeIf(entry -> entry.getValue() <= tick);
@@ -156,6 +163,13 @@ public final class HubReactor {
                 }
             }
         }
+    }
+
+    void constructionStarted(BlockPos center) {
+        if (progress == null || progress.site.demo() || announcedShift == shift.start()) return;
+        announcedShift = shift.start();
+        server.getPlayerList().broadcastSystemMessage(Component.literal("Мировые проекты · Дроны начали сборку · "
+                + center.toShortString() + " · " + shift.status()).withStyle(ChatFormatting.AQUA), false);
     }
 
     /** Cached on the server tick. Never touch the database from a machine or player event. */
@@ -232,11 +246,11 @@ public final class HubReactor {
         } else {
             announced = plan.run;
         }
-        var text = Component.literal(at < 0 ? "Реактор собран! " + HubReactorLaunch.status(at)
-                : "Начался запуск реактора!").withStyle(ChatFormatting.AQUA)
+        var text = Component.literal(at < 0 ? "Все материалы для реактора собраны! Сцена в меню через " + HubReactorLaunch.timer(at)
+                : "В меню мировых проектов началась трансляция запуска реактора.").withStyle(ChatFormatting.AQUA)
                 .append(Component.literal("\n" + HubReactorLaunch.credit(plan.launch.player(), plan.launch.side()))
                         .withStyle(ChatFormatting.WHITE))
-                .append(Component.literal("  [Смотреть запуск]").withStyle(style -> style.withColor(ChatFormatting.GOLD)
+                .append(Component.literal("  [Смотреть в меню]").withStyle(style -> style.withColor(ChatFormatting.GOLD)
                         .withUnderlined(true).withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/project watch"))));
         server.getPlayerList().broadcastSystemMessage(text, false);
     }

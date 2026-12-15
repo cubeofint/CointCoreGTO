@@ -177,6 +177,8 @@ public final class HubReactorCommands {
             return reply(source, "Реактор · Стройка ещё не началась.");
         }
         var site = plan.site;
+        if (reactor.installation != null && !site.demo())
+            reply(source, "Дроны · " + reactor.shift.status() + " · каждые 6 часов на 5 минут");
         reply(source, "§b" + plan.project.title + " §7· §f" + (site.gui() ? "Этап " + (plan.project.ordinal()+1) + "/" +
                 HubReactorChain.ALL.size() + " · " : "") + (site.demo() ? "Демо" : "Полный") + " · собрано " + plan.overall() / 100
                 + "%" + (site.paused() ? " §c· Пауза" : ""));
@@ -187,7 +189,7 @@ public final class HubReactorCommands {
         }
         if (plan.reactorBuilt()) {
             if (plan.launching())
-                return reply(source, HubReactorLaunch.status(plan.launch.position()) + " · /project watch");
+                return reply(source, "Трансляция в меню · " + HubReactorLaunch.status(plan.launch.position()) + " · /project watch");
             reply(source, "Повтор запуска реактора · /project watch");
             reply(source, reactor.grid.status() + " · /project energy");
             if (HubReactorExpedition.enabled() && plan.gateBuilt())

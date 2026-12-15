@@ -323,7 +323,7 @@ final class HubReactorLibrary {
             var e=library.get(index++);
             var m=e.mount;
             if (m==null) continue;
-            boolean edits=m.advance(service.server.overworld(),service.progress(),e.project,service.fresh() && !changing,tick);
+            boolean edits=m.advance(service,e.project,service.fresh() && !changing,tick);
             if (edits) dirty=true;
             if (m.removing && m.owned.isEmpty()) {
                 e.mount=null;
