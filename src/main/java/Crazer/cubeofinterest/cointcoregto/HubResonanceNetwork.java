@@ -4,6 +4,7 @@ import Crazer.cubeofinterest.cointcoregto.client.ClientHubResonance;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubResonanceSettings;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubSmithy;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubRhythm;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHubMusic;
 import Crazer.cubeofinterest.cointcoregto.HubResonanceRhythm.Profile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -29,9 +30,9 @@ import java.util.function.Supplier;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubResonanceNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"2",
+            ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"3",
             HubResonanceNetwork::compatible,HubResonanceNetwork::compatible);
-    private static boolean compatible(String v) { return "2".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
+    private static boolean compatible(String v) { return "3".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
     public static boolean supported(Connection c) { return c!=null && CHANNEL.isRemotePresent(c); }
     private HubResonanceNetwork() {}
 
@@ -64,15 +65,25 @@ public final class HubResonanceNetwork {
     private static void writeProfile(FriendlyByteBuf b,Profile p) {
         b.writeVarInt(p.xp());b.writeVarInt(p.shards());b.writeBoolean(p.forged());
     }
-    public record Beat(int serial,BlockPos target,int pattern,int marks,Profile tool) {
+    public record Beat(int serial,BlockPos target,int pattern,int marks,Profile tool,java.util.List<Integer> notes) {
         public static final int IDLE=-1, SAVING=-2;
+        public int at(int note) { return notes.isEmpty()?HubResonanceRhythm.time(pattern,note):notes.get(note); }
         void write(FriendlyByteBuf b) {
             b.writeInt(serial);b.writeBlockPos(target);b.writeVarInt(pattern);b.writeVarInt(marks);writeProfile(b,tool);
+            b.writeBoolean(!notes.isEmpty());
+            for (int time:notes) b.writeVarInt(time);
         }
         static Beat read(FriendlyByteBuf b) {
-            return new Beat(b.readInt(),b.readBlockPos(),b.readVarInt(),b.readVarInt(),profile(b));
+            int serial=b.readInt();var target=b.readBlockPos();
+            int pattern=b.readVarInt(),marks=b.readVarInt();var tool=profile(b);
+            var notes=new java.util.ArrayList<Integer>();
+            if (b.readBoolean()) for (int i=0;i<HubResonanceRhythm.NOTES;i++) notes.add(b.readVarInt());
+            return new Beat(serial,target,pattern,marks,tool,java.util.List.copyOf(notes));
         }
     }
+    public record Track(String hash,int bytes,int position,float volume) {}
+    public record Slice(String hash,int offset,byte[] data) {}
+    private record Download(String hash) {}
     private record Strike(int serial) {}
     private record Craft(UUID run) {}
     private record Smithy(UUID run,Profile tool,boolean reply) {
@@ -95,6 +106,14 @@ public final class HubResonanceNetwork {
             CHANNEL.registerMessage(5,Smithy.class,Smithy::write,Smithy::read,HubResonanceNetwork::smithy,Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(6,Craft.class,(s,b)->b.writeUUID(s.run),b->new Craft(b.readUUID()),
                     (s,c)->action(c,(m,p)->m.smithy(p,s.run)),Optional.of(NetworkDirection.PLAY_TO_SERVER));
+            CHANNEL.registerMessage(7,Track.class,(s,b)->b.writeUtf(s.hash,64).writeVarInt(s.bytes).writeVarInt(s.position).writeFloat(s.volume),
+                    b->new Track(b.readUtf(64),b.readVarInt(),b.readVarInt(),b.readFloat()),
+                    (s,c)->musicPacket(c,()->ClientHubMusic.offer(s)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            CHANNEL.registerMessage(8,Download.class,(s,b)->b.writeUtf(s.hash,64),b->new Download(b.readUtf(64)),
+                    (s,c)->action(c,(m,p)->m.requestMusic(p,s.hash)),Optional.of(NetworkDirection.PLAY_TO_SERVER));
+            CHANNEL.registerMessage(9,Slice.class,(s,b)->b.writeUtf(s.hash,64).writeVarInt(s.offset).writeByteArray(s.data),
+                    b->new Slice(b.readUtf(64),b.readVarInt(),b.readByteArray(HubUmbraAudio.CHUNK)),
+                    (s,c)->musicPacket(c,()->ClientHubMusic.append(s)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         });
     }
     static void send(ServerPlayer p,State s) {
@@ -107,6 +126,17 @@ public final class HubResonanceNetwork {
     public static void request() { CHANNEL.sendToServer(new Edit(null)); }
     public static void strike(int serial) { CHANNEL.sendToServer(new Strike(serial)); }
     public static void forge(UUID run) { CHANNEL.sendToServer(new Craft(run)); }
+    public static void download(String hash) { CHANNEL.sendToServer(new Download(hash)); }
+    static void music(ServerPlayer p,Object packet) {
+        if (supported(p.connection.connection)) CHANNEL.send(PacketDistributor.PLAYER.with(()->p),packet);
+    }
+    private static void musicPacket(Supplier<NetworkEvent.Context> context,Runnable task) {
+        var ctx=context.get();
+        ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->{
+            if (ctx.getNetworkManager()==Crazer.cubeofinterest.cointcoregto.client.ClientHub.connection()) task.run();
+        }));
+        ctx.setPacketHandled(true);
+    }
     static void send(ServerPlayer p,Beat beat) {
         if (supported(p.connection.connection)) CHANNEL.send(PacketDistributor.PLAYER.with(()->p),beat);
     }

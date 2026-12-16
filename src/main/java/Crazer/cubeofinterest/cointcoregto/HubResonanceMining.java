@@ -25,12 +25,14 @@ import static Crazer.cubeofinterest.cointcoregto.HubResonanceNetwork.Beat;
 final class HubResonanceMining {
     private final HubReactor reactor;
     private final HubResonanceWorld world;
+    final HubUmbraMusic music;
     private final Map<ServerPlayer,Visit> visits=new IdentityHashMap<>();
     private final Map<ServerPlayer,Long> requests=new IdentityHashMap<>();
     private int sequence;
     static final List<BlockPos> VEINS=UmbraIsland.VEINS.stream().map(c->new BlockPos(c.x(),c.y(),c.z())).toList();
 
     private static final class Visit {
+        final HubUmbraMusic.Stream stream;
         final UUID run;
         BlockPos target;
         Profile tool;
@@ -39,20 +41,32 @@ final class HubResonanceMining {
         Round round;
         boolean saving;
 
-        Visit(UUID run) { this.run=run; }
+        Visit(UUID run,ServerPlayer p) { this.run=run;stream=new HubUmbraMusic.Stream(p); }
         void send(ServerPlayer p) {
             HubResonanceNetwork.send(p,new Beat(serial,target,saving?Beat.SAVING:round==null?Beat.IDLE:round.pattern,
-                    round==null?0:round.marks,tool));
+                    round==null?0:round.marks,tool,round==null||saving?List.of():round.music));
         }
     }
 
     HubResonanceMining(HubReactor reactor,HubResonanceWorld world) {
         this.reactor=reactor;
         this.world=world;
+        music=new HubUmbraMusic(reactor);
+    }
+    void reloadMusic(net.minecraft.commands.CommandSourceStack caller) {
+        music.reload(caller,()->visits.forEach((p,v)->{
+            music.reset(v.stream);
+            if (v.round!=null && !v.saving) idle(p,v);
+        }));
+    }
+    void requestMusic(ServerPlayer p,String hash) {
+        var v=visits.get(p);
+        if (v!=null && world.inside(p)) music.request(v.stream,hash);
     }
     void enter(ServerPlayer p) {
-        var v=new Visit(reactor.progress().run);
+        var v=new Visit(reactor.progress().run,p);
         visits.put(p,v);
+        music.sync(p,Util.getMillis());
         UUID id=p.getUUID();
         reactor.async(()->reactor.store.resonance.tool(v.run,id,false),profile->{
             if (visits.get(p)!=v || !world.inside(p)) return;
@@ -76,7 +90,11 @@ final class HubResonanceMining {
 
     void leave(ServerPlayer p) {
         requests.remove(p);
-        if (visits.remove(p)!=null) HubResonanceTool.clear(p);
+        var v=visits.remove(p);
+        if (v!=null) {
+            music.leave(v.stream);
+            HubResonanceTool.clear(p);
+        }
     }
 
     void smithy(ServerPlayer p,UUID craft) {
@@ -139,7 +157,8 @@ final class HubResonanceMining {
                     || !v.target.equals(hit.getBlockPos())) return;
             v.phase=plan.phase();
             v.event=reactor.resonance.session();
-            v.round=new Round(now,p.latency,ThreadLocalRandom.current());
+            music.sync(p,now);
+            v.round=new Round(now,p.latency,ThreadLocalRandom.current(),music.notes(p,now));
             v.serial=++sequence;
             v.send(p);
         } else {
@@ -153,6 +172,7 @@ final class HubResonanceMining {
 
     void tick() {
         if (visits.isEmpty()) return;
+        music.tick();
         long now=Util.getMillis();
         var plan=reactor.progress();
         for (var entry:List.copyOf(visits.entrySet())) {
@@ -162,6 +182,7 @@ final class HubResonanceMining {
                 world.leave(p);
                 continue;
             }
+            if (reactor.clock()%200==0 && v.round==null) music.sync(p,now);
             if (v.round==null || v.saving) continue;
             if (!near(p,v) || plan.phase()!=v.phase || v.event!=reactor.resonance.session() || !reactor.resonance.available()) {
                 idle(p,v);

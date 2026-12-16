@@ -255,6 +255,17 @@ public final class HubReactorPlan {
     }
 
     int overall() { return (progress(0) + progress(1)) / 2; }
+
+    // Public material progress only. A completed bill may still be waiting for the hub build.
+    String menuMarker() {
+        HubReactorPlan reactor = this;
+        while (reactor.previous != null) reactor = reactor.previous;
+        int paid = reactor.overall();
+        String state = site.paused() ? "paused" : paid < 10000 ? "collecting"
+                : reactor.launching() ? "waiting" : "live";
+        return "coint:reactor:1:" + paid + ":" + state + ":" + (site.demo() ? "demo" : "full");
+    }
+
     boolean complete() { return overall() == 10000; }
     boolean sameBuild(HubReactorPlan other) {
         return other != null && site.equals(other.site) && rules.equals(other.rules) && Arrays.deepEquals(amounts, other.amounts);

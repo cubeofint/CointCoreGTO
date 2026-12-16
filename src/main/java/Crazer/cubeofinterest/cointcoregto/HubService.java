@@ -246,6 +246,14 @@ public final class HubService {
         return snapshot == null ? null : snapshot.marker(System.currentTimeMillis());
     }
 
+    public static String menuReactorStatus(MinecraftServer server) {
+        if (!isLobby(server)) return null;
+        HubReactor reactor = HubReactor.get(server);
+        if (reactor == null || !reactor.fresh()) return null;
+        HubReactorPlan plan = reactor.progress();
+        return plan == null ? null : plan.menuMarker();
+    }
+
     public static boolean enabled(MinecraftServer server) {
         return session(server) != null;
     }

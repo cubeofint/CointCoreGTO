@@ -18,6 +18,28 @@ class HubReactorPlanTest {
         return new Delivery(UUID.randomUUID(), project, UUID.randomUUID(), node, item, amount);
     }
 
+    @Test void menuShowsCombinedMaterialProgressAndMode() {
+        var p = plan(true, false);
+        assertEquals("coint:reactor:1:0:collecting:demo", p.menuMarker());
+        p.accept(operation("normal", "ad_astra:steel_plate", 2));
+        assertEquals("coint:reactor:1:1000:collecting:demo", p.menuMarker());
+        assertEquals("coint:reactor:1:0:paused:full", plan(false, true).menuMarker());
+    }
+
+    @Test void menuWaitsForPhysicalBuildAndStaysOnReactorAfterAdvance() {
+        var p = new HubReactorPlan(Site.gui(project, true, false), "normal", "expert");
+        for (Material m : Material.values()) {
+            p.credit("normal", m, p.goal(m));
+            p.credit("expert", m, p.goal(m));
+        }
+        p.launch = new HubReactorLaunch(0, "", 0, true);
+        assertEquals("coint:reactor:1:10000:waiting:demo", p.menuMarker());
+        p.launch = new HubReactorLaunch(System.nanoTime() - 30_000_000_000L, "", 0);
+        assertEquals("coint:reactor:1:10000:live:demo", p.menuMarker());
+        var next = p.successor(UUID.randomUUID(), HubReactorChain.GATE.key);
+        assertEquals(p.menuMarker(), next.menuMarker());
+    }
+
     @Test void capsDeliveriesForEachMaterialOnEachNode() {
         var p = plan(true, false);
         assertEquals(2, p.accept(operation("normal", "ad_astra:steel_plate", 15)));

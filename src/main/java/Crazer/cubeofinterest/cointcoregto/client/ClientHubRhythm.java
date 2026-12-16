@@ -59,8 +59,8 @@ public final class ClientHubRhythm {
         if (!mc.options.keyAttack.isDown()) pressed=false;
         if (beat.pattern()<0 || sounded>=NOTES) return;
         long age=Util.getMillis()-start;
-        while (sounded<NOTES && age>=time(beat.pattern(),sounded)) {
-            if (age-time(beat.pattern(),sounded)<180)
+        while (sounded<NOTES && age>=beat.at(sounded)) {
+            if (age-beat.at(sounded)<180 && (beat.notes().isEmpty() || !ClientHubMusic.audible()))
                 mc.player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME,.82f,.86f+.12f*sounded);
             sounded++;
         }
@@ -95,7 +95,7 @@ public final class ClientHubRhythm {
         if (current()==null || beat.pattern()<0) return 0;
         float value=0;
         for (int i=0;i<NOTES;i++)
-            value=Math.max(value,1-Math.abs(now-start-time(beat.pattern(),i))/260f);
+            value=Math.max(value,1-Math.abs(now-start-beat.at(i))/260f);
         return value;
     }
     private static void label(GuiGraphics g,String line,int y,int tint) {
@@ -136,7 +136,7 @@ public final class ClientHubRhythm {
                 }
             } else {
                 long t=now-start;
-                label(g,"ЛКМ, когда огни встретятся",4,TEXT);
+                label(g,b.notes().isEmpty()?"ЛКМ, когда огни встретятся":"ЛКМ в бит, когда огни встретятся",4,TEXT);
                 g.fill(-114,22,115,24,0xff3d527b);
                 g.fill(-28,19,29,27,0xff195567);
                 g.fill(-13,18,14,28,0xff85633f);
@@ -146,8 +146,8 @@ public final class ClientHubRhythm {
                     int x=(i-2)*18;
                     int tint=mark==EXACT?GOLD:mark==HIT?SKY:mark==MISS?0xffff7787:0xff435778;
                     g.fill(x-6,34,x+7,39,tint);
-                    long left=time(b.pattern(),i)-t;
-                    if (left< -WINDOW || left>980) continue;
+                    long left=b.at(i)-t;
+                    if (left< -WINDOW || left>980 || i>0 && t<b.at(i-1)+WINDOW) continue;
                     int distance=Math.round(Math.abs(left)*.116f);
                     for (int side:new int[]{-1,1}) {
                         int c=side*distance;

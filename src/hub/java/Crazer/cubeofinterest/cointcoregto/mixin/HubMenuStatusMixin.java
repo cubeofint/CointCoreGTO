@@ -15,7 +15,13 @@ public abstract class HubMenuStatusMixin {
     @ModifyVariable(method = "<init>", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private static Component coint$menuStatus(Component description) {
         if (description == null || description.getStyle().getInsertion() != null) return description;
-        String marker = HubService.menuStatus(ServerLifecycleHooks.getCurrentServer());
-        return marker == null ? description : description.copy().withStyle(style -> style.withInsertion(marker));
+        var server = ServerLifecycleHooks.getCurrentServer();
+        String marker = HubService.menuStatus(server);
+        if (marker == null) return description;
+        var result = description.copy().withStyle(style -> style.withInsertion(marker));
+        // Keep the exact v1 totals marker for older clients. Extra text is invisible in vanilla.
+        String reactor = HubService.menuReactorStatus(server);
+        if (reactor != null) result.append(Component.empty().withStyle(style -> style.withInsertion(reactor)));
+        return result;
     }
 }

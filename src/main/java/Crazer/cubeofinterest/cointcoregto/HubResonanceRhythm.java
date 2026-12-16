@@ -46,23 +46,30 @@ public final class HubResonanceRhythm {
     }
     public static int mark(int marks,int note) { return (marks>>>(2*note))&3; }
     public static final int MISS=1, HIT=2, EXACT=3;
+    static int latency(int value) { return Math.max(0,Math.min(value,350)); }
     static final class Round {
         final int pattern;
+        final List<Integer> music;
         final long start;
         int marks;
         private int cursor;
         Round(long now,int latency,RandomGenerator random) {
-            start=now+Math.max(0,Math.min(latency,350));
-            pattern=random.nextInt(256);
+            this(now,latency,random,List.of());
         }
+        Round(long now,int latency,RandomGenerator random,List<Integer> notes) {
+            start=now+latency(latency);
+            music=List.copyOf(notes);
+            pattern=music.isEmpty()?random.nextInt(256):0;
+        }
+        int at(int note) { return music.isEmpty()?time(pattern,note):music.get(note); }
         void advance(long now) {
-            while (cursor<NOTES && now-start>time(pattern,cursor)+WINDOW) set(MISS);
+            while (cursor<NOTES && now-start>at(cursor)+WINDOW) set(MISS);
         }
         private void set(int result) { marks|=result<<(2*cursor++); }
         int strike(long now) {
             advance(now);
             if (done()) return 0;
-            long delta=now-start-time(pattern,cursor);
+            long delta=now-start-at(cursor);
             if (delta< -510) return 0;
             int result=delta< -WINDOW ? MISS : Math.abs(delta)<=PERFECT ? EXACT : HIT;
             set(result);

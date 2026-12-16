@@ -81,6 +81,10 @@ final class HubResonance {
     }
 
     void tick() {
+        if (world!=null && !musicStarted) {
+            musicStarted=true;
+            world.mining.reloadMusic(null);
+        }
         var p=r.progress();
         UUID key=p==null?null:p.run;
         if (!java.util.Objects.equals(run,key)) {
@@ -218,6 +222,7 @@ final class HubResonance {
         },()->{writing=false;reply.accept("Ошибка записи. Проверьте журнал сервера.");});
     }
 
+    private boolean musicStarted;
     private String status() {
         if (!fresh()) return "Ожидание общей базы";
         var p=r.progress();
@@ -255,6 +260,12 @@ final class HubResonance {
         var root=Commands.literal("resonance").requires(s->HubReactor.get(s.getServer())!=null)
                 .executes(c->reply(c.getSource(),service(c.getSource()).status()))
                 .then(Commands.literal("status").executes(c->reply(c.getSource(),service(c.getSource()).status())))
+                .then(Commands.literal("music").requires(s->HubReactorCommands.admin(s) && service(s).world!=null)
+                        .executes(c->reply(c.getSource(),service(c.getSource()).world.mining.music.status()))
+                        .then(Commands.literal("reload").executes(c->{
+                            service(c.getSource()).world.mining.reloadMusic(c.getSource());
+                            return 1;
+                        })))
                 .then(Commands.literal("top").executes(c->reply(c.getSource(),service(c.getSource()).top(c.getSource()))))
                 .then(Commands.literal("forge").requires(s->s.getEntity() instanceof ServerPlayer && service(s).world!=null)
                         .executes(c->{
