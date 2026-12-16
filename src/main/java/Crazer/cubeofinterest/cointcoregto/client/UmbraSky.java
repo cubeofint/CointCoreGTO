@@ -18,15 +18,22 @@ import org.joml.Matrix4f;
 /** North points at the lens, so it remains in view while walking towards the vein. */
 @Mod.EventBusSubscriber(modid="cointcoregto", value=Dist.CLIENT, bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class UmbraSky extends DimensionSpecialEffects {
-    private static final ResourceLocation SKY = new ResourceLocation("cointcoregto", "textures/parallax/cosmos.png");
+    private final ResourceLocation sky;
+    private final Vec3 fog;
     private static final int COLS=96, ROWS=48;
 
-    private UmbraSky() { super(Float.NaN, false, SkyType.END, false, true); }
+    private UmbraSky(String texture, Vec3 fog) {
+        super(Float.NaN, false, SkyType.END, false, true);
+        this.sky = new ResourceLocation("cointcoregto", texture);
+        this.fog = fog;
+    }
     @SubscribeEvent public static void register(RegisterDimensionSpecialEffectsEvent event) {
-        event.register(UmbraTransit.UMBRA.location(), new UmbraSky());
+        event.register(UmbraTransit.UMBRA.location(), new UmbraSky("textures/parallax/cosmos.png", new Vec3(.48,.27,.68)));
+        event.register(new ResourceLocation("cointcoregto","orbit"),
+                new UmbraSky("textures/horizon/orbit.png", new Vec3(.012,.024,.056)));
     }
 
-    @Override public Vec3 getBrightnessDependentFogColor(Vec3 color, float sun) { return new Vec3(.48,.27,.68); }
+    @Override public Vec3 getBrightnessDependentFogColor(Vec3 color, float sun) { return fog; }
     @Override public boolean isFoggyAt(int x,int z) { return false; }
     @Override public float[] getSunriseColor(float time,float partial) { return null; }
 
@@ -39,7 +46,7 @@ public final class UmbraSky extends DimensionSpecialEffects {
         try {
             RenderSystem.setShader(GameRenderer::getPositionTexShader);
             RenderSystem.setShaderColor(1,1,1,1);
-            RenderSystem.setShaderTexture(0,SKY);
+            RenderSystem.setShaderTexture(0,sky);
             var vertices=Tesselator.getInstance().getBuilder();
             vertices.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
             var matrix=stack.last().pose();

@@ -30,8 +30,17 @@ final class ClientLogisticsMap {
         draw(g,x,y,w,h,millis,side==0?travel:-1,side==1?travel:-1,side,true);
     }
 
+    static void departure(GuiGraphics g,int x,int y,int w,int h,long millis,int side,float travel) {
+        draw(g,x,y,w,h,millis,side==0?1-travel:-1,side==1?1-travel:-1,side,true,true);
+    }
+
     private static void draw(GuiGraphics g,int x,int y,int w,int h,long millis,float normal,float expert,int selected,
                              boolean tracking) {
+        draw(g,x,y,w,h,millis,normal,expert,selected,tracking,false);
+    }
+
+    private static void draw(GuiGraphics g,int x,int y,int w,int h,long millis,float normal,float expert,int selected,
+                             boolean tracking,boolean outbound) {
         if (w<64 || h<32) return;
         float time=(millis%3_600_000L)/1000f;
         int left=x+round(.16f*w), right=x+w-round(.16f*w), planets=y+round(.56f*h);
@@ -50,8 +59,8 @@ final class ClientLogisticsMap {
         var map=new ClientLogisticsMap(g,time);
         map.belt(right,planets,radius,true);
         map.station(hubX,hubY,size);
-        map.route(left,planets,radius,hubX,hubY,size,1,normal,AQUA,selected==0,tracking);
-        map.route(right,planets,radius,hubX,hubY,size,-1,expert,AMBER,selected==1,tracking);
+        map.route(left,planets,radius,hubX,hubY,size,1,normal,AQUA,selected==0,tracking,outbound);
+        map.route(right,planets,radius,hubX,hubY,size,-1,expert,AMBER,selected==1,tracking,outbound);
         g.flush();
     }
 
@@ -137,7 +146,7 @@ final class ClientLogisticsMap {
     }
 
     private void route(float px,float py,float r,float hubX,float hubY,float s,int dir,float progress,int tint,
-                       boolean selected,boolean tracking) {
+                       boolean selected,boolean tracking,boolean outbound) {
         float x0=px+dir*r*.64f, x1=hubX-dir*s, y0=py-r*.80f;
         float arc=1.12f*s;
         boolean active=progress>=0;
@@ -145,7 +154,7 @@ final class ClientLogisticsMap {
         float lastX=x0, lastY=y0;
         for (int i=1;i<=44;i++) {
             float t=i/44f, x=x0+(x1-x0)*t, y=y0+(hubY-y0)*t-4*arc*t*(1-t);
-            boolean passed=active && t<=progress;
+            boolean passed=active && (outbound ? t>progress : t<=progress);
             if (passed || i%3!=0) {
                 int alpha=passed?255:(selected?183:tracking?65:117);
                 line(lastX,lastY,x,y,selected?1.36f:1,alpha<<24|(tint&0xffffff));
@@ -157,6 +166,7 @@ final class ClientLogisticsMap {
         if (!active) return;
         float x=x0+(x1-x0)*progress, y=y0+(hubY-y0)*progress-4*arc*progress*(1-progress);
         double angle=atan2(hubY-y0-4*arc*(1-2*progress),x1-x0);
+        if (outbound) angle+=PI;
         float dx=(float)cos(angle), dy=(float)sin(angle);
         float k=min(1.3f,max(.68f,s/27f));
         art.glow(x,y,15*k,15*k,0x92000000|(tint&0xffffff));

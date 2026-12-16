@@ -21,7 +21,7 @@ import java.util.Set;
 public final class HubReactorTemplate {
     public static final int MAX_AXIS = 64, MAX_VOLUME = 131072, MAX_BLOCKS = 40000;
     private static final int VERSION = 1;
-    private static final Set<String> SOURCES = Set.of("minecraft","xtonesreworked","factory_blocks");
+    private static final Set<String> SOURCES = Set.of("minecraft","xtonesreworked","factory_blocks",CointCoreGTO.MODID);
     private static final Set<String> KEYS = Set.of("Version", "Width", "Height", "Depth", "Cells", "States", "Palette");
 
     // Exact classes only. The optional block families below are verified separately.
@@ -155,7 +155,7 @@ public final class HubReactorTemplate {
         if (!state.getFluidState().isEmpty())
             throw new IllegalArgumentException("Жидкость или затопленный блок" + where + ". Убери воду или лаву.");
         if (!staticDecor(id,state))
-            throw new IllegalArgumentException("Нельзя сохранить " + id + where + ". Нужен статичный декор Minecraft, XTones или Factory Blocks.");
+            throw new IllegalArgumentException("Нельзя сохранить " + id + where + ". Нужен статичный декор Minecraft, «Горизонта», XTones или Factory Blocks.");
     }
 
     static boolean staticDecor(ResourceLocation id,BlockState state) {
@@ -165,6 +165,8 @@ public final class HubReactorTemplate {
 
     static boolean decorative(ResourceLocation id, Class<?> type) {
         if (id == null) return false;
+        if (CointCoreGTO.MODID.equals(id.getNamespace()))
+            return type == Block.class && HubOrbitDecor.contains(id.getPath());
         // Optional dependencies: no linkage on the lite hub. Exclude fans, lamps and unknown subclasses.
         if (id.getNamespace().equals("xtonesreworked")) {
             // TankBlocks in XTones 1.0.4 registers these panels as plain Minecraft blocks.

@@ -434,6 +434,31 @@ public final class HubService {
         }, ignored -> {}, ignored -> {});
     }
 
+    static boolean canBoard(ServerPlayer player, HubOrbitLift pad) {
+        Session session = session(player.server);
+        if (session == null || !session.settings.lobby()) return false;
+        String node = pad.destination(session.settings);
+        String profile = session.profiles.getOrDefault(player.getUUID(), "");
+        if (node.isEmpty()) {
+            unavailable(player, "Лифт " + pad.title + " ещё не подключён к серверу.");
+            return false;
+        }
+        if (!profile.isEmpty() && !profile.equals(node)) {
+            unavailable(player, "Для этого лифта запустите профиль GTO " + pad.title + " в лаунчере.");
+            return false;
+        }
+        if (session.requesting.containsKey(player.getUUID())) {
+            unavailable(player, "Дождитесь ответа хаба и снова войдите в лифт.");
+            return false;
+        }
+        return true;
+    }
+
+    static void depart(ServerPlayer player, HubOrbitLift pad) {
+        // The normal route rechecks the profile, Expert grant, current node status and transfer lock.
+        if (canBoard(player, pad)) go(player, pad.destination(session(player.server).settings));
+    }
+
     static int go(ServerPlayer player, String requested) {
         Session session = session(player.server);
         if (session == null) return unavailable(player, "Хаб на этом сервере ещё не настроен.");

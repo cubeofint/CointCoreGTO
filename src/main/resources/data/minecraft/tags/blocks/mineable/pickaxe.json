@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "cointcoregto:supply_buffer"
+    "cointcoregto:supply_buffer",
+    "#cointcoregto:orbit_decor"
   ]
 }

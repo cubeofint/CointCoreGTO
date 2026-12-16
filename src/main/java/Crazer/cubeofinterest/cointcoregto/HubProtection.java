@@ -113,11 +113,14 @@ public final class HubProtection {
 
     @SubscribeEvent
     public static void checkBounds(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.START || !HubService.isLobby(event.getServer())) return;
+        if (event.phase != TickEvent.Phase.START) return;
+        boolean lobby = HubService.isLobby(event.getServer());
+        if (!lobby && event.getServer().isDedicatedServer()) return;
         // The connection restores the coordinates it saved before running the player tick.
         // Correct positions before that snapshot is taken.
         for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
-            if (player.isAlive()) enforceHubBounds(player);
+            if (lobby && player.isAlive()) enforceHubBounds(player);
+            HubOrbitLift.tick(player, lobby);
         }
     }
 
@@ -126,6 +129,7 @@ public final class HubProtection {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         player.getPersistentData().remove(EVENT_COMFORT);
         HubEvents.forget(player);
+        HubOrbitLift.forget(player);
         updateComfort(player, false);
         player.getPersistentData().remove(DISABLED_COMFORT);
     }
@@ -134,6 +138,9 @@ public final class HubProtection {
         if (HubService.isLobby(player.server)) {
             if (HubConfig.spawnOnJoin() && guest(player)) toSpawn(player, player.server.overworld());
             else enforceHubBounds(player);
+            HubOrbitLift.arrive(player);
+        } else if (!player.server.isDedicatedServer()) {
+            HubOrbitLift.arrive(player);
         }
         updateComfort(player, hasComfort(player));
     }

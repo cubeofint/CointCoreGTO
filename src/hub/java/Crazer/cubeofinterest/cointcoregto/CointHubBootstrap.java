@@ -29,6 +29,7 @@ public final class CointHubBootstrap {
         }
         CardTableRegistry.register(FMLJavaModLoadingContext.get().getModEventBus());
         HubResonanceTool.register(FMLJavaModLoadingContext.get().getModEventBus());
+        HubOrbitDecor.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, HubConfig.SPEC, HubConfig.FILE);
         ClusterTransferGuard.register();
         HubChatLobby chat = new HubChatLobby();

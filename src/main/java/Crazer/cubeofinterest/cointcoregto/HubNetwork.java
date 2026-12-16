@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubTab;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubCosmetics;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork;
@@ -47,6 +48,9 @@ public final class HubNetwork {
     private static final SimpleChannel ROSTER = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_roster"), () -> VERSION,
             HubNetwork::accepts, HubNetwork::accepts);
+    private static final SimpleChannel LIFT = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_lift"), () -> VERSION,
+            HubNetwork::accepts, HubNetwork::accepts);
     private static final Set<Connection> PENDING = ConcurrentHashMap.newKeySet();
     public static final int HISTORY_PAGE_SIZE = 12;
 
@@ -72,6 +76,9 @@ public final class HubNetwork {
     @SubscribeEvent
     public static void setup(FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
+            LIFT.registerMessage(0, LiftFrame.class, LiftFrame::encode, LiftFrame::decode,
+                    (frame, context) -> client(context, c -> ClientHubOrbitLift.receive(c, frame.pad(), frame.elapsed(), frame.preview())),
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(0, Available.class, Available::encode, Available::decode,
                     (packet, context) -> client(context, ClientHub::available), Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(1, Menu.class, Menu::encode, Menu::decode,
@@ -113,6 +120,22 @@ public final class HubNetwork {
         Connection connection = context.getNetworkManager();
         context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> action.accept(connection)));
         context.setPacketHandled(true);
+    }
+
+    private record LiftFrame(HubOrbitLift pad, int elapsed, boolean preview) {
+        void encode(FriendlyByteBuf buf) {
+            buf.writeEnum(pad).writeByte(elapsed).writeBoolean(preview);
+        }
+        static LiftFrame decode(FriendlyByteBuf buf) {
+            return new LiftFrame(buf.readEnum(HubOrbitLift.class), buf.readByte(), buf.readBoolean());
+        }
+    }
+
+    static void lift(ServerPlayer player, HubOrbitLift pad, int elapsed, boolean preview) {
+        if (player.connection == null) return;
+        var connection = player.connection.connection;
+        if (connection.isConnected() && (connection.isMemoryConnection() || LIFT.isRemotePresent(connection)))
+            LIFT.send(PacketDistributor.PLAYER.with(() -> player), new LiftFrame(pad, elapsed, preview));
     }
 
     static void roster(ServerPlayer player, HubRoster roster) {

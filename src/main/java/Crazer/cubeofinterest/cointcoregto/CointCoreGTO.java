@@ -542,6 +542,7 @@ public class CointCoreGTO {
         ClusterMonitorRegistry.register(modEventBus);
         Crazer.cubeofinterest.cointcoregto.cards.CardTableRegistry.register(modEventBus);
         HubResonanceTool.register(modEventBus);
+        HubOrbitDecor.register(modEventBus);
         CointRecipeEditorRegistry.register(modEventBus);
         Crazer.cubeofinterest.cointcoregto.invview.InvViewRegistry.register(modEventBus);
         modEventBus.addListener(this::onClientSetup);

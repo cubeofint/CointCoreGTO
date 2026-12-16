@@ -1,0 +1,23 @@
+{
+  "replace": false,
+  "values": [
+    "cointcoregto:orbit_hull",
+    "cointcoregto:orbit_rib",
+    "cointcoregto:orbit_keel",
+    "cointcoregto:orbit_deck",
+    "cointcoregto:orbit_service",
+    "cointcoregto:orbit_vent",
+    "cointcoregto:orbit_shutter",
+    "cointcoregto:orbit_solar",
+    "cointcoregto:orbit_plasma",
+    "cointcoregto:orbit_cyan",
+    "cointcoregto:orbit_amber",
+    "cointcoregto:orbit_white",
+    "cointcoregto:orbit_coolant",
+    "cointcoregto:orbit_energy",
+    "cointcoregto:orbit_normal",
+    "cointcoregto:orbit_expert",
+    "cointcoregto:orbit_crate",
+    "cointcoregto:orbit_signal"
+  ]
+}
