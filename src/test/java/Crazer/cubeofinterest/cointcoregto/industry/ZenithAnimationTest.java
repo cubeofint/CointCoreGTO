@@ -12,13 +12,14 @@ class ZenithAnimationTest {
         int base = frame(ZenithTier.LUV, -1, true);
         int max = frame(ZenithTier.MAX, -1, true);
         assertTrue(max > base);
-        assertTrue(max < 12_000);
+        assertTrue(max < 12_000, "Idle MAX vertices " + max);
         assertTrue(frame(ZenithTier.MAX, -1, false) < base);
     }
 
     @Test void rotatingShoesAndRestraintsStayBoundedForEveryLoadAndFlightPhase() {
         for (var tier : ZenithTier.values()) {
-            for (float t : new float[]{0, 1.5f, 4, 8, 10, 13, 16, 18, 19.8f, 20.7f, 22.9f, 23, 25, 27, 28.7f, 29.99f}) {
+            for (float t : new float[]{0, 1.5f, 4, 5.8f, 7.55f, 8, 10, 13, 16, 17.5f, 18, 18.2f,
+                    19.8f, 20.7f, 22.1f, 22.76f, 22.9f, 23, 23.5f, 25, 27, 28.7f, 29.99f}) {
                 frame(tier, t, true);
                 frame(tier, t, false);
             }

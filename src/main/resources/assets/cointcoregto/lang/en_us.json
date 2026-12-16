@@ -1,4 +1,9 @@
 {
+  "subtitles.cointcoregto.zenith_lock": "Zenith clamps lock",
+  "subtitles.cointcoregto.zenith_winch": "Zenith winch lowers grapple",
+  "subtitles.cointcoregto.zenith_climb": "Zenith platform rises",
+  "subtitles.cointcoregto.zenith_release": "Zenith cargo ascends to orbit",
+  "subtitles.cointcoregto.zenith_brake": "Zenith platform brakes",
   "block.cointcoregto.project_zenith": "Zenith Orbital Freight Terminal",
   "item.cointcoregto.project_zenith": "Zenith Orbital Freight Terminal",
   "cointcoregto.project_zenith": "Zenith Orbital Freight Terminal",

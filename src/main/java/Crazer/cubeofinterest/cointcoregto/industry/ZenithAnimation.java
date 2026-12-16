@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import org.joml.Matrix4f;
 
 import static Crazer.cubeofinterest.cointcoregto.industry.ProjectWorksRenderer.Scene.*;
+import static Crazer.cubeofinterest.cointcoregto.industry.ZenithFlight.ease;
 
 /** A flight normalized to 30 seconds. Every pose can be reconstructed when the chunk comes into view. */
 final class ZenithAnimation {
@@ -16,7 +17,7 @@ final class ZenithAnimation {
     private static final int IVORY = 0xe5e9e3, EDGE = 0xb1b5b3, STEEL = 0x858b8c, DARK = 0x555a5c;
     private static final int GRAPHITE = 0x35383a, INK = 0x15191b, BRASS = 0xd8b066, FROST = 0xb9edff;
     private static final int[] SPECTRUM = {0x87cdc9, 0xafecdf, 0xf6fbea, 0xefd29a, 0xf6fbea, 0xbfe9ff, 0x8dbad1, 0x96cad2};
-    private static final float GUIDE = 4.42f, PARK = 12.75f, SKY = 135.25f;
+    private static final float GUIDE = 4.42f, PARK = 12.75f, SKY = ZenithFlight.ORBIT + 7;
     private static final int SEGMENTS = 48;
     private static final float[] X = new float[SEGMENTS + 1], Z = new float[SEGMENTS + 1];
     private static final ZenithAnimation[] ANIMATIONS;
@@ -46,7 +47,7 @@ final class ZenithAnimation {
     }
 
     static void render(Scene s, float elapsed, ZenithTier tier, int loads, VertexConsumer lights) {
-        ANIMATIONS[tier.ordinal()].render(s, elapsed, loads, lights);
+        ANIMATIONS[tier.ordinal()].render(s.exterior(), elapsed, loads, lights);
     }
 
     static void activation(Scene s, ZenithTier tier, float elapsed) {
@@ -57,97 +58,195 @@ final class ZenithAnimation {
 
     private void render(Scene s, float elapsed, int loads, VertexConsumer lights) {
         float t = elapsed >= 0 && elapsed < 30 ? elapsed : -1;
-        float charge = smooth(10, 14, t) * (1 - smooth(22, 25, t));
-        float travel = height(t);
-        float pickup = smooth(3, 6.7f, t);
-        float clamps = smooth(7, 9.5f, t) * (1 - smooth(23, 26, t));
-        int lamp = t < 0 ? tint : t < 9.5f ? BRASS : rank == 0 ? ice : tint;
+        ZenithFlight motion = ZenithFlight.at(t);
+        float lift = motion.cradle(), hook = motion.hook(), grip = motion.grip();
+        int lamp = t < 0 || t >= 23.5f ? tint : t < 7.55f ? BRASS : ice;
         var light = new Light(s.pose().last().pose(), lights);
         light.standby(s, t);
-        cables(s, t, travel, lamp);
+        guides(s, motion, lamp);
+        crown(s, motion, light);
+
+        // A platform on four fixed guides and a separate, cable-borne grabbing head.
+        // The receiving end of the tether disappears into the high atmosphere.
+        float visibility = 1 - ease(191, 226, hook);
+        boolean loaded = t >= ZenithFlight.DOCKED && t < ZenithFlight.UNLOAD;
+        float power = motion.power();
+        float stroke = motion.feed() * (1 - ease(5.1f, 7.25f, t));
+        float stock = ease(20, 22, t) - ease(27, 29, t);
         for (int side : SIDES) {
             s.pose().pushPose();
             if (side == -1) s.pose().mulPose(Axis.YP.rotation(TAU / 2));
-            loader(s, pickup * (1 - smooth(7.5f, 10, t)), smooth(21, 23, t) - smooth(27, 29, t), lamp);
-            if (t >= 0 && t < 3) scan(s, t, lights);
-            // After delivery the next cassette slides out through the hangar shutter.
-            if (t < 23) cargo(s, PARK - (PARK - 2) * pickup, travel, lamp);
-            else if (t > 24) cargo(s, PARK + 5 * (1 - smooth(24, 27, t)), 0, tint);
-            s.pose().popPose();
-        }
-        if (t < 23 || t >= 27) {
-            s.pose().pushPose();
-            s.pose().translate(0, travel, 0);
-            carriage(s, clamps, charge * smooth(0, 7, travel), lamp);
-            if (rank >= 3 && t > 6.7f && t < 23) cargoTrain(s, t, travel, loads);
-            s.pose().popPose();
-        }
-        collar(s, light, 16, 12, 10, t, travel);
-        collar(s, light, 37, 10, 11, t, travel);
-        collar(s, light, 55, 9, 12, t, travel);
-        if (t > 13.5f && t < 18) steam(s, t - 13.5f);
-        if (t >= 23 && t < 27) arrival(s, (t - 23) / 4);
-        if (t >= 27 && t < 30) {
-            // Second, softer pulse as the empty platform brakes and locks back into the bed.
-            float brake = 1 - smooth(0, 30, travel);
-            float intensity = brake * (1 - smooth(29.65f, 30, t));
-            if (intensity > 0) {
-                light.cone(3.12f, 7, intensity * .7f, 3.08f, 7 + 7 * brake, 0, ice);
-                light.cone(3.17f, 7, intensity, 3.12f, 6, 0, tint);
+            loader(s, stroke, stock, lamp);
+            if (t >= 0 && t < 1.7f) scan(s, t * (3 / 1.7f), lights);
+            if (t < ZenithFlight.UNLOAD && visibility > 0) {
+                cargo(s, PARK - (PARK - 2) * motion.feed(), loaded ? hook : 0, lamp, loaded ? visibility : 1);
             }
+            if (t > 23) cargo(s, PARK + 5 * (1 - ease(23, 26.8f, t)), 0, tint, 1);
+            s.pose().popPose();
         }
-        if (t >= 10 && t < 27) {
-            if (rank != 0) light.upgrades(s, t, travel);
-            light.accelerator(t - 10, 16, 12, travel);
-            light.accelerator(t - 11, 37, 10, travel);
-            light.accelerator(t - 12, 55, 9, travel);
-            if (t >= 14 && t < 23) light.trail(t, travel);
-            if (t >= 23) light.pulse((t - 23) / 4);
+        cradle(s, motion, t, lamp);
+        if (visibility > 0) {
+            s.pose().pushPose();
+            s.pose().translate(0, hook, 0);
+            var head = visibility == 1 ? s : s.faded(visibility);
+            carriage(head, grip, lamp);
+            float top = 12.16f;
+            if (rank >= 3 && loaded) top = cargoTrain(head, t, loads);
+            coupling(head, top, grip, lamp);
+            s.pose().popPose();
+            tether(s, light, top + hook + 5, motion, t, visibility);
+        }
+        collar(s, light, 16, 12, 7.4f, t, lift);
+        collar(s, light, 37, 10, 8.4f, t, lift);
+        collar(s, light, 55, 9, 9.4f, t, lift);
+        if (t > 9.45f && t < 14) steam(s, t - 9.45f);
+        if (t >= 7 && t < 26) {
+            if (rank != 0) light.upgrades(s, t, lift);
+            light.accelerator(t - 7.4f, 16, 12, lift);
+            light.accelerator(t - 8.4f, 37, 10, lift);
+            light.accelerator(t - 9.4f, 55, 9, lift);
+            if (t > 10 && t < 22) light.wake(t, hook, power);
+            if (t >= 21.8f) light.horizon((t - 21.8f) / 4.2f);
+        }
+        // The four feet catch the empty cradle before the next pair of cassettes rolls in.
+        if (t > 27) {
+            float brake = 1 - ease(0, 12, lift);
+            float intensity = brake * (1 - ease(28.7f, 30, t));
+            light.cone(3.12f, 7, intensity * .7f, 3.08f, 7 + 7 * brake, 0, ice);
+            light.cone(3.17f, 7, intensity, 3.12f, 6, 0, tint);
         }
     }
 
     private static float smooth(float start, float end, float t) {
-        float u = Math.max(0, Math.min(1, (t - start) / (end - start)));
-        return u * u * (3 - 2 * u);
+        return ease(start, end, t);
     }
 
-    // Match position and velocity at booster ignition. At 23s the cabin centre reaches SKY.
-    private static float height(float t) {
-        if (t < 14) return 0;
-        if (t < 18) return .75f * (t - 14) * (t - 14);
-        if (t < 23) {
-            float u = t - 18;
-            return 12 + u * (6 + u * (2 + .29f * u));
-        }
-        if (t < 27) return SKY - 7;
-        return (SKY - 7) * (1 - smooth(27, 30, t));
-    }
-
-    private void cables(Scene s, float t, float travel, int lamp) {
+    private void guides(Scene s, ZenithFlight flight, int lamp) {
         for (int a : SIDES) for (int b : SIDES) {
             float x = GUIDE * a, z = GUIDE * b;
-            s.box(x, 109.5f, z, .29f, 213, .29f, DARK);
-            s.box(x, 109.5f, z + .14f * b, .105f, 213, .07f, EDGE);
-            s.box(x, 229, z, .28f, 26, .28f, STEEL, 110);
-            s.box(x, 255, z, .27f, 26, .27f, STEEL, 43);
-            if (t >= 0) {
-                float phase = ((t < 23 ? t : 46 - t) * rate * 8) % 16;
-                for (int i = 0; i < 7; i++) {
-                    float y = 5 + phase + 16 * i;
-                    s.box(x, y, z, .38f, 1.4f, .38f, lamp);
-                    if (s.detail()) s.box(x, y, z, .6f, 2.4f, .6f, tint, 63);
-                }
-            }
+            s.box(x, 35, z, .34f, 64, .34f, DARK);
+            s.box(x, 35, z + .17f * b, .11f, 64, .07f, EDGE);
+            // Diagonal stays carry the head of each rail back to the crown.
+            var pose = s.pose();
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotation((float) Math.atan2(-z, x)));
+            brace(s, 6.25f, 66.75f, 12.72f, 62.7f, .52f, .74f, STEEL);
+            s.box(6.25f, 66.7f, 0, .86f, .68f, .91f, GRAPHITE);
+            pose.popPose();
         }
-        // The two counterweights run on the outboard diagonal, clear of the cargo deck.
         for (int side : SIDES) {
             float x = side * 5.84f;
-            float y = 59 - 51 * smooth(0, 100, travel);
+            float y = 59 - 51 * flight.cradle() / ZenithFlight.HANDOFF;
             s.box(x, 33, x, .2f, 60, .2f, STEEL);
             s.box(x, y, x, .8f, 5.4f, .8f, GRAPHITE);
             for (int j : SIDES) {
                 s.box(x, y + j * 2, x, .99f, .92f, .99f, IVORY);
                 s.box(x, y + j * 1.4f, x, .92f, .25f, .92f, lamp);
+            }
+        }
+    }
+
+    // Beam between two bearing centres in the current vertical plane.
+    private static void brace(Scene s, float x, float y, float toX, float toY, float width, float depth, int tint) {
+        float dx = toX - x, dy = toY - y;
+        var pose = s.pose();
+        pose.pushPose();
+        pose.translate((x + toX) * .5f, (y + toY) * .5f, 0);
+        pose.mulPose(Axis.ZP.rotation((float) Math.atan2(dy, dx)));
+        s.box(0, 0, 0, (float) Math.hypot(dx, dy), width, depth, tint);
+        pose.popPose();
+    }
+
+    /** Four swing arms on the crown guide the main cable between launches.
+     * The piston stays pinned at both ends while the bell crank swings through the vertical. */
+    private void crown(Scene s, ZenithFlight motion, Light fx) {
+        float open = motion.open();
+        float angle = 2.67f - open * 2.05f;
+        float dx = cos(angle), dy = sin(angle);
+        float tip = 11.8f + 10.25f * dx;
+        float tipY = 63 + 10.25f * dy;
+        int signal = open < .99f && open > 0 ? BRASS : ice;
+        var pose = s.pose();
+        for (int i = 0; i < 4; i++) {
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotation(i * TAU / 4));
+            s.box(11.8f, 62.48f, 0, 2.7f, 1.87f, 3.17f, GRAPHITE);
+            float x = 11.8f + 4.2f * dx, y = 63 + 4.2f * dy;
+            brace(s, 9.91f, 61.36f, x, y, .69f, 1.25f, STEEL);
+            if (s.detail()) brace(s, 9.91f, 61.36f, (9.91f + x) * .5f, (61.36f + y) * .5f, .98f, 1.42f, DARK);
+            pose.pushPose();
+            pose.translate(11.8f, 63, 0);
+            pose.mulPose(Axis.ZP.rotation(angle));
+            s.box(4.96f, 0, 0, 10.15f, 1.04f, 1.16f, GRAPHITE);
+            s.box(2.94f, 0, 0, 5.41f, 1.72f, 1.96f, EDGE);
+            s.box(.04f, 0, 0, 1.69f, 1.69f, 3.38f, STEEL);
+            s.box(2.88f, 0, 0, 3.06f, .54f, 2.03f, DARK);
+            s.box(2.88f, 0, 0, 2.61f, .19f, 2.1f, signal);
+            if (s.detail()) {
+                s.box(7.43f, .38f, 0, 3.67f, .32f, 1.24f, IVORY);
+                s.box(5.55f, 0, 0, .54f, 1.91f, 2.06f, INK);
+                s.box(5.95f, 0, 0, .27f, 1.32f, 1.5f, BRASS);
+            }
+            pose.popPose();
+            s.box(tip, tipY, 0, 1.43f, 2.48f, 1.88f, DARK);
+            s.box(tip, tipY, 0, 1.56f, .65f, 1.94f, signal);
+            pose.popPose();
+            float k = .18f + motion.power() * .52f;
+            fx.stripe(i * 12, tip, 1.42f, tipY + .31f, tipY + 2.67f, k, signal);
+        }
+    }
+
+    /** A four-point suspension yoke with a sliding tension sleeve. */
+    private void coupling(Scene s, float top, float grip, int lamp) {
+        for (int i = 0; i < 4; i++) {
+            var pose = s.pose();
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotation((i + .5f) * TAU / 4));
+            brace(s, 5.8f, top - .61f, 1.31f, top + 3.9f, .86f, 1.14f, STEEL);
+            brace(s, 5.54f, top - .36f, 3.19f, top + 2, 1.19f, 1.47f, GRAPHITE);
+            s.box(5.6f, top - .35f, 0, 1.43f, 1.36f, 1.66f, IVORY);
+            if (s.detail()) {
+                s.box(5.6f, top - .29f, 0, 1.54f, .43f, 1.72f, lamp);
+                brace(s, 4.21f, top - .42f, 1.35f, top + 1.56f, .43f, .57f, BRASS);
+            }
+            pose.popPose();
+        }
+        s.box(0, top + 1.98f, 0, 3.04f, 4.04f, 3.04f, GRAPHITE);
+        s.box(0, top + 3.4f, 0, 4.12f, 1.74f, 4.12f, STEEL);
+        s.box(0, top + 3.49f, 0, 4.19f, .47f, 4.19f, lamp);
+        s.box(0, top + 4.99f, 0, 2.64f, 1.98f, 2.64f, EDGE);
+        s.box(0, top + 5.81f - grip * .92f, 0, 3.22f, .91f, 3.22f, INK);
+        s.box(0, top + 5.8f - grip * .92f, 0, 3.34f, .28f, 3.34f, lamp);
+    }
+
+    /** The armoured umbilical is paid out from above. Cable ferrules keep their
+     * distance from the hook, so the rope travels at the same speed as the load. */
+    private void tether(Scene s, Light fx, float foot, ZenithFlight motion, float t, float alpha) {
+        float cap = 242;
+        if (foot >= cap) return;
+        float h = cap - foot, center = foot + h * .5f;
+        float power = motion.power();
+        int metal = 0x343d46;
+        s.box(0, center, 0, 1.47f, h, 1.47f, metal);
+        for (int a : SIDES) for (int b : SIDES) {
+            float x = a * .72f, z = b * .72f;
+            s.box(x, center, z, .37f, h, .37f, STEEL);
+        }
+        s.box(0, center, 0, .19f, h, 1.56f, tint);
+        s.box(0, center, 0, 1.56f, h, .19f, tint);
+        for (int i = 0; i < 3; i++)
+            s.box(0, cap + 4.25f + i * 8.5f, 0, 1.46f, 8.5f, 1.46f, metal, 170 - 55 * i);
+        for (float y = foot + 8; y < cap - 1; y += 14) {
+            s.box(0, y, 0, 2.07f, .94f, 2.07f, INK);
+            s.box(0, y, 0, 2.11f, .29f, 2.11f, power > .3f ? ice : EDGE);
+        }
+        if (t < 0 || alpha < .01f) return;
+        float chase = (.44f * t * rate + motion.grip()) % 1;
+        for (float y = foot + chase * 24; y < cap; y += 24) {
+            float intensity = (.12f + power * .81f) * ease(0, 4, y - foot) * (1 - ease(190, cap, y));
+            for (int i = 0; i < 4; i++) {
+                fx.stripe(i * 12, .91f, .26f, y, Math.max(foot, y - 10), intensity, ice);
+                fx.stripe(i * 12, .93f, .98f, y, Math.max(foot, y - 3), intensity * .44f, tint);
             }
         }
     }
@@ -194,7 +293,8 @@ final class ZenithAnimation {
         light.vertex(x + .85f, 9.32f, -3.65f, tint, 0);
     }
 
-    private void cargo(Scene s, float x, float lift, int lamp) {
+    private void cargo(Scene s, float x, float lift, int lamp, float visibility) {
+        if (visibility < 1) s = s.faded(visibility);
         float y = lift + 7;
         cargoBox(s, x, y, 0, 3.7f, 4.16f, 6.38f, GRAPHITE);
         for (int side : SIDES) {
@@ -223,10 +323,28 @@ final class ZenithAnimation {
         if (right > left) s.box((left + right) / 2, y, z, right - left, h, d, tint);
     }
 
-    private void carriage(Scene s, float clamps, float charge, int lamp) {
+    private void cradle(Scene s, ZenithFlight flight, float t, int lamp) {
+        var pose = s.pose();
+        pose.pushPose();
+        pose.translate(0, flight.cradle(), 0);
         s.box(0, 3.58f, 0, 7.72f, .98f, 7.68f, GRAPHITE);
         s.box(0, 4.12f, 0, 9.17f, .81f, 9.04f, INK);
         s.box(0, 4.61f, 0, 8.67f, .38f, 8.32f, EDGE);
+        float unlock = ease(17.4f, 18.18f, t) - ease(26, 28.5f, t);
+        for (int a : SIDES) {
+            s.box(0, 4.12f, a * 4.54f, 7.58f, .31f, .14f, lamp);
+            for (int b : SIDES) {
+                float x = a * GUIDE, z = b * GUIDE;
+                s.box(x, 4, z, 1.53f, 1.63f, 1.53f, STEEL);
+                s.box(x, 4, z, 1.58f, .67f, 1.58f, INK);
+                s.box(x, 4, z, 1.61f, .24f, 1.61f, unlock > .5f ? BRASS : lamp);
+                s.box(x + a * (.71f + .47f * unlock), 4.64f - unlock * .35f, z, .43f, 1.2f, .94f, IVORY);
+            }
+        }
+        pose.popPose();
+    }
+
+    private void carriage(Scene s, float clamps, int lamp) {
         s.box(0, 10.77f, 0, 9.22f, .73f, 9.11f, GRAPHITE);
         s.box(0, 11.25f, 0, 7.71f, .3f, 7.71f, IVORY);
         s.box(0, 11.66f, 0, 5.94f, .52f, 5.94f, DARK);
@@ -237,7 +355,6 @@ final class ZenithAnimation {
             s.box(a * 2, y + .45f, 0, 1.13f, .9f, 4.94f, STEEL);
             s.box(a * 2, y, 0, 3.52f, .55f, 6.74f, INK);
             s.box(a * 2, y, 0, 2.67f, .24f, 6.85f, clamps >= 1 ? tint : BRASS);
-            s.box(0, 4.12f, a * 4.54f, 7.58f, .31f, .14f, lamp);
             s.box(0, 10.74f, a * 4.57f, 6.69f, .35f, .12f, IVORY);
             for (int b : SIDES) {
                 // The locking shoes telescope over the steel corner fittings, then close inwards.
@@ -248,28 +365,17 @@ final class ZenithAnimation {
                 s.box(a * 3.65f, y - depth, jaw, .6f, .46f, .43f, EDGE);
                 s.box(a * 3.65f, y - depth, jaw + .23f * b, .34f, .16f, .09f, lamp);
                 float x = a * GUIDE, z = b * GUIDE;
-                s.box(x, 7.35f, z, .81f, 8.48f, .81f, DARK);
+                s.box(x, 8.14f, z, .81f, 6.65f, .81f, DARK);
                 s.box(x, 7.35f, z, .94f, 4.7f, .94f, IVORY);
                 s.box(x, 7.35f, z + b * .48f, .45f, 4.31f, .15f, GRAPHITE);
                 s.box(x, 7.35f, z + b * .57f, .18f, 3.94f, .08f, lamp);
                 restraint(s, a, b, clamps, lamp);
-                for (int end : SIDES) {
-                    float hub = 7.35f + end * 3.23f;
-                    s.box(x, hub, z, 1.45f, 1.69f, 1.45f, STEEL);
-                    s.box(x, hub, z, 1.52f, .78f, 1.52f, INK);
-                    s.box(x, hub, z, 1.56f, .33f, 1.56f, lamp);
-                }
-                if (charge > 0) {
-                    float tail = (.94f + .12f * sin(s.t() * 15 + a + 2 * b)) * charge;
-                    s.box(x, 4.1f - 3 * tail, z, .59f, 6 * tail, .59f, ice, 179);
-                    s.box(x, 4.1f - 2 * tail, z, 1.21f, 4 * tail, 1.21f, tint, 61);
-                }
+                s.box(x, 10.58f, z, 1.45f, 1.69f, 1.45f, STEEL);
+                s.box(x, 10.58f, z, 1.52f, .78f, 1.52f, INK);
+                s.box(x, 10.58f, z, 1.56f, .33f, 1.56f, lamp);
+                // Retractable toes close underneath the outer corners of the cassette.
+                s.box(a * 3.52f, 4.91f, b * (4.11f - .8f * clamps), .86f, .21f, 1.12f, STEEL);
             }
-        }
-        if (charge > 0) {
-            float depth = charge * 4.35f;
-            band(s, 3.35f, 3.15f, (int) (204 * charge), 3.35f - depth, 1.16f, 0, ice, 4);
-            band(s, 3.34f, 3.29f, (int) (104 * charge), 3.34f - depth * 1.4f, 2.41f, 0, tint, 0);
         }
     }
 
@@ -296,11 +402,11 @@ final class ZenithAnimation {
 
     // Each telescoping upper deck carries up to four lines from this flight's manifest.
     // The main pair of cassettes share the first line. UIV+ also has a retracting top plate.
-    private void cargoTrain(Scene s, float t, float travel, int loads) {
+    private float cargoTrain(Scene s, float t, int loads) {
         float base = 12.16f;
         int decks = Math.max(rank >= 5 ? 1 : 0, (loads + 2) / 4);
         for (int deck = 0; deck < decks; deck++) {
-            float rise = smooth(6.7f + deck, 9.5f + deck, t) * (1 - smooth(95, 125, travel));
+            float rise = smooth(6.2f + deck * .67f, 8.23f + deck * .67f, t);
             if (rise < .001f) break;
             int cells = Math.min(4, loads - 1 - 4 * deck);
             float top = base + (cells == 0 ? 1.6f : 5.2f) * rise;
@@ -321,6 +427,7 @@ final class ZenithAnimation {
             }
             base = top;
         }
+        return base;
     }
 
     private void collar(Scene s, Light fx, float y, float radius, float ignition, float t, float lift) {
@@ -371,22 +478,6 @@ final class ZenithAnimation {
             float z = ((i & 2) == 0 ? 1 : -1) * (4.87f + age) + .56f * cos(a);
             s.box(x, 3.81f + age * (3.9f + 1.81f * cos(3 * a)), z, size, size, size, ice,
                     (int) (121 * (1 - age)));
-        }
-    }
-
-    private void arrival(Scene s, float u) {
-        float fade = 1 - u;
-        int alpha = (int) (fade * 248);
-        // Spreading shock front with a cool trailing skirt. Tall enough to see from the pad.
-        float r = 6 + 45 * (1 - fade * fade);
-        band(s, SKY, r, alpha, SKY, r - 1.3f, alpha, ice, 0);
-        band(s, SKY, r - 1.3f, alpha / 2, SKY - 1, r * .38f, 0, bloom, 0);
-        band(s, SKY - 4, r * .71f, alpha / 2, SKY - 1, r * .73f, 0, tint, 4);
-        for (int i = 0; i < SEGMENTS; i++) {
-            float distance = (6 + u * (i * 19 % 37)) * (1 + u);
-            float v = SKY + sin(i * 5.2f) * u * 13 - u * u * 32;
-            s.box(X[i] * distance, v, Z[i] * distance, .61f, 1 + u * 3, .61f,
-                    i % 4 == 0 ? BRASS : ice, alpha);
         }
     }
 
@@ -467,12 +558,12 @@ final class ZenithAnimation {
         // These effects have no idle cost. Motion inside the fields uses real seconds so that
         // a MAX flight does not turn the indicator lights and spirals into a tenfold strobe.
         void upgrades(Scene s, float t, float lift) {
-            float power = smooth(10, 13, t) * (1 - smooth(21, 25, t));
+            float power = smooth(7, 10, t) * (1 - smooth(19, 23, t));
             if (power <= 0) return;
-            float seconds = (t - 10) * rate;
+            float seconds = (t - 7) * rate;
             towers(power, seconds, s.detail(), false);
-            if (t < 14) {
-                float scan = smooth(10, 14, t);
+            if (t < 10) {
+                float scan = smooth(7, 10, t);
                 float y = 3 + 10 * scan;
                 cone(y, 6.32f, power * (1 - scan), y - 1.24f, 6.32f, 0, tint);
             }
@@ -481,8 +572,8 @@ final class ZenithAnimation {
                 cone(y, 6.72f, power, y - .37f, 6.62f, 0, ice);
                 cone(y, 6.72f, power * .7f, y + 1.7f, 6.82f, 0, tint);
             }
-            if (rank >= 4 && t > 13 && t < 18) {
-                float u = smooth(13, 18, t), radius = 4 + 19 * u;
+            if (rank >= 4 && t > 9 && t < 13) {
+                float u = smooth(9, 13, t), radius = 4 + 19 * u;
                 cone(3.21f, radius, 1 - u, 3.23f, radius - 3, 0, tint);
                 cone(3.21f, radius, 1 - u, 3.3f, radius + .5f, 0, IVORY);
             }
@@ -646,37 +737,45 @@ final class ZenithAnimation {
             }
         }
 
-        void trail(float t, float lift) {
-            float power = smooth(0, 7, lift);
-            float bottom = lift + 3.52f;
-            float length = Math.min(lift, 6 + 25 * smooth(17, 22, t));
-            cone(bottom, 2.92f, power * .78f, bottom - length, .02f, 0, tint);
-            cone(bottom, 2.34f, power, bottom - .7f * length, .02f, 0, IVORY);
-            cone(bottom, 3.41f, power * .46f, bottom - length, 4.4f, 0, bloom);
-            for (int i = 0; i < SEGMENTS; i += 2) {
-                float drop = (t * rate * 1.64f + i * .38197f) % 1;
-                float r = 3.7f + drop * (i % 5) * .64f;
-                float y = bottom - drop * length;
-                stripe(i, r, .14f, y, y - 4.5f * power, power * (1 - drop), i % 6 == 0 ? BRASS : ice);
+        // Sliding electrical contacts send narrow streams along the rails, without
+        // a thrust plume under the payload. A pressure wave marks the handoff.
+        void wake(float t, float hook, float power) {
+            float strength = ease(0, 7, hook) * power;
+            float y = hook + 5;
+            if (t < 18.5f) {
+                for (int a : SIDES) for (int b : SIDES) {
+                    float x = a * GUIDE, z = b * GUIDE;
+                    float tail = Math.min(7, hook);
+                    stripeAt(x, z, .56f, y - .8f, y - tail, strength * .91f, ice);
+                    stripeAt(x, z, 1.54f, y, y - .8f * tail, strength * .4f, tint);
+                    for (int j = 0; j < 5; j++) {
+                        float u = (t * rate * 2.8f + j * .2f) % 1;
+                        float h = y - u * tail;
+                        stripeAt(x + a * u * cos(j * 7.64f), z + b * u * sin(j * 7.64f),
+                                .061f, h, h - .72f, strength * (1 - u), j == 0 ? BRASS : ice);
+                    }
+                }
+            }
+            if (t >= 17.45f) {
+                float u = ease(17.45f, 20.25f, t);
+                float r = 6.4f + 19 * u;
+                cone(63, r, 1 - u, 63.18f, r - 1.36f, 0, ice);
+                cone(63, r, .33f * (1 - u), 61 + u, r - 5, 0, tint);
+                float length = Math.min(18, Math.max(0, hook - 59));
+                for (int i = 0; i < SEGMENTS; i += 6)
+                    stripe(i, 5.3f, .18f, y, y - length, strength * .63f, ice);
             }
         }
 
-        void pulse(float u) {
-            float fade = 1 - u;
-            float front = 6 + 45 * (1 - fade * fade);
-            float hot = fade * fade;
+        // Soft atmospheric rings disperse around the cable as the cargo leaves view.
+        void horizon(float u) {
+            float flare = ease(0, .28f, u) * (1 - ease(.32f, 1, u));
+            float r = 3 + u * (2 - u) * 44;
             for (int side : SIDES) {
-                cone(SKY, 5 * hot, hot, SKY + side * 11 * hot, 0, 0, IVORY);
-                cone(SKY, 10 * hot, hot * .83f, SKY + side * 17 * hot, 0, 0, tint);
-                cone(SKY, 1.34f * hot, hot, SKY + side * 51, 0, 0, ice);
-                cone(SKY, 2 * hot, hot, SKY + side * hot, 30, 0, ice);
-                cone(SKY, front, fade * .9f, SKY + side * 1.1f, front - .97f, 0, ice);
-                cone(SKY, front, fade * .45f, SKY + side * 2, front - 8, 0, bloom);
-            }
-            for (int i = 0; i < SEGMENTS; i++) {
-                float d = (6 + u * (i * 19 % 37)) * (1 + u);
-                float y = SKY + sin(i * 5.2f) * u * 13 - u * u * 32;
-                stripe(i, d, .41f, y, y + 2 + u * 8, fade, i % 4 == 0 ? BRASS : ice);
+                cone(SKY, 2.35f, flare, SKY + side * 29, 0, 0, ice);
+                cone(SKY, 11, flare * .5f, SKY + side * 19, .8f, 0, tint);
+                cone(SKY, r, flare * .82f, SKY + side * 1.1f, r - 1, 0, ice);
+                cone(SKY, r, flare * .41f, SKY + side * 2, r * .38f, 0, bloom);
             }
         }
 

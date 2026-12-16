@@ -102,7 +102,13 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
         }
     }
 
-    record Scene(PoseStack pose, VertexConsumer solid, VertexConsumer buffer, boolean active, float t, boolean detail) {
+    record Scene(PoseStack pose, VertexConsumer solid, VertexConsumer buffer, boolean active, float t, boolean detail,
+                 float opacity, boolean exteriorOnly) {
+        Scene(PoseStack pose, VertexConsumer solid, VertexConsumer buffer, boolean active, float t, boolean detail) {
+            this(pose, solid, buffer, active, t, detail, 1, false);
+        }
+        Scene exterior() { return new Scene(pose, solid, buffer, active, t, detail, opacity, true); }
+        Scene faded(float opacity) { return new Scene(pose, solid, buffer, active, t, detail, opacity, exteriorOnly); }
         static final int STEEL=0x7894b0, DARK=0x273b58, EDGE=0xb6d5e8, INK=0x0d182d;
         static final float TAU=(float)(2*Math.PI);
 
@@ -125,9 +131,21 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
             box(x,y,z,w,h,d,color,255);
         }
         void box(float x,float y,float z,float w,float h,float d,int color,int alpha) {
+            if (opacity < 1) alpha = (int) (alpha * opacity);
             VertexConsumer target = alpha == 255 ? solid : buffer;
             Matrix4f matrix=pose.last().pose();
+            // Zenith uses rigid transforms and a camera-relative origin. Project the
+            // camera onto each local axis once and submit only the facing box sides.
+            int mask = 63;
+            if (exteriorOnly && alpha == 255) {
+                float a = matrix.m30(), b = matrix.m31(), c = matrix.m32();
+                float eyeX = -a * matrix.m00() - b * matrix.m01() - c * matrix.m02();
+                float eyeY = -a * matrix.m10() - b * matrix.m11() - c * matrix.m12();
+                float eyeZ = -a * matrix.m20() - b * matrix.m21() - c * matrix.m22();
+                mask = (eyeY < y ? 1 : 2) | (eyeX < x ? 4 : 8) | (eyeZ < z ? 16 : 32);
+            }
             for(int face=0;face<6;face++) {
+                if ((mask & (1 << face)) == 0) continue;
                 int shade=SHADE[face];
                 int red=(color>>16&255)*shade/255, green=(color>>8&255)*shade/255, blue=(color&255)*shade/255;
                 for(int j=0;j<4;j++) {

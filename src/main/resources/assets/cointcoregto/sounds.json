@@ -1,4 +1,24 @@
 {
+  "zenith_lock": {
+    "subtitle": "subtitles.cointcoregto.zenith_lock",
+    "sounds": ["cointcoregto:zenith_lock"]
+  },
+  "zenith_winch": {
+    "subtitle": "subtitles.cointcoregto.zenith_winch",
+    "sounds": ["cointcoregto:zenith_winch"]
+  },
+  "zenith_climb": {
+    "subtitle": "subtitles.cointcoregto.zenith_climb",
+    "sounds": ["cointcoregto:zenith_climb"]
+  },
+  "zenith_release": {
+    "subtitle": "subtitles.cointcoregto.zenith_release",
+    "sounds": ["cointcoregto:zenith_release"]
+  },
+  "zenith_brake": {
+    "subtitle": "subtitles.cointcoregto.zenith_brake",
+    "sounds": ["cointcoregto:zenith_brake"]
+  },
   "mention": {
     "subtitle": "subtitles.cointcoregto.mention",
     "sounds": [

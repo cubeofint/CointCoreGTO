@@ -1,4 +1,9 @@
 {
+  "subtitles.cointcoregto.zenith_lock": "Зенит · Фиксаторы защёлкиваются",
+  "subtitles.cointcoregto.zenith_winch": "Зенит · Лебёдка опускает захват",
+  "subtitles.cointcoregto.zenith_climb": "Зенит · Платформа поднимается",
+  "subtitles.cointcoregto.zenith_release": "Зенит · Груз уходит на орбиту",
+  "subtitles.cointcoregto.zenith_brake": "Зенит · Платформа тормозит",
   "block.cointcoregto.project_zenith": "Орбитальный грузовой комплекс «Зенит»",
   "item.cointcoregto.project_zenith": "Орбитальный грузовой комплекс «Зенит»",
   "cointcoregto.project_zenith": "Орбитальный грузовой комплекс «Зенит»",

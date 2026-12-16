@@ -9,6 +9,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -25,6 +26,14 @@ import java.util.WeakHashMap;
 @Mod.EventBusSubscriber(modid="cointcoregto", value=Dist.CLIENT)
 public final class ZenithVisuals {
     private static final WeakHashMap<ZenithMachine, ZenithVisuals> LOADED = new WeakHashMap<>();
+    private static final SoundEvent WINCH = cue("winch"), LOCK = cue("lock"), CLIMB = cue("climb"),
+            RELEASE = cue("release"), BRAKE = cue("brake");
+    private static final int LOW = ZenithFlight.crossingTick(16), MIDDLE = ZenithFlight.crossingTick(37),
+            HIGH = ZenithFlight.crossingTick(55);
+
+    private static SoundEvent cue(String name) {
+        return SoundEvent.createVariableRangeEvent(new ResourceLocation("cointcoregto", "zenith_" + name));
+    }
     private final ZenithActivation activation = new ZenithActivation();
     private ZenithTier tier;
     private int age = -1, loads = 1, nextScan;
@@ -116,7 +125,7 @@ public final class ZenithVisuals {
             fx.age=age;
             if (prior==age) continue;
             var pos=machine.getPos().relative(machine.getFrontFacing().getOpposite(),24);
-            if (!pos.closerToCenterThan(client.player.position(),96)) continue;
+            if (!pos.closerToCenterThan(client.gameRenderer.getMainCamera().getPosition(),112)) continue;
             // Do not play old sounds when a viewer enters in the middle of a launch.
             int previous=Math.max(prior,age-(duration<=120?2:5));
             effects(client.level,pos,machine.getFrontFacing(),Math.floorDiv(previous*600,duration),
@@ -135,34 +144,33 @@ public final class ZenithVisuals {
 
     private static void effects(ClientLevel level,BlockPos pos,Direction front,int prior,int t,int tick,ZenithTier tier) {
         boolean fast=tier.ticks()<=120;
-        // The two bays are on opposite sides in local coordinates. Track the sound
-        // with the machinery instead of broadcasting the entire flight from ground level.
+        // The MAX cycle lasts three seconds. Use short cues instead of overlapping
+        // full-length motors, including during uninterrupted automatic deliveries.
         if (!fast) {
-            if (prior<0) sound(level,pos,7,SoundEvents.BEACON_POWER_SELECT,.30f,1.5f);
-            if (prior<60 && t>=60)
-                sound(level,pos.relative(front.getClockWise(),13),7,SoundEvents.PISTON_EXTEND,.47f,.68f);
-            if (prior<66 && t>=66)
-                sound(level,pos.relative(front.getCounterClockWise(),13),7,SoundEvents.PISTON_EXTEND,.47f,.79f);
-            if (prior<134 && t>=134) sound(level,pos,5,SoundEvents.IRON_TRAPDOOR_CLOSE,.51f,.54f);
-            if (prior<201 && t>=201)
-                sound(level,pos,13,SoundEvents.RESPAWN_ANCHOR_CHARGE,.49f,.65f+.045f*tier.ordinal());
-            if (prior<270 && t>=270) sound(level,pos,4,SoundEvents.FIRE_EXTINGUISH,.26f,.64f);
-            // First ticks at which the cabin centre (height + 7) crosses the three collars.
-            if (prior<350 && t>=350) sound(level,pos,16,SoundEvents.BEACON_POWER_SELECT,.45f,.86f);
-            if (prior<395 && t>=395) sound(level,pos,37,SoundEvents.BEACON_POWER_SELECT,.42f,1.08f);
-            if (prior<414 && t>=414) sound(level,pos,55,SoundEvents.BEACON_POWER_SELECT,.40f,1.29f);
-            if (prior<595 && t>=595) sound(level,pos,4,SoundEvents.PISTON_CONTRACT,.42f,.66f);
+            float pitch = Math.min(1.65f, 600f / tier.ticks());
+            if (prior < 10 && t >= 10) sound(level,pos,22,WINCH,.54f,pitch);
+            if (prior < 34 && t >= 34)
+                sound(level,pos.relative(front.getClockWise(),13),7,SoundEvents.PISTON_EXTEND,.42f,.68f);
+            if (prior < 40 && t >= 40)
+                sound(level,pos.relative(front.getCounterClockWise(),13),7,SoundEvents.PISTON_EXTEND,.42f,.83f);
+            if (prior < 116 && t >= 116) sound(level,pos,5,SoundEvents.IRON_TRAPDOOR_CLOSE,.42f,.55f);
+            if (prior < 185 && t >= 185) sound(level,pos,6,SoundEvents.FIRE_EXTINGUISH,.26f,.64f);
+            if (prior < 197 && t >= 197) sound(level,pos,11,CLIMB,.62f,pitch);
+            if (prior < LOW && t >= LOW) sound(level,pos,16,SoundEvents.BEACON_POWER_SELECT,.34f,.78f);
+            if (prior < MIDDLE && t >= MIDDLE) sound(level,pos,37,SoundEvents.BEACON_POWER_SELECT,.34f,1.02f);
+            if (prior < HIGH && t >= HIGH) sound(level,pos,55,SoundEvents.BEACON_POWER_SELECT,.34f,1.27f);
+            if (prior < 350 && t >= 350) sound(level,pos,63,LOCK,.56f,1.23f);
+            if (prior < 539 && t >= 539) sound(level,pos,9,BRAKE,.54f,pitch);
+            if (prior < 573 && t >= 573) sound(level,pos,4,LOCK,.37f,.78f);
         }
-        // OpV and MAX can launch back to back every 6 / 3 seconds. Keep only the lock,
-        // lift and departure cues on these tiers, without stacking long sound tails.
-        if (prior<190 && t>=190)
-            sound(level,pos,9,SoundEvents.IRON_DOOR_CLOSE,fast ? .24f : .60f,fast ? .94f : .60f);
-        if (prior<280 && t>=280)
-            sound(level,pos,6,SoundEvents.BEACON_ACTIVATE,fast ? .31f : .66f,fast ? 1.24f : .67f);
-        if (prior<460 && t>=460)
-            sound(level,pos,19,SoundEvents.AMETHYST_BLOCK_CHIME,fast ? .18f : .46f,fast ? 1.3f : .89f);
-        // Four fixed relief ports, timed with the visible steam and the final brake pulse.
-        if ((t>=270 && t<313 && tick%3==0) || (prior<589 && t>=589)) {
+        if (prior < 149 && t >= 149) sound(level,pos,8,LOCK,fast ? .32f : .89f,fast ? 1.24f : .92f);
+        if (fast && prior < 200 && t >= 200) sound(level,pos,7,SoundEvents.BEACON_ACTIVATE,.29f,1.42f);
+        if (prior < 364 && t >= 364) {
+            // The structure transmits the separation thump down its columns to the pad.
+            sound(level,pos,63,RELEASE,fast ? .23f : .66f,fast ? 1.7f : 1);
+            sound(level,pos,8,LOCK,fast ? .15f : .44f,.61f);
+        }
+        if ((t >= 189 && t < 223 && tick % 3 == 0) || (prior < 571 && t >= 571)) {
             for (int x : ProjectWorksRenderer.Scene.SIDES) for (int z : ProjectWorksRenderer.Scene.SIDES) {
                 level.addParticle(ParticleTypes.CLOUD,pos.getX()+.5+x*3.4,pos.getY()+3.48,pos.getZ()+.5+z*4.87,
                         x*.065,.075,z*.14);
