@@ -1,9 +1,11 @@
 package Crazer.cubeofinterest.cointcoregto.worldtravel.client;
 
 import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
+import Crazer.cubeofinterest.cointcoregto.worldtravel.QuestRequirement;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Entry;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork.Status;
+import dev.ftb.mods.ftbquests.client.ClientQuestFile;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.CycleButton;
@@ -172,6 +174,14 @@ final class WorldTravelScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
+    private static Component questDescription(String detail) {
+        if (!ClientQuestFile.exists()) return Component.literal(detail);
+        return Component.literal(QuestRequirement.resolveTitles(detail, id -> {
+            var quest = ClientQuestFile.INSTANCE.getQuest(id);
+            return quest == null ? null : quest.getTitle().getString();
+        }));
+    }
+
     private static ItemStack icon(ResourceLocation dimension) {
         if (Level.OVERWORLD.location().equals(dimension)) return new ItemStack(Items.GRASS_BLOCK);
         if (Level.NETHER.location().equals(dimension)) return new ItemStack(Items.NETHERRACK);
@@ -205,7 +215,7 @@ final class WorldTravelScreen extends Screen {
             setMessage(name);
             Component description = switch (value.status()) {
                 case OPEN -> Component.empty();
-                case LOCKED -> Component.literal(value.detail());
+                case LOCKED -> questDescription(value.detail());
                 case UNAVAILABLE -> label("world_travel.unavailable_detail");
             };
             detail = font.split(description, getWidth() - 16);

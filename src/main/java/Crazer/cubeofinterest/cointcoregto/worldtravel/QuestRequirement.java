@@ -5,10 +5,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.LongFunction;
 import java.util.function.LongPredicate;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class QuestRequirement {
     private static final Pattern QUEST_ID = Pattern.compile("(?:0[xX])?[0-9a-fA-F]{1,16}");
+    private static final String QUEST_PREFIX = "квест ";
+    private static final Pattern QUEST_REFERENCE = Pattern.compile(QUEST_PREFIX + "([0-9A-F]{16})");
     private static final int MAX_LENGTH = 768;
 
     private final String expression;
@@ -53,6 +56,18 @@ public final class QuestRequirement {
 
     public boolean isMet(LongPredicate completed) {
         return alternatives.stream().anyMatch(group -> group.stream().allMatch(completed::test));
+    }
+
+    // Keep the text readable for chat and older clients. FTB strips getTitle() on dedicated servers.
+    public String describe() {
+        return describe(id -> QUEST_PREFIX + code(id));
+    }
+
+    public static String resolveTitles(String detail, LongFunction<String> lookup) {
+        return QUEST_REFERENCE.matcher(detail).replaceAll(match -> {
+            String title = lookup.apply(Long.parseUnsignedLong(match.group(1), 16));
+            return title == null || title.isBlank() ? match.group() : Matcher.quoteReplacement("«" + title + "»");
+        });
     }
 
     public String describe(LongFunction<String> title) {

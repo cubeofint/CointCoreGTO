@@ -27,6 +27,22 @@ class QuestRequirementTest {
         assertEquals("Выполните (161 и -1) или (195 и 212)", rule.describe(Long::toString));
     }
 
+    @Test
+    void lockedMenuHasReadableIdsUntilTheClientResolvesQuestTitles() {
+        String detail = QuestRequirement.parse("A1 & FFFFFFFFFFFFFFFF | C3").describe();
+        assertEquals("Выполните (квест 00000000000000A1 и квест FFFFFFFFFFFFFFFF) или квест 00000000000000C3", detail);
+        assertEquals("Выполните («Ракета $1» и «Луна») или квест 00000000000000C3",
+                QuestRequirement.resolveTitles(detail, id -> id == -1L ? "Луна" : id == 0xA1L ? "Ракета $1" : null));
+        assertEquals(detail, QuestRequirement.resolveTitles(detail, id -> " "));
+    }
+
+    @Test
+    void existingDescriptionsAndInvalidRequirementsDoNotNeedAQuestBook() {
+        for (String detail : new String[] {"Выполните «Луна»", QuestRequirement.invalid("bad!").describe()}) {
+            assertEquals(detail, QuestRequirement.resolveTitles(detail, id -> fail("Unexpected quest lookup")));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", "1111|", "1111 && 2222", "|1111", "1111,,2222", "0x", "G1", "10000000000000000"})
     void malformedExpressionsDoNotBecomeEmptyAlternatives(String text) {

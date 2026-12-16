@@ -1,6 +1,5 @@
 package Crazer.cubeofinterest.cointcoregto;
 
-import Crazer.cubeofinterest.cointcoregto.worldtravel.QuestRequirement;
 import dev.ftb.mods.ftbquests.quest.Quest;
 import dev.ftb.mods.ftbquests.quest.ServerQuestFile;
 import dev.ftb.mods.ftbquests.quest.TeamData;
@@ -59,13 +58,6 @@ public final class FTBQuestAccess {
     public static boolean hasQuest(long id) {
         ServerQuestFile file = ServerQuestFile.INSTANCE;
         return file != null && file.getQuest(id) != null;
-    }
-
-    static String title(long id) {
-        ServerQuestFile file = ServerQuestFile.INSTANCE;
-        Quest quest = file == null ? null : file.getQuest(id);
-        String title = quest == null || quest.getTitle() == null ? "" : quest.getTitle().getString();
-        return title.isBlank() ? "квест " + QuestRequirement.code(id) : "«" + title + "»";
     }
 
     private static String normalizeQuestId(String value) {

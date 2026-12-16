@@ -59,7 +59,7 @@ public final class DimensionQuestAccessHandler {
     /** A null result means that the same server-side rules also permit the teleport. */
     public static String unmetRequirement(ServerPlayer player, ResourceLocation dimensionId) {
         QuestRequirement requirement = blockingRequirement(player, dimensionId);
-        return requirement == null ? null : requirement.describe(FTBQuestAccess::title);
+        return requirement == null ? null : requirement.describe();
     }
 
     private static QuestRequirement blockingRequirement(ServerPlayer player, ResourceLocation dimensionId) {
