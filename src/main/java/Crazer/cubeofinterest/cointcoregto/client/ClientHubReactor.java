@@ -579,7 +579,8 @@ public final class ClientHubReactor extends Screen {
     }
     private String description(HubReactorMaterial row) {
         if (row.resonance()) return "Резонанс Умбры · Общая цель "+num(row.normal())
-                +"\nПройди через врата в хабе. ПКМ по жиле под кристаллом."
+                +"\nВ хабе пройди через врата. ЛКМ киркой в такт, 3 из 5."
+                +"\nКузница Умбры · /resonance forge"
                 +"\nНачисление автоматическое · /resonance top";
         return scopedName(row)+"\n"+HubReactorMaterial.registryId(row.id())+(row.tag().isEmpty()?"":"\n#"+row.tag())
                 +"\nNormal  "+num(row.normal())+"    Expert  "+num(row.expert())

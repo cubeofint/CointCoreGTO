@@ -1,4 +1,6 @@
 {
+  "item.cointcoregto.umbra_pickaxe": "Umbra Training Pickaxe",
+  "item.cointcoregto.umbra_tuning_fork": "Tuning Fork",
   "project.umbra.harvest": "Umbra Resonance · Enter the shared gate in the hub",
   "project.umbra.purpose": "Harvests count directly toward the current reactor stage. Old crystals cannot be donated.",
   "project.umbra.legacy_return": "The shared gate is now in the hub. Right-click the return beacon or use /umbra return to leave the old Umbra.",

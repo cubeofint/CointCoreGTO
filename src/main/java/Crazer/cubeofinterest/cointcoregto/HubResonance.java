@@ -134,10 +134,9 @@ final class HubResonance {
         var rules=options==null?DEFAULT:options.rules();
         for (var player:r.server.getPlayerList().getPlayers()) {
             var miner=recent.get(player.getUUID());
-            int cooldown=miner==null?0:(int)Math.max(0,(miner.last()+COOLDOWN-clock+999)/1000);
             HubResonanceNetwork.send(player,new HubResonanceNetwork.State(world.center(),world.facing(),charging,open,
                     w.left(clock),active,rules.factor(active),rules.next(active),i<0?0:p.total(0,i),i<0?0:p.rows.get(i).normal(),
-                    miner==null?0:miner.total(),i<0?"":p.rows.get(i).phase().label(),cooldown));
+                    miner==null?0:miner.total(),i<0?"":p.rows.get(i).phase().label()));
         }
     }
     private boolean charging,open,lastSentOpen;
@@ -157,43 +156,46 @@ final class HubResonance {
         return count;
     }
 
-    void mine(ServerPlayer user) {
-        if (world==null || !world.inside(user) || !open) return;
+    long session() { return session; }
+    boolean available() {
         var p=r.progress();
         int i=p==null?-1:p.resonanceIndex();
         long clock=now();
-        if (!enabled(p,i,clock) || !window().open(clock)) return;
+        return open && enabled(p,i,clock) && window().open(clock) && window().start()==session;
+    }
+
+    void mine(ServerPlayer user,HubResonanceRhythm.Score score,Consumer<Hit> done) {
+        if (world==null || !world.inside(user) || !available() || !score.success()) { done.accept(null);return; }
+        var p=r.progress();
+        int i=p.resonanceIndex();
+        long clock=now();
         UUID id=user.getUUID(), expected=p.run;
-        var previous=recent.get(id);
-        if (previous!=null && previous.last()+COOLDOWN>clock) {
-            user.displayClientMessage(Component.literal("До восстановления · "+((previous.last()+COOLDOWN-clock+999)/1000)+" с"),true);
-            return;
-        }
-        if (!busy.add(id)) return;
+        if (!busy.add(id)) { done.accept(null);return; }
         String name=user.getGameProfile().getName();
         int players=active(clock,id), phase=p.phase();
         long event=session;
-        r.async(()->store.mine(expected,phase,event,id,name,players),hit->{
+        r.async(()->store.mine(expected,phase,event,id,name,players,score),hit->{
             busy.remove(id);
-            if (!expected.equals(run)) return;
+            if (!expected.equals(run)) { done.accept(null);return; }
             if (hit.plan()==null) {
                 user.displayClientMessage(Component.literal(hit.message()),true);
                 nextRead=0;
+                done.accept(null);
                 return;
             }
             if (session==event) recent.put(id,hit.miner());
             r.accept(hit.plan());
             if (world.inside(user)) {
-                user.displayClientMessage(Component.literal("Умбра · +"+hit.amount()+" в реактор · За открытие "+hit.miner().total())
-                        .withStyle(ChatFormatting.AQUA),true);
                 user.playNotifySound(SoundEvents.AMETHYST_BLOCK_CHIME,SoundSource.PLAYERS,1,1.25f);
             }
+            done.accept(hit);
             if (hit.plan().remaining(0,i)==0) {
                 announce("Собраны все кристаллы этапа «"+p.rows.get(i).phase().title+"»!");
                 nextRead=0;
             }
         },()->{
             busy.remove(id);
+            done.accept(null);
             user.sendSystemMessage(Component.literal("Не удалось подтвердить вклад. Проверьте /resonance top."));
         });
     }
@@ -230,7 +232,7 @@ final class HubResonance {
         if (p.site.paused()) return info+" · Пауза";
         if (options.ready()<=now()) return info+" · Врата не готовы";
         var w=window();
-        if (w.open(now())) return info+"\nВрата открыты · Осталось "+(w.left(now())/1000)+" с · ПКМ по жиле в Умбре";
+        if (w.open(now())) return info+"\nВрата открыты · Осталось "+(w.left(now())/1000)+" с · ЛКМ киркой в такт · Кузница в хабе /resonance forge";
         return info+(p.site.demo()?" · Демо · ручное открытие":" · Следующее открытие в "+HMS.format(Instant.ofEpochMilli(w.start()))+" МСК");
     }
 
@@ -254,6 +256,13 @@ final class HubResonance {
                 .executes(c->reply(c.getSource(),service(c.getSource()).status()))
                 .then(Commands.literal("status").executes(c->reply(c.getSource(),service(c.getSource()).status())))
                 .then(Commands.literal("top").executes(c->reply(c.getSource(),service(c.getSource()).top(c.getSource()))))
+                .then(Commands.literal("forge").requires(s->s.getEntity() instanceof ServerPlayer && service(s).world!=null)
+                        .executes(c->{
+                            var p=c.getSource().getPlayerOrException();
+                            if (p.serverLevel()!=p.server.overworld()) return reply(c.getSource(),"Вернись к вратам через /umbra return");
+                            service(c.getSource()).world.mining.smithy(p,null);
+                            return 1;
+                        }))
                 .then(Commands.literal("settings").requires(s->s.getEntity() instanceof ServerPlayer p && HubReactorAdmin.allowed(p))
                         .executes(c->{service(c.getSource()).settings(c.getSource().getPlayerOrException());return 1;}))
                 .then(Commands.literal("place").requires(HubReactorCommands::admin).executes(c->{

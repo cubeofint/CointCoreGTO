@@ -15,8 +15,28 @@ class UmbraIslandTest {
         assertEquals(RETURN, layout.keySet().stream().reduce((a, b) -> b).orElseThrow());
         assertEquals(Material.EXIT, layout.get(RETURN));
         assertEquals(Material.ORE, layout.get(SEAM));
-        assertEquals(1, layout.values().stream().filter(m -> m == Material.ORE).count());
+        assertEquals(7, layout.values().stream().filter(m -> m == Material.ORE).count());
         assertEquals(1, layout.values().stream().filter(m -> m == Material.EXIT).count());
+    }
+
+    @Test void everyVeinHasAReachableNeighbourAndSeveralDistantAlternatives() {
+        var m=layout();
+        var walk=new java.util.HashSet<Cell>();
+        var queue=new java.util.ArrayDeque<Cell>();
+        queue.add(LANDING);
+        while (!queue.isEmpty()) {
+            var c=queue.remove();
+            if (!walk.add(c)) continue;
+            for (var n:java.util.List.of(new Cell(c.x()-1,81,c.z()),new Cell(c.x()+1,81,c.z()),
+                    new Cell(c.x(),81,c.z()-1),new Cell(c.x(),81,c.z()+1))) {
+                if (!m.containsKey(n) && !m.containsKey(new Cell(n.x(),82,n.z())) && m.containsKey(new Cell(n.x(),80,n.z()))) queue.add(n);
+            }
+        }
+        for (var v:VEINS) {
+            assertEquals(Material.ORE,m.get(v));
+            assertTrue(walk.stream().anyMatch(c->Math.abs(c.x()-v.x())+Math.abs(c.z()-v.z())==1),v.toString());
+            assertTrue(VEINS.stream().filter(c->Math.hypot(c.x()-v.x(),c.z()-v.z())>=11).count()>=2,v.toString());
+        }
     }
 
     @Test void arrivalAndBothInteractionsHaveAContinuousWalkablePath() {

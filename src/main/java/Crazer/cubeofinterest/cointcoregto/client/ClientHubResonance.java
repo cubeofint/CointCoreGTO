@@ -71,7 +71,6 @@ public final class ClientHubResonance {
     }
 
     private static long remaining(long now) { return Math.max(0,state.remainingMs()-(now-received)); }
-    static float cooldown(long now) { return Math.max(0,state.cooldownSeconds()-(now-received)*.001f); }
     static float pulse(long now) { return pulse==0 ? 0 : Math.max(0,1-(now-pulse)/1250f); }
     static float charge(long now) {
         return state.charging() && !state.open() ? Math.max(0,1-remaining(now)/300_000f) : 0;
@@ -100,7 +99,8 @@ public final class ClientHubResonance {
         var g=event.getGuiGraphics();
         var pose=g.pose();
         // Keep the crosshair, map, TAB and hotbar clear at the largest GUI scale.
-        int width=184, height=inside ? 74 : 40;
+        if (inside && s.open()) ClientHubRhythm.render(g,now);
+        int width=184, height=inside ? 104 : 40;
         float scale=Math.min(1f,Math.min((g.guiWidth()/2f-22)/width,(g.guiHeight()-82f)/height));
         if (scale<=0) return;
         pose.pushPose();
@@ -131,10 +131,21 @@ public final class ClientHubResonance {
                 g.fillGradient(8,51,8+fill,54,LILAC,0xff895de1);
                 g.fill(7+fill,51,8+fill,54,CYAN);
             }
-            int wait=(int)Math.ceil(cooldown(now));
+            var beat=ClientHubRhythm.current();
             String action=s.goal()>0 && s.total()>=s.goal() ? "Цель достигнута" : !s.open() ? "Проход закрыт"
-                    : wait>0 ? "Жила через "+wait+" с" : "ПКМ по жиле";
-            row(g,mc.font,8,60,width-8,"Мой вклад  "+s.personal(),TEXT,action,wait>0?MUTED:CYAN,false);
+                    : beat==null?"Загрузка…":beat.tool().forged()?"Личная кирка":"Учебная кирка";
+            row(g,mc.font,8,60,width-8,"Мой вклад  "+s.personal(),TEXT,action,CYAN,false);
+            if (beat!=null) {
+                var tool=beat.tool();
+                g.fill(7,72,width-7,73,0xff293c55);
+                if (tool.forged()) {
+                    row(g,mc.font,8,77,width-8,"Камертон · Ур. "+tool.level(),GOLD,"+"+tool.bonus()+"%",GOLD,true);
+                    row(g,mc.font,8,90,width-8,"Опыт  "+tool.xp(),TEXT,tool.nextXp()<0?"Максимум":"Далее  "+tool.nextXp(),CYAN,false);
+                } else {
+                    row(g,mc.font,8,77,width-8,"Осколки  "+tool.shards()+" / "+Crazer.cubeofinterest.cointcoregto.HubResonanceRhythm.COST,LILAC,"Опыт  "+tool.xp(),TEXT,false);
+                    row(g,mc.font,8,90,width-8,tool.canForge()?"Пора в кузницу":"Кузница в хабе",GOLD,tool.canForge()?"/umbra return":"Камертон",CYAN,false);
+                }
+            }
         } finally { pose.popPose(); }
     }
 

@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
 
 /** One suspended, walkable outcrop inside a 3x3 chunk footprint. No new terrain per visitor. */
 final class UmbraIsland {
@@ -15,6 +16,8 @@ final class UmbraIsland {
     record Cell(int x, int y, int z) {}
     static final Cell LANDING = new Cell(8, 81, 18);
     static final Cell SEAM = new Cell(8, 81, 4);
+    static final List<Cell> VEINS = List.of(SEAM, new Cell(4,81,-2), new Cell(12,81,-2),
+            new Cell(-1,81,7), new Cell(17,81,7), new Cell(4,81,17), new Cell(12,81,17));
     static final Cell RETURN = new Cell(8, 81, 22);
 
     private final Map<Cell, Material> stones = new LinkedHashMap<>();
@@ -28,7 +31,7 @@ final class UmbraIsland {
         island.base();
         island.crystals();
         island.returnArch();
-        island.stones.put(SEAM, Material.ORE);
+        for (var vein : VEINS) island.stones.put(vein,Material.ORE);
         // The last block doubles as the completion marker.
         island.stones.put(RETURN, Material.EXIT);
         return island.stones;
@@ -61,7 +64,10 @@ final class UmbraIsland {
         }
         // Glowing seams mark both banks, with a continuous five-wide deck at the centre.
         for (int sign : new int[]{-1, 1}) {
-            for (int z = 0; z <= 6; z++) put(3 * sign, 0, z, Material.VIOLET);
+            for (int z = 0; z <= 6; z++) {
+                put(3 * sign, 0, z, Material.VIOLET);
+                put(4 * sign, 0, z, z%3==0?Material.LAMP:Material.INLAY);
+            }
             for (int i = 0; i < 6; i++) {
                 int x = sign * (16 + i % 4 * 2);
                 int y = i * 5 % 12 - 4;

@@ -113,15 +113,15 @@ public final class ParallaxVisuals {
                 guide(pose.last().pose(),time);
             }finally{pose.popPose();buffers.endBatch();}
         }
-        var seam=UmbraTransit.seam();
-        if(umbra && eye.distanceToSqr(seam.getCenter())<10000 && level.hasChunkAt(seam) && !level.isEmptyBlock(seam)){
+        var beat=umbra?ClientHubRhythm.current():null;
+        var seam=beat==null?UmbraTransit.seam():beat.target();
+        if(umbra && (resonance==null || beat!=null) && eye.distanceToSqr(seam.getCenter())<10000 && level.hasChunkAt(seam) && !level.isEmptyBlock(seam)){
             pose.pushPose();
             try {
                 pose.translate(seam.getX()+.5-eye.x,seam.getY()+1.04-eye.y,seam.getZ()+.5-eye.z);
                 float energy=resonance==null?0:ease((resonance.factor()-10)/30f);
-                float pulse=resonance==null?0:ClientHubResonance.pulse(now);
-                float remaining=resonance==null?0:ClientHubResonance.cooldown(now)/60;
-                float size=(1-.78f*Math.min(remaining,1))*(1+.29f*energy+.09f*pulse);
+                float pulse=ClientHubRhythm.flash(now);
+                float size=1+.22f*energy+.2f*pulse;
                 shards(pose.last().pose(),time,size);
                 if(energy>0) satellites(pose.last().pose(),time,energy);
                 pose.mulPose(event.getCamera().rotation());

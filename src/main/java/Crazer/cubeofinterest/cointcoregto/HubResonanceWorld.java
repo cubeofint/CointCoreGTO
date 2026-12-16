@@ -40,13 +40,14 @@ public final class HubResonanceWorld {
     private static final ResourceKey<Level> UMBRA = ResourceKey.create(Registries.DIMENSION,
             ResourceLocation.fromNamespaceAndPath(CointCoreGTO.MODID, "umbra"));
     private static final BlockPos LANDING = pos(UmbraIsland.LANDING);
-    private static final BlockPos SEAM = pos(UmbraIsland.SEAM);
     private static final BlockPos EXIT = pos(UmbraIsland.RETURN);
     private static final AABB ISLAND = new AABB(-17, 65, -17, 33, 121, 33);
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
     private static BlockPos pos(UmbraIsland.Cell cell) { return new BlockPos(cell.x(), cell.y(), cell.z()); }
 
     private final HubReactor reactor;
+    final HubResonanceMining mining;
+    private boolean prepared;
     private final HubResonanceWorldSite site;
     private final Set<ServerPlayer> visitors = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean charging, open;
@@ -54,6 +55,7 @@ public final class HubResonanceWorld {
 
     HubResonanceWorld(HubReactor reactor) {
         this.reactor = reactor;
+        mining = new HubResonanceMining(reactor,this);
         site = HubResonanceWorldSite.get(reactor.server.overworld());
     }
 
@@ -91,11 +93,11 @@ public final class HubResonanceWorld {
         this.open = open;
         this.charging = charging;
         if (!open && !visitors.isEmpty()) for (var player : List.copyOf(visitors)) leave(player);
+        if (!open) prepared=false;
+        else mining.tick();
         if (!open && !charging) return;
         long tick = reactor.clock();
         if (open && !visitors.isEmpty() && tick % 10 == 0) {
-            umbra.sendParticles(ParticleTypes.END_ROD, SEAM.getX() + .5, SEAM.getY() + 1.7, SEAM.getZ() + .5,
-                    2 + Math.min(10, active / 4), 1, .6, 1, .03);
             umbra.sendParticles(ParticleTypes.REVERSE_PORTAL, EXIT.getX() + .5, EXIT.getY() + 1, EXIT.getZ() + .5,
                     8, .45, .55, .45, .12);
         }
@@ -120,6 +122,10 @@ public final class HubResonanceWorld {
             double x = across.getStepX() == 0 ? player.getZ() - center().getZ() - .5 : player.getX() - center().getX() - .5;
             double y = player.getBoundingBox().getCenter().y - center().getY() - 12.4;
             if (x * x + y * y > 7.3 * 7.3) continue;
+            if (HubResonanceTool.freeSlot(player)<0) {
+                if (tick%20==0) player.displayClientMessage(Component.literal("Освободи слот на панели для кирки"),true);
+                continue;
+            }
             if (!prepare(umbra)) {
                 player.sendSystemMessage(Component.literal("Параллакс · Площадка Умбры недоступна."));
                 nextAttempt = tick + 60;
@@ -130,13 +136,13 @@ public final class HubResonanceWorld {
             var landing = LANDING.offset(slot % 3 - 1, 0, slot / 3 - 1);
             visitors.add(player);
             if (!transfer(player, umbra, safe(umbra, landing) ? landing : LANDING, 180)) visitors.remove(player);
-            else player.sendSystemMessage(Component.literal("Умбра · ПКМ по аметисту под кристаллом. "
-                    + "Возврат по светящемуся блоку за спиной или /umbra return."));
+            else mining.enter(player);
         }
     }
 
     void leave(ServerPlayer player) {
         visitors.remove(player);
+        mining.leave(player);
         if (player.level().dimension() != UMBRA || !player.isAlive()) return;
         var hub = reactor.server.overworld();
         int lane = Math.floorMod(player.getUUID().hashCode(), 3) - 1;
@@ -163,16 +169,16 @@ public final class HubResonanceWorld {
                 && level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP);
     }
 
-    private static boolean prepare(ServerLevel level) {
-        if (!level.getBlockState(SEAM).is(Blocks.AMETHYST_BLOCK) || !level.getBlockState(EXIT).is(Blocks.SEA_LANTERN)) {
+    private boolean prepare(ServerLevel level) {
+        if (!prepared) {
             // The finite island occupies its own void dimension. Leave any existing blocks intact.
             UmbraIsland.layout().forEach((cell, material) -> {
                 var point = pos(cell);
                 if (level.isEmptyBlock(point)) level.setBlock(point, material(material).defaultBlockState(), FLAGS);
             });
         }
-        return safe(level, LANDING) && level.getBlockState(SEAM).is(Blocks.AMETHYST_BLOCK)
-                && level.getBlockState(EXIT).is(Blocks.SEA_LANTERN);
+        return prepared=safe(level, LANDING) && level.getBlockState(EXIT).is(Blocks.SEA_LANTERN)
+                && HubResonanceMining.VEINS.stream().allMatch(pos->level.getBlockState(pos).is(Blocks.AMETHYST_BLOCK));
     }
 
     private static Block material(UmbraIsland.Material m) {
@@ -214,17 +220,26 @@ public final class HubResonanceWorld {
         if (world != null && (!world.open || !world.visitors.contains(player))) event.setCanceled(true);
     }
 
+    @SubscribeEvent public static void drops(net.minecraftforge.event.entity.living.LivingDropsEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && get(player.serverLevel())!=null)
+            event.getDrops().removeIf(item->HubResonanceTool.loan(item.getItem()));
+    }
+
+    @SubscribeEvent public static void login(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && get(player.serverLevel())!=null) HubResonanceTool.clear(player);
+    }
+
     @SubscribeEvent public static void disconnect(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             var world = get(player.serverLevel());
-            if (world != null) world.visitors.remove(player);
+            if (world != null) { world.visitors.remove(player);world.mining.leave(player); }
         }
     }
 
     @SubscribeEvent public static void changed(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getFrom() == UMBRA && event.getEntity() instanceof ServerPlayer player) {
             var world = get(player.serverLevel());
-            if (world != null) world.visitors.remove(player);
+            if (world != null) { world.visitors.remove(player);world.mining.leave(player); }
         }
     }
 
@@ -234,7 +249,14 @@ public final class HubResonanceWorld {
         var world = get(player.serverLevel());
         if (world == null) return;
         if (event.getLevel().dimension() != UMBRA) {
-            if (world.site.contains(event.getPos())) event.setCanceled(true);
+            if (player.serverLevel()==world.reactor.server.overworld()
+                    && (world.site.contains(event.getPos()) || event.getLevel().getBlockState(event.getPos()).is(net.minecraft.tags.BlockTags.ANVIL)
+                    && !player.isShiftKeyDown())) {
+                event.setCancellationResult(InteractionResult.SUCCESS);
+                event.setCanceled(true);
+                if (event.getHand()==InteractionHand.MAIN_HAND && player.canReach(event.getPos(),0))
+                    world.mining.smithy(player,null);
+            }
             return;
         }
         event.setCancellationResult(InteractionResult.SUCCESS);
@@ -243,7 +265,7 @@ public final class HubResonanceWorld {
         if (event.getHand() != InteractionHand.MAIN_HAND || !world.inside(player) || !player.canReach(at, 0)) return;
         var state = player.level().getBlockState(at);
         if (at.equals(EXIT) && state.is(Blocks.SEA_LANTERN)) world.leave(player);
-        else if (at.equals(SEAM) && state.is(Blocks.AMETHYST_BLOCK)) world.reactor.resonance.mine(player);
+        else if (state.is(Blocks.AMETHYST_BLOCK)) player.displayClientMessage(Component.literal("Ударь киркой по отмеченной жиле левой кнопкой"),true);
     }
 
     static boolean protectedAt(LevelAccessor level, BlockPos pos) {

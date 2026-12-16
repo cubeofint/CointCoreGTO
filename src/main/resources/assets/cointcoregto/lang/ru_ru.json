@@ -1,4 +1,6 @@
 {
+  "item.cointcoregto.umbra_pickaxe": "Учебная кирка Умбры",
+  "item.cointcoregto.umbra_tuning_fork": "Камертон",
   "project.umbra.harvest": "Резонанс Умбры · Войдите в общие врата в хабе",
   "project.umbra.purpose": "Добыча сразу засчитывается в текущий этап реактора. Старые кристаллы сдавать нельзя.",
   "project.umbra.legacy_return": "Общие врата теперь в хабе. Для выхода из старой Умбры нажмите ПКМ по маяку или введите /umbra return.",

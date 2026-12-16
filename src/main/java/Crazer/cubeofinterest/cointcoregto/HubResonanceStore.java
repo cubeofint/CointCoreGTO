@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static Crazer.cubeofinterest.cointcoregto.HubResonanceRules.*;
+import static Crazer.cubeofinterest.cointcoregto.HubResonanceRhythm.*;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.*;
 
 /** Only used on the project worker. Every writer takes the same run lock as a Zenith delivery. */
@@ -17,6 +18,13 @@ final class HubResonanceStore {
 
     static void initialize(Connection db) throws SQLException {
         try (var s=db.createStatement()) {
+            s.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS coint_gto_umbra_tools (
+                        run_id CHAR(36) NOT NULL, player_uuid CHAR(36) NOT NULL,
+                        xp INT NOT NULL, shards INT NOT NULL, forged BOOLEAN NOT NULL,
+                        PRIMARY KEY(run_id,player_uuid)
+                    ) ENGINE=InnoDB
+                    """);
             s.executeUpdate("""
                     CREATE TABLE IF NOT EXISTS coint_gto_resonance (
                         hub_id VARCHAR(64) PRIMARY KEY, revision BIGINT NOT NULL DEFAULT 0,
@@ -45,8 +53,8 @@ final class HubResonanceStore {
         int total() { return players.values().stream().mapToInt(Miner::total).sum(); }
     }
     record Snapshot(UUID run,Options options,Board board) {}
-    record Hit(HubReactorPlan plan,Miner miner,int amount,String message) {
-        Hit(String error) { this(null,null,0,error); }
+    record Hit(HubReactorPlan plan,Miner miner,int amount,String message,Profile profile) {
+        Hit(String error) { this(null,null,0,error,null); }
     }
 
     private static long now(Connection db) throws SQLException {
@@ -156,7 +164,43 @@ final class HubResonanceStore {
         });
     }
 
-    Hit mine(UUID run,int expectedPhase,long event,UUID id,String name,int active) throws SQLException {
+    private static Profile profile(Connection db,UUID run,UUID id,boolean lock) throws SQLException {
+        try (var q=db.prepareStatement("SELECT xp,shards,forged FROM coint_gto_umbra_tools WHERE run_id=? AND player_uuid=?"
+                +(lock?" FOR UPDATE":""))) {
+            q.setString(1,run.toString());q.setString(2,id.toString());
+            try (var r=q.executeQuery()) {
+                return r.next()?new Profile(r.getInt(1),r.getInt(2),r.getBoolean(3)):Profile.START;
+            }
+        }
+    }
+
+    private static void writeProfile(Connection db,UUID run,UUID id,Profile profile) throws SQLException {
+        try (var q=db.prepareStatement("""
+                INSERT INTO coint_gto_umbra_tools(run_id,player_uuid,xp,shards,forged) VALUES(?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE xp=VALUES(xp),shards=VALUES(shards),forged=VALUES(forged)
+                """)) {
+            q.setString(1,run.toString());q.setString(2,id.toString());
+            q.setInt(3,profile.xp());q.setInt(4,profile.shards());q.setBoolean(5,profile.forged());
+            q.executeUpdate();
+        }
+    }
+
+    Profile tool(UUID run,UUID id,boolean forge) throws SQLException {
+        return store.transaction(db->{
+            if (forge) {
+                var plan=store.read(db,true);
+                if (plan==null || !plan.run.equals(run)) return null;
+            }
+            Profile p=profile(db,run,id,forge);
+            if (!forge || !p.canForge()) return p;
+            var crafted=p.forge();
+            writeProfile(db,run,id,crafted);
+            return crafted;
+        });
+    }
+
+    Hit mine(UUID run,int expectedPhase,long event,UUID id,String name,int active,Score score) throws SQLException {
+        if (!score.success()) return new Hit("Слишком мало попаданий");
         return store.transaction(db -> {
             var plan=store.read(db,true);
             if (plan==null || !plan.run.equals(run) || plan.site.paused() || plan.phase()!=expectedPhase)
@@ -175,8 +219,7 @@ final class HubResonanceStore {
                 try (var r=q.executeQuery()) {
                     if (r.next()) {
                         var prev=miner(r);
-                        long left=prev.last()+COOLDOWN-o.now();
-                        if (left>0) return new Hit("Жила восстановится через "+((left+999)/1000)+" с");
+                        if (prev.last()+MIN_INTERVAL>o.now()) return new Hit("Предыдущая серия уже учтена");
                         if (r.getLong("event_ms")==event) {
                             personal=prev.total();
                             if (prev.phase()==expectedPhase) carry=prev.fraction();
@@ -184,7 +227,10 @@ final class HubResonanceStore {
                     }
                 }
             }
-            var yield=o.rules().yieldFor(active,carry,plan.remaining(0,index));
+            var tool=profile(db,run,id,true);
+            var yield=o.rules().yieldFor(active,carry,plan.remaining(0,index),tool.bonus()+score.bonus());
+            var earned=tool.earn(yield.paid(),score);
+            writeProfile(db,run,id,earned);
             var author=new Author(name,null,"");
             var op=new Delivery(UUID.randomUUID(),run,id,hub,HubReactorMaterial.RESONANCE,yield.paid(),
                     author,plan.rows.get(index).ledgerKey(),"");
@@ -201,7 +247,7 @@ final class HubResonanceStore {
                 q.setLong(5,o.now());q.setInt(6,current.total());q.setInt(7,current.fraction());q.setInt(8,expectedPhase);
                 q.executeUpdate();
             }
-            return new Hit(plan,current,yield.paid(),"");
+            return new Hit(plan,current,yield.paid(),"",earned);
         });
     }
 }

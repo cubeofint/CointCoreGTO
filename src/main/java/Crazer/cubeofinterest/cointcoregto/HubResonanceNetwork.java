@@ -2,6 +2,9 @@ package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubResonance;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubResonanceSettings;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHubSmithy;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHubRhythm;
+import Crazer.cubeofinterest.cointcoregto.HubResonanceRhythm.Profile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.Connection;
@@ -20,30 +23,31 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubResonanceNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"1",
+            ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"2",
             HubResonanceNetwork::compatible,HubResonanceNetwork::compatible);
-    private static boolean compatible(String v) { return "1".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
+    private static boolean compatible(String v) { return "2".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
     public static boolean supported(Connection c) { return c!=null && CHANNEL.isRemotePresent(c); }
     private HubResonanceNetwork() {}
 
     public record State(BlockPos center, Direction facing, boolean charging, boolean open, long remainingMs,
-                        int active, int factor, int next, int total, int goal, int personal, String phase, int cooldownSeconds) {
+                        int active, int factor, int next, int total, int goal, int personal, String phase) {
         void write(FriendlyByteBuf b) {
             b.writeNullable(center,FriendlyByteBuf::writeBlockPos);
             b.writeEnum(facing==null?Direction.SOUTH:facing);
             b.writeBoolean(charging); b.writeBoolean(open); b.writeVarLong(remainingMs);
             b.writeVarInt(active); b.writeVarInt(factor); b.writeVarInt(next); b.writeVarInt(total);
-            b.writeVarInt(goal); b.writeVarInt(personal); b.writeUtf(phase,80); b.writeVarInt(cooldownSeconds);
+            b.writeVarInt(goal); b.writeVarInt(personal); b.writeUtf(phase,80);
         }
         static State read(FriendlyByteBuf b) {
             return new State(b.readNullable(FriendlyByteBuf::readBlockPos), b.readEnum(Direction.class),
                     b.readBoolean(),b.readBoolean(),b.readVarLong(),b.readVarInt(),b.readVarInt(),b.readVarInt(),
-                    b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readUtf(80),b.readVarInt());
+                    b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readUtf(80));
         }
     }
 
@@ -54,6 +58,27 @@ public final class HubResonanceNetwork {
         static Settings read(FriendlyByteBuf b) { return new Settings(b.readLong(),b.readUtf(48),b.readUtf(4),b.readUtf(48)); }
     }
     private record Edit(Settings change) {}
+    private static Profile profile(FriendlyByteBuf b) {
+        return new Profile(b.readVarInt(),b.readVarInt(),b.readBoolean());
+    }
+    private static void writeProfile(FriendlyByteBuf b,Profile p) {
+        b.writeVarInt(p.xp());b.writeVarInt(p.shards());b.writeBoolean(p.forged());
+    }
+    public record Beat(int serial,BlockPos target,int pattern,int marks,Profile tool) {
+        public static final int IDLE=-1, SAVING=-2;
+        void write(FriendlyByteBuf b) {
+            b.writeInt(serial);b.writeBlockPos(target);b.writeVarInt(pattern);b.writeVarInt(marks);writeProfile(b,tool);
+        }
+        static Beat read(FriendlyByteBuf b) {
+            return new Beat(b.readInt(),b.readBlockPos(),b.readVarInt(),b.readVarInt(),profile(b));
+        }
+    }
+    private record Strike(int serial) {}
+    private record Craft(UUID run) {}
+    private record Smithy(UUID run,Profile tool,boolean reply) {
+        void write(FriendlyByteBuf b) { b.writeUUID(run);writeProfile(b,tool);b.writeBoolean(reply); }
+        static Smithy read(FriendlyByteBuf b) { return new Smithy(b.readUUID(),profile(b),b.readBoolean()); }
+    }
 
     @SubscribeEvent public static void setup(FMLCommonSetupEvent event) {
         event.enqueueWork(()->{
@@ -64,6 +89,12 @@ public final class HubResonanceNetwork {
             CHANNEL.registerMessage(2,Edit.class,(e,b)->b.writeNullable(e.change,(buf,settings)->settings.write(buf)),
                     b->new Edit(b.readNullable(Settings::read)),HubResonanceNetwork::edit,
                     Optional.of(NetworkDirection.PLAY_TO_SERVER));
+            CHANNEL.registerMessage(3,Beat.class,Beat::write,Beat::read,HubResonanceNetwork::beat,Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            CHANNEL.registerMessage(4,Strike.class,(s,b)->b.writeInt(s.serial),b->new Strike(b.readInt()),
+                    (s,c)->action(c,(m,p)->m.strike(p,s.serial)),Optional.of(NetworkDirection.PLAY_TO_SERVER));
+            CHANNEL.registerMessage(5,Smithy.class,Smithy::write,Smithy::read,HubResonanceNetwork::smithy,Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            CHANNEL.registerMessage(6,Craft.class,(s,b)->b.writeUUID(s.run),b->new Craft(b.readUUID()),
+                    (s,c)->action(c,(m,p)->m.smithy(p,s.run)),Optional.of(NetworkDirection.PLAY_TO_SERVER));
         });
     }
     static void send(ServerPlayer p,State s) {
@@ -74,6 +105,41 @@ public final class HubResonanceNetwork {
             CHANNEL.send(PacketDistributor.PLAYER.with(()->p),new Settings(o.revision(),o.rules()));
     }
     public static void request() { CHANNEL.sendToServer(new Edit(null)); }
+    public static void strike(int serial) { CHANNEL.sendToServer(new Strike(serial)); }
+    public static void forge(UUID run) { CHANNEL.sendToServer(new Craft(run)); }
+    static void send(ServerPlayer p,Beat beat) {
+        if (supported(p.connection.connection)) CHANNEL.send(PacketDistributor.PLAYER.with(()->p),beat);
+    }
+    static void smithy(ServerPlayer p,UUID run,Profile profile,boolean reply) {
+        if (supported(p.connection.connection)) CHANNEL.send(PacketDistributor.PLAYER.with(()->p),new Smithy(run,profile,reply));
+    }
+    private static void action(Supplier<NetworkEvent.Context> context,java.util.function.BiConsumer<HubResonanceMining,ServerPlayer> action) {
+        var ctx=context.get();
+        ctx.enqueueWork(()->{
+            var p=ctx.getSender();
+            if (p==null || !p.connection.connection.isConnected()) return;
+            var r=HubReactor.get(p.server);
+            if (r!=null && r.resonance.world!=null) action.accept(r.resonance.world.mining,p);
+        });
+        ctx.setPacketHandled(true);
+    }
+    private static void beat(Beat beat,Supplier<NetworkEvent.Context> context) {
+        var ctx=context.get();
+        ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->{
+            if (ctx.getNetworkManager()==Crazer.cubeofinterest.cointcoregto.client.ClientHub.connection())
+                ClientHubRhythm.receive(beat);
+        }));
+        ctx.setPacketHandled(true);
+    }
+    private static void smithy(Smithy message,Supplier<NetworkEvent.Context> context) {
+        var ctx=context.get();
+        ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->{
+            if (ctx.getNetworkManager()!=Crazer.cubeofinterest.cointcoregto.client.ClientHub.connection()) return;
+            if (message.reply) ClientHubSmithy.reply(message.run,message.tool);
+            else ClientHubSmithy.open(message.run,message.tool);
+        }));
+        ctx.setPacketHandled(true);
+    }
     public static void save(long revision,HubResonanceRules rules) { CHANNEL.sendToServer(new Edit(new Settings(revision,rules))); }
 
     private static void receive(State s,Supplier<NetworkEvent.Context> context) {

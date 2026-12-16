@@ -28,6 +28,7 @@ public final class CointHubBootstrap {
             throw new IllegalStateException("Install CointCoreGTO Hub on a dedicated lobby server");
         }
         CardTableRegistry.register(FMLJavaModLoadingContext.get().getModEventBus());
+        HubResonanceTool.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, HubConfig.SPEC, HubConfig.FILE);
         ClusterTransferGuard.register();
         HubChatLobby chat = new HubChatLobby();

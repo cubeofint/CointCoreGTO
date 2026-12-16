@@ -13,7 +13,8 @@ public record HubResonanceRules(List<Integer> starts, int minutes, List<Integer>
     public static final List<Integer> STEPS=List.of(1,5,10,20,30,40,50);
     public static final HubResonanceRules DEFAULT=new HubResonanceRules(List.of(840,1200),30,List.of(10,12,15,20,25,30,40));
     public static final ZoneId MSK=ZoneId.of("Europe/Moscow");
-    public static final long COOLDOWN=60_000L, ACTIVE=90_000L;
+    // Shorter than the fastest five-note phrase. Only guards against replayed receipts.
+    public static final long MIN_INTERVAL=4_000L, ACTIVE=90_000L;
     static final long MINUTE=60_000L;
 
     public HubResonanceRules {
@@ -68,7 +69,10 @@ public record HubResonanceRules(List<Integer> starts, int minutes, List<Integer>
     }
     record Yield(int paid,int carry) {}
     Yield yieldFor(int players,int carry,int room) {
-        int units=factor(players)+carry;
+        return yieldFor(players,carry,room,0);
+    }
+    Yield yieldFor(int players,int carry,int room,int bonusPercent) {
+        int units=(factor(players)*(100+bonusPercent)+50)/100+carry;
         return new Yield(Math.min(room,units/10),units/10>=room?0:units%10);
     }
 
