@@ -40,6 +40,7 @@ public final class HubReactor {
     final HubConfig.Settings settings;
     final HubReactorSite builder;
     final HubReactorWorldSite installation;
+    final HubReactorMenu menu = new HubReactorMenu();
     final HubReactorArchitect architect;
     final HubReactorStore store;
     final HubReactorAdmin admin = new HubReactorAdmin();
@@ -167,6 +168,8 @@ public final class HubReactor {
         expeditions.tick();
         if (installation != null) {
             installation.tick(this, changing);
+            if (tick % 20 == 0 && fresh() && progress != null)
+                menu.publish(progress.run, installation.buildView(progress, shift));
             releaseLaunch();
         }
         announcements.tick(this);

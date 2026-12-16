@@ -20,8 +20,8 @@ public abstract class HubMenuStatusMixin {
         if (marker == null) return description;
         var result = description.copy().withStyle(style -> style.withInsertion(marker));
         // Keep the exact v1 totals marker for older clients. Extra text is invisible in vanilla.
-        String reactor = HubService.menuReactorStatus(server);
-        if (reactor != null) result.append(Component.empty().withStyle(style -> style.withInsertion(reactor)));
+        for (String reactor : HubService.menuReactorMarkers(server))
+            result.append(Component.empty().withStyle(style -> style.withInsertion(reactor)));
         return result;
     }
 }
