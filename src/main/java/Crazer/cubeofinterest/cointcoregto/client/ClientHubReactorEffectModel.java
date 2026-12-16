@@ -81,9 +81,9 @@ final class ClientHubReactorEffectModel {
         pose.popPose();
     }
 
-    private enum Surface { PLASMA, OCEAN, SHADOW, NORMAL, EXPERT }
+    private enum Surface { PLASMA, OCEAN, SHADOW }
     private void sphere(float radius,Surface surface) {
-        int step=(surface==Surface.NORMAL || surface==Surface.EXPERT) ? n/2 : n==48?16:n==24?8:4;
+        int step=n==48?16:n==24?8:4;
         for(int j=0;j<step;j++) {
             float a=(j/(float)step-.5f)*TAU*.5f,b=a+TAU*.5f/step;
             for(int i=0;i<n;i++) {
@@ -102,19 +102,6 @@ final class ClientHubReactorEffectModel {
             float fire=1-Math.abs(.65f*stripe+.35f*sin(8*x+7*y+curl+t*2));
             radius*=1+.033f*stripe+.034f*curl;
             color=mix(mix(dark,rgb,.4f+.6f*fire),0xfffff8dd,fire*fire*fire);
-        } else if (surface==Surface.NORMAL || surface==Surface.EXPERT) {
-            float field=sin(7*x+3*y+cos(8*z))*cos(6*y-3*z)+.46f*sin(15*z-8*x+cos(4*y));
-            if (surface==Surface.EXPERT) {
-                float seam=Mth.clamp(1.05f-Math.abs(field)*3.1f,0,1);
-                color=mix(mix(0xff331831,0xffd9400a,.65f+field),0xffffa82e,seam);
-                color=mix(color,0xfffff0ba,seam*seam*seam);
-            } else {
-                color=mix(0xff124ab4,0xff1ae3ef,.6f+field);
-                if (field>.24f) color=mix(0xff11a187,0xffbef182,field-.24f);
-                float cloud=sin(18*y+7*x+3*z+2*field);
-                color=mix(color,0xffe6faff,Math.max((cloud-.57f)*1.8f,(Math.abs(y)-.8f)*5));
-            }
-            color=mix(0xff061126,color,.68f+.36f*y-.26f*x);
         } else if (surface==Surface.OCEAN) {
             float noise=sin(5*y+2*z+cos(x*9))*cos(6*x-z*4)+.44f*cos(10*z+sin(11*y));
             float light=.48f+.43f*y-.22f*x;
@@ -126,7 +113,7 @@ final class ClientHubReactorEffectModel {
     }
 
     // Two floor projectors and a descending magnetic sleeve. All movement is cosmetic.
-    void lift(boolean expert, float seconds, float ride, boolean near) {
+    void lift(boolean expert, float seconds, float ride, boolean near, float lift) {
         t=seconds;
         n=near ? 48 : 24;
         rgb=expert ? 0xffff962a : 0xff23deff;
@@ -139,26 +126,9 @@ final class ClientHubReactorEffectModel {
             float a=cycle+i*TAU/6;
             strip(a,a+.39f,2.8f,.05f,2.94f,.05f,hot,rgb);
         }
-        float boarding=Mth.clamp(ride*3f,0f,1f);
-        boarding=boarding*boarding*(3-2*boarding);
-        float lift=3.0f+.11f*sin(1.8f*t)+boarding*.63f;
-        ring(1.6f,.04f,.36f,lift-.48f,tint(rgb,0),tint(rgb,.19f));
-        pose.pushPose();
-        pose.translate(0,lift,0);
-        float scale=1-.34f*boarding;
-        pose.scale(scale,scale,scale);
-        pose.mulPose(Axis.ZP.rotation(expert ? .31f : -.21f));
-        pose.mulPose(Axis.XP.rotation(.21f));
-        pose.mulPose(Axis.YP.rotation(-cycle*.63f));
-        sphere(1.08f,expert ? Surface.EXPERT : Surface.NORMAL);
-        if (expert) {
-            ring(1.26f,0,1.52f,0,tint(rgb,.33f),hot);
-            ring(1.55f,0,1.76f,0,rgb,tint(rgb,.1f));
-        }
-        orbit(1.83f,rgb,cycle*1.6f,expert ? 2 : 3,.018f);
-        float y=1.054f*sin(cycle*1.6f), r=(float)Math.sqrt(1.19f-y*y);
-        ring(r,y-.015f,r,y+.015f,hot,hot);
-        pose.popPose();
+        // Fade before the projector intersects the globe, including during departure.
+        ring(1.6f,.04f,.56f,lift-1.1f,tint(rgb,0),tint(rgb,.15f));
+        ring(.56f,lift-1.1f,.22f,lift-.65f,tint(rgb,.15f),tint(rgb,0));
         if (ride<=0) return;
         for(int i=0;i<4;i++) {
             float wave=(cycle+i*.25f)%1f;

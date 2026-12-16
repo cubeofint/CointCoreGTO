@@ -74,8 +74,14 @@ public final class ClientHubOrbitLift {
             pose.pushPose();
             try {
                 pose.translate(x - eye.x, DECK - eye.y, z - eye.z);
+                float ride = flight != null && flight.pad == pad ? fraction : 0;
+                float boarding = Mth.clamp(ride * 3f, 0f, 1f);
+                boarding = boarding * boarding * (3 - 2 * boarding);
+                float height = 3f + .11f * Mth.sin(1.8f * time) + boarding * .63f;
+                ClientHubLiftPlanet.draw(pose, pad == EXPERT, time, ride, boarding, height,
+                        eye.x - x, eye.y - DECK - height, eye.z - z);
                 var art = new ClientHubReactorEffectModel(pose, buffers.getBuffer(RenderType.debugQuads()));
-                art.lift(pad == EXPERT, time, flight != null && flight.pad == pad ? fraction : 0, distance < 30 * 30);
+                art.lift(pad == EXPERT, time, ride, distance < 30 * 30, height);
             } finally {
                 pose.popPose();
                 buffers.endBatch();
