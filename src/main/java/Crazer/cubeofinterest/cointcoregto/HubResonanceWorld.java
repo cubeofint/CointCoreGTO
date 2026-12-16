@@ -94,7 +94,7 @@ public final class HubResonanceWorld {
         this.charging = charging;
         if (!open && !visitors.isEmpty()) for (var player : List.copyOf(visitors)) leave(player);
         if (!open) prepared=false;
-        else mining.tick();
+        mining.tick(); // Advance the shared soundtrack even between openings.
         if (!open && !charging) return;
         long tick = reactor.clock();
         if (open && !visitors.isEmpty() && tick % 10 == 0) {

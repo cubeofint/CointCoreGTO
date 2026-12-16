@@ -17,16 +17,19 @@ record HubUmbraBeat(int duration,double bpm,int offsetMs) {
         return bpm<=72?1:bpm<=144?2:4;
     }
     // A pickaxe hit every ~1 s. Skip beats that would be too close at the loop seam.
-    List<Integer> next(int position) {
-        double period=60_000.0*stride(bpm)/bpm;
+    List<Integer> next(int position,HubUmbraBeat... following) {
         int earliest=1250;
         var notes=new ArrayList<Integer>(NOTES);
-        long loop=-Math.floorMod(position,duration);
+        long loop=following.length==0?-Math.floorMod(position,duration):-(long)position;
+        HubUmbraBeat track=this;
+        int index=0;
         while (notes.size()<NOTES) {
-            long i=Math.max(0,(long)Math.ceil((earliest-loop-offsetMs-.49)/period));
-            long target=loop+offsetMs+Math.round(period*i);
-            if (target>=loop+duration) {
-                loop+=duration;
+            double period=60_000.0*stride(track.bpm)/track.bpm;
+            long i=Math.max(0,(long)Math.ceil((earliest-loop-track.offsetMs-.49)/period));
+            long target=loop+track.offsetMs+Math.round(period*i);
+            if (target>=loop+track.duration) {
+                loop+=track.duration;
+                if (index<following.length) track=following[index++];
                 continue;
             }
             notes.add(Math.toIntExact(target));

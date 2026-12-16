@@ -30,9 +30,9 @@ import java.util.function.Supplier;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubResonanceNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"3",
+            ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"4",
             HubResonanceNetwork::compatible,HubResonanceNetwork::compatible);
-    private static boolean compatible(String v) { return "3".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
+    private static boolean compatible(String v) { return "4".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
     public static boolean supported(Connection c) { return c!=null && CHANNEL.isRemotePresent(c); }
     private HubResonanceNetwork() {}
 
@@ -81,7 +81,7 @@ public final class HubResonanceNetwork {
             return new Beat(serial,target,pattern,marks,tool,java.util.List.copyOf(notes));
         }
     }
-    public record Track(String hash,int bytes,int position,float volume) {}
+    public record Track(String hash,int bytes,int position,float volume,int duration,String nextHash,int nextBytes) {}
     public record Slice(String hash,int offset,byte[] data) {}
     private record Download(String hash) {}
     private record Strike(int serial) {}
@@ -106,8 +106,11 @@ public final class HubResonanceNetwork {
             CHANNEL.registerMessage(5,Smithy.class,Smithy::write,Smithy::read,HubResonanceNetwork::smithy,Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(6,Craft.class,(s,b)->b.writeUUID(s.run),b->new Craft(b.readUUID()),
                     (s,c)->action(c,(m,p)->m.smithy(p,s.run)),Optional.of(NetworkDirection.PLAY_TO_SERVER));
-            CHANNEL.registerMessage(7,Track.class,(s,b)->b.writeUtf(s.hash,64).writeVarInt(s.bytes).writeVarInt(s.position).writeFloat(s.volume),
-                    b->new Track(b.readUtf(64),b.readVarInt(),b.readVarInt(),b.readFloat()),
+            CHANNEL.registerMessage(7,Track.class,(s,b)->{
+                        b.writeUtf(s.hash,64).writeVarInt(s.bytes).writeVarInt(s.position).writeFloat(s.volume);
+                        b.writeVarInt(s.duration).writeUtf(s.nextHash,64).writeVarInt(s.nextBytes);
+                    },
+                    b->new Track(b.readUtf(64),b.readVarInt(),b.readVarInt(),b.readFloat(),b.readVarInt(),b.readUtf(64),b.readVarInt()),
                     (s,c)->musicPacket(c,()->ClientHubMusic.offer(s)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(8,Download.class,(s,b)->b.writeUtf(s.hash,64),b->new Download(b.readUtf(64)),
                     (s,c)->action(c,(m,p)->m.requestMusic(p,s.hash)),Optional.of(NetworkDirection.PLAY_TO_SERVER));

@@ -171,9 +171,9 @@ final class HubResonanceMining {
     }
 
     void tick() {
-        if (visits.isEmpty()) return;
-        music.tick();
         long now=Util.getMillis();
+        boolean trackChanged=music.tick(now);
+        if (visits.isEmpty()) return;
         var plan=reactor.progress();
         for (var entry:List.copyOf(visits.entrySet())) {
             ServerPlayer p=entry.getKey();
@@ -182,7 +182,8 @@ final class HubResonanceMining {
                 world.leave(p);
                 continue;
             }
-            if (reactor.clock()%200==0 && v.round==null) music.sync(p,now);
+            if (trackChanged) music.reset(v.stream);
+            else if (reactor.clock()%200==0 && v.round==null) music.sync(p,now);
             if (v.round==null || v.saving) continue;
             if (!near(p,v) || plan.phase()!=v.phase || v.event!=reactor.resonance.session() || !reactor.resonance.available()) {
                 idle(p,v);

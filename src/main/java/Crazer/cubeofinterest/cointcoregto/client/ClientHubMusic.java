@@ -22,27 +22,32 @@ import org.lwjgl.openal.AL11;
 import org.lwjgl.openal.ALC10;
 
 import java.nio.ShortBuffer;
+import java.util.LinkedHashMap;
 import java.util.concurrent.CompletableFuture;
 
 import static Crazer.cubeofinterest.cointcoregto.HubUmbraAudio.*;
 
-/** One in-memory track per hub connection. Decoding never runs on the render thread. */
+/** Only the current track plays. The next one downloads and decodes ahead of the change. */
 @Mod.EventBusSubscriber(modid="cointcoregto",value=Dist.CLIENT)
 public final class ClientHubMusic {
-    private static Session session;
-    private static Audio cache;
-    private record Audio(String hash,Format format,ShortBuffer samples) {}
+    private static Session session,standby;
+    private static long switchAt=Long.MAX_VALUE;
+    private static final LinkedHashMap<String,byte[]> cache=new LinkedHashMap<>(8,.75f,true);
+    private static final int CACHE_BYTES=24*1024*1024;
+    private static int cached;
+    private record Audio(Format format,ShortBuffer samples) {}
     private static final class Session {
         final Connection connection=ClientHub.connection();
         final String hash;
+        Audio audio;
         byte[] file;
         int offset,source,buffer;
         long origin,context;
         float volume;
         boolean failed;
 
-        Session(Track t) { hash=t.hash(); }
-        int position() { return Math.floorMod(Util.getMillis()-origin,cache.format.duration()); }
+        Session(String hash) { this.hash=hash; }
+        int position() { return Math.floorMod(Util.getMillis()-origin,audio.format.duration()); }
         void stop() {
             if (context!=0 && ALC10.alcGetCurrentContext()==context) {
                 if (source!=0) { AL10.alSourceStop(source);AL10.alDeleteSources(source); }
@@ -58,21 +63,21 @@ public final class ClientHubMusic {
             LogManager.getLogger("CointCoreGTO:Umbra").warn("Music unavailable, keeping pulse cues",problem);
         }
         void sync() {
-            if (failed || cache==null || !cache.hash.equals(hash)) return;
+            if (session!=this || failed || audio==null) return;
             try {
                 long ctx=ALC10.alcGetCurrentContext();
                 if (ctx==0) return;
                 if (context!=ctx) { source=buffer=0;context=ctx; }
                 if (source==0) {
-                    var pcm=cache.format;
+                    var pcm=audio.format;
                     buffer=AL10.alGenBuffers();
                     if (buffer==0) throw new IllegalStateException("Audio buffer unavailable");
                     AL10.alBufferData(buffer,pcm.channels()==1?AL10.AL_FORMAT_MONO16:AL10.AL_FORMAT_STEREO16,
-                            cache.samples,pcm.rate());
+                            audio.samples,pcm.rate());
                     source=AL10.alGenSources();
                     if (source==0) throw new IllegalStateException("Audio source unavailable");
                     AL10.alSourcei(source,AL10.AL_BUFFER,buffer);
-                    AL10.alSourcei(source,AL10.AL_LOOPING,AL10.AL_TRUE);
+                    AL10.alSourcei(source,AL10.AL_LOOPING,standby==null?AL10.AL_TRUE:AL10.AL_FALSE);
                     AL10.alSourcei(source,AL10.AL_SOURCE_RELATIVE,AL10.AL_TRUE);
                     gain();
                     AL10.alSourcef(source,AL11.AL_SEC_OFFSET,position()/1000f);
@@ -80,9 +85,13 @@ public final class ClientHubMusic {
                     if (AL10.alGetSourcei(source,AL10.AL_SOURCE_STATE)!=AL10.AL_PLAYING)
                         throw new IllegalStateException("Could not start Umbra music");
                 } else {
+                    AL10.alSourcei(source,AL10.AL_LOOPING,standby==null?AL10.AL_TRUE:AL10.AL_FALSE);
                     int actual=Math.round(AL10.alGetSourcef(source,AL11.AL_SEC_OFFSET)*1000);
                     int distance=Math.abs(actual-position());
-                    if (Math.min(distance,cache.format.duration()-distance)>55)
+                    if (AL10.alGetSourcei(source,AL10.AL_SOURCE_STATE)==AL10.AL_STOPPED) {
+                        AL10.alSourcef(source,AL11.AL_SEC_OFFSET,position()/1000f);
+                        AL10.alSourcePlay(source);
+                    } else if (Math.min(distance,audio.format.duration()-distance)>55)
                         AL10.alSourcef(source,AL11.AL_SEC_OFFSET,position()/1000f);
                 }
             } catch (RuntimeException e) { fail(e); }
@@ -98,35 +107,69 @@ public final class ClientHubMusic {
     }
     private static void clear(boolean disconnect) {
         if (session!=null) session.stop();
-        session=null;
-        if (disconnect) cache=null;
+        session=standby=null;
+        switchAt=Long.MAX_VALUE;
+        if (disconnect) { cache.clear();cached=0; }
+    }
+    private static Session find(String hash) {
+        if (session!=null && session.hash.equals(hash)) return session;
+        if (standby!=null && standby.hash.equals(hash)) return standby;
+        return null;
+    }
+    private static Session prepare(String hash,int size) {
+        var existing=find(hash);
+        if (existing!=null) return existing;
+        var track=new Session(hash);
+        byte[] bytes=cache.get(hash);
+        if (bytes!=null) decodeAsync(track,bytes);
+        else {
+            track.file=new byte[size];
+            HubResonanceNetwork.download(hash);
+        }
+        return track;
     }
     public static void offer(Track t) {
         if (!inside() || t.bytes()==0) { clear(false);return; }
         if (t.hash().length()!=64 || t.bytes()<10 || t.bytes()>MAX_BYTES ||
+                t.nextHash().length()!=64 || t.nextBytes()<10 || t.nextBytes()>MAX_BYTES ||
+                t.duration()<8000 || t.duration()>MAX_SECONDS*1000 || t.position()<0 ||
                 !Float.isFinite(t.volume()) || t.volume()<0 || t.volume()>1) return;
-        if (session==null || session.connection!=ClientHub.connection() || !session.hash.equals(t.hash())) {
-            clear(false);
-            session=new Session(t);
-            if (cache==null || !cache.hash.equals(t.hash())) {
-                cache=null;
-                session.file=new byte[t.bytes()];
-                HubResonanceNetwork.download(t.hash());
-            }
-        }
+        if (session!=null && session.connection!=ClientHub.connection()) clear(true);
+        var now=Util.getMillis();
+        var current=prepare(t.hash(),t.bytes());
+        var next=t.hash().equals(t.nextHash())?null:prepare(t.nextHash(),t.nextBytes());
+        if (session!=null && session!=current) session.stop();
+        session=current;
+        standby=next;
         session.volume=t.volume();
-        session.origin=Util.getMillis()-t.position();
+        session.origin=now-t.position();
+        switchAt=standby==null?Long.MAX_VALUE:session.origin+t.duration();
+        if (now>=switchAt) rotate();
+        else session.sync();
+    }
+    private static void rotate() {
+        // Keep the old buffer until the next announcement, in case the playlist alternates A/B.
+        var old=session;
+        old.stop();
+        session=standby;
+        standby=old;
+        session.volume=old.volume;
+        session.origin=switchAt;
+        switchAt=Long.MAX_VALUE;
         session.sync();
     }
     public static void append(Slice s) {
-        var current=session;
-        if (current==null || current.file==null || !current.hash.equals(s.hash()) ||
-                s.offset()!=current.offset || s.data().length>current.file.length-current.offset) return;
+        var current=find(s.hash());
+        if (current==null || current.file==null || s.offset()!=current.offset ||
+                s.data().length>current.file.length-current.offset) return;
         System.arraycopy(s.data(),0,current.file,current.offset,s.data().length);
         current.offset+=s.data().length;
         if (current.offset!=current.file.length) return;
         byte[] bytes=current.file;
         current.file=null;
+        decodeAsync(current,bytes);
+    }
+    private static void decodeAsync(Session current,byte[] bytes) {
         CompletableFuture.supplyAsync(()->{
             try {
                 if (!HubUmbraAudio.hash(bytes).equals(current.hash)) throw new IllegalArgumentException("Invalid audio digest");
@@ -134,12 +177,14 @@ public final class ClientHubMusic {
                 var pcm=decode(bytes,(samples,length,rate,channels)->{});
                 ShortBuffer data=BufferUtils.createShortBuffer(pcm.frames()*pcm.channels());
                 decode(bytes,(samples,length,rate,channels)->data.put(samples,0,length));
-                return new Audio(current.hash,pcm,data.flip());
+                return new Audio(pcm,data.flip());
             } catch (Exception e) { throw new java.util.concurrent.CompletionException(e); }
         },Util.backgroundExecutor()).whenComplete((audio,problem)->Minecraft.getInstance().execute(()->{
-            if (session!=current || !inside()) return;
+            if ((session!=current && standby!=current) || !inside()) return;
             if (problem!=null) { current.fail(problem);return; }
-            cache=audio;
+            if (cache.putIfAbsent(current.hash,bytes)==null) cached+=bytes.length;
+            while (cached>CACHE_BYTES) cached-=cache.remove(cache.keySet().iterator().next()).length;
+            current.audio=audio;
             current.sync();
         }));
     }
@@ -150,6 +195,7 @@ public final class ClientHubMusic {
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
         if (event.phase!=TickEvent.Phase.END || session==null) return;
         if (session.connection!=ClientHub.connection() || !inside()) { clear(session.connection!=ClientHub.connection());return; }
+        if (Util.getMillis()>=switchAt) rotate();
         if (session.source!=0 && session.context==ALC10.alcGetCurrentContext()) {
             session.gain();
             var mc=Minecraft.getInstance();
