@@ -95,8 +95,8 @@ class HubReactorLaunchTest {
         assertTrue(Broadcast.of(d,false,null).player().isBlank());
         var buffer = new FriendlyByteBuf(Unpooled.buffer());
         try {
-            for (int position : new int[]{-COUNTDOWN,-1,0,15001,DURATION}) {
-                var packet = new Broadcast(d,true,position,"Игрок",1);
+            for (int side : new int[]{0,1,2}) for (int position : new int[]{-COUNTDOWN,-1,0,15001,DURATION}) {
+                var packet = new Broadcast(d,true,position,"Игрок",side);
                 packet.encode(buffer);
                 assertEquals(packet,Broadcast.decode(buffer));
                 assertEquals(0,buffer.readableBytes());
@@ -109,6 +109,6 @@ class HubReactorLaunchTest {
         assertThrows(DecoderException.class,()->Broadcast.of(data(false,true),true,null));
         assertThrows(DecoderException.class,()->new Broadcast(data(true,true),false,DURATION+1,"",1));
         assertThrows(DecoderException.class,()->new Broadcast(data(true,true),true,-COUNTDOWN-1,"",0));
-        assertThrows(DecoderException.class,()->new Broadcast(data(true,true),true,0,"",2));
+        assertThrows(DecoderException.class,()->new Broadcast(data(true,true),true,0,"",3));
     }
 }

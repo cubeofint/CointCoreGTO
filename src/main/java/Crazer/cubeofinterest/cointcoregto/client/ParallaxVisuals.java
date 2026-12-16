@@ -9,12 +9,14 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -31,7 +33,7 @@ import java.util.WeakHashMap;
 
 import static Crazer.cubeofinterest.cointcoregto.industry.ParallaxMachine.*;
 
-/** All gates sample the same embedded Blockbench animation using GT's server timestamp. */
+/** The lobby projection and old controllers share a single copy of the animated model. */
 @Mod.EventBusSubscriber(modid="cointcoregto",value=Dist.CLIENT)
 public final class ParallaxVisuals {
     private static final Set<ParallaxMachine> GATES=Collections.newSetFromMap(new WeakHashMap<>());
@@ -78,22 +80,53 @@ public final class ParallaxVisuals {
         var level=Minecraft.getInstance().level;
         if(level==null)return;
         boolean umbra=level.dimension()==UmbraTransit.UMBRA;
-        if(GATES.isEmpty()&&!umbra)return;
+        long now=Util.getMillis();
+        var resonance=ClientHubResonance.current(now);
+        boolean lobby=level.dimension()==Level.OVERWORLD && resonance!=null && resonance.center()!=null;
+        if(GATES.isEmpty()&&!umbra&&!lobby)return;
         if(buffers==null)buffers=MultiBufferSource.immediate(new BufferBuilder(262144));
         var eye=event.getCamera().getPosition();
         var pose=event.getPoseStack();
         float time=((level.getGameTime()%36000)+event.getPartialTick())*.05f;
+        if(lobby) {
+            var center=resonance.center();
+            if(center.distToCenterSqr(eye)<=192*192 && level.hasChunkAt(center)
+                    && event.getFrustum().isVisible(new AABB(center).inflate(19,0,19).expandTowards(0,28,0))
+                    && prepare()) {
+                pose.pushPose();
+                try {
+                    pose.translate(center.getX()+.5-eye.x,center.getY()-eye.y,center.getZ()+.5-eye.z);
+                    pose.mulPose(Axis.YP.rotationDegrees(-resonance.facing().toYRot()));
+                    float age=ClientHubResonance.gateAge(now,motion.clips().get(1).length());
+                    draw(pose,age,time);
+                    float charge=ClientHubResonance.charge(now);
+                    if(charge>0 && age<OPENING) prime(pose.last().pose(),time,charge,age);
+                }finally{pose.popPose();buffers.endBatch();}
+            }
+        }
+        var exit=UmbraTransit.exit();
+        if(umbra && resonance!=null && exit.distToCenterSqr(eye)<64*64 && level.hasChunkAt(exit) && !level.isEmptyBlock(exit)){
+            pose.pushPose();
+            try {
+                pose.translate(exit.getX()+.5-eye.x,exit.getY()+1.03-eye.y,exit.getZ()+.5-eye.z);
+                pose.mulPose(event.getCamera().rotation());
+                guide(pose.last().pose(),time);
+            }finally{pose.popPose();buffers.endBatch();}
+        }
         var seam=UmbraTransit.seam();
         if(umbra && eye.distanceToSqr(seam.getCenter())<10000 && level.hasChunkAt(seam) && !level.isEmptyBlock(seam)){
             pose.pushPose();
             try {
                 pose.translate(seam.getX()+.5-eye.x,seam.getY()+1.04-eye.y,seam.getZ()+.5-eye.z);
-                var viewer=Minecraft.getInstance().player;
-                float remaining=viewer==null?0:viewer.getCooldowns().getCooldownPercent(UmbraTransit.crystal(),event.getPartialTick());
-                float size=remaining>0 ? .08f+.9f*(1-remaining) : 1;
+                float energy=resonance==null?0:ease((resonance.factor()-10)/30f);
+                float pulse=resonance==null?0:ClientHubResonance.pulse(now);
+                float remaining=resonance==null?0:ClientHubResonance.cooldown(now)/60;
+                float size=(1-.78f*Math.min(remaining,1))*(1+.29f*energy+.09f*pulse);
                 shards(pose.last().pose(),time,size);
+                if(energy>0) satellites(pose.last().pose(),time,energy);
                 pose.mulPose(event.getCamera().rotation());
                 beacon(pose.last().pose(),time,size);
+                if(pulse>0) ripple(pose.last().pose(),pulse);
             }finally{pose.popPose();buffers.endBatch();}
         }
         for(var gate:GATES){
@@ -161,6 +194,63 @@ public final class ParallaxVisuals {
     }
 
     private static float ease(float v) { float x=Math.max(0,Math.min(1,v));return x*x*(3-2*x); }
+
+    // Two counter-running arcs feed the locks from the outer rim during the five-minute warmup.
+    private static void prime(Matrix4f m,float t,float charge,float age) {
+        var fx=buffers.getBuffer(RenderType.entityTranslucentEmissive(GLOW));
+        float fade=1-ease(age/OPENING);
+        for(int side=-1;side<=1;side+=2) {
+            for(int i=0;i<48;i++) {
+                float k=1-i/48f;
+                double a=side*(t*.8-i*.05)+Math.PI*.5*(1+side);
+                float r=7.95f+.24f*side;
+                float x=r*(float)Math.sin(a),y=H+r*(float)Math.cos(a);
+                flare(fx,m,x,y,3.54f,.24f+k*(.31f+charge*.55f),side<0?0xBE8EFF:0x50F2FF,
+                        (int)(fade*k*(68+charge*152)));
+            }
+        }
+        for(int i=0;i<8;i++){
+            float f=ease(charge*8-i)*fade;
+            double a=TAU*(.0625+i/8.);
+            flare(fx,m,-8.68f*(float)Math.sin(a),H+8.68f*(float)Math.cos(a),3.8f,
+                    1.5f+.31f*(float)Math.sin(t*4+i),0x6EFAFF,(int)(f*190));
+        }
+    }
+
+    /** Inclined paths in world space keep the shards orbiting the seam as players walk around it. */
+    private static void satellites(Matrix4f m,float t,float energy) {
+        var b=buffers.getBuffer(RenderType.entityCutoutNoCull(WHITE));
+        for(int i=0;i<12;i++){
+            float strength=ease(energy*12-i);
+            if(strength<=0) break;
+            float sign=i%2==0?1:-1;
+            double a=i*TAU/12+sign*t*.58;
+            float r=1.28f+.47f*energy;
+            float x=r*(float)Math.cos(a), z=r*(float)Math.sin(a);
+            shard(b,m,x,1.35f+.5f*z*sign,z*.87f,t*sign,.28f*strength);
+        }
+    }
+
+    private static void ripple(Matrix4f m,float pulse) {
+        var fx=buffers.getBuffer(RenderType.entityTranslucentEmissive(GLOW));
+        float r=.25f+2.55f*(1-pulse*pulse);
+        for(int i=0;i<56;i++){
+            float a=TAU*i/56f;
+            flare(fx,m,r*(float)Math.cos(a),1+r*(float)Math.sin(a),0,.19f,0xC0F9FF,(int)(pulse*213));
+        }
+    }
+
+    private static void guide(Matrix4f m,float time) {
+        var fx=buffers.getBuffer(RenderType.entityTranslucentEmissive(GLOW));
+        float t=time*.68f%1;
+        flare(fx,m,0,.25f,0,.77f,0xFFBB65,120);
+        for(int row=0;row<3;row++){
+            float y=.29f+row*.36f+.17f*(1-t);
+            int alpha=(int)(225*(.66+.34*Math.cos(3.2*time+row)));
+            for(int i=-5;i<=5;i++)
+                flare(fx,m,.062f*i,y+.051f*Math.abs(i),0,.105f,0xFFE7AA,alpha);
+        }
+    }
 
     private static void aperture(Matrix4f m,float open,float time) {
         var surface=buffers.getBuffer(RenderType.entityTranslucentEmissive(SURFACE));

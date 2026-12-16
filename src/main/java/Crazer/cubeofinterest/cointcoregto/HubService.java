@@ -220,6 +220,7 @@ public final class HubService {
             session.refreshShopRewards(now);
             HubRoster.Node local = HubRoster.capture(session.settings, status.slots(), session.server.getPlayerList().getPlayers());
             session.submit(() -> session.store.exchangeRoster(local), roster -> {
+                if (session.settings.lobby()) session.menuSnapshot = roster.menuSnapshot(now);
                 if (chat != null) chat.update(roster);
                 for (ServerPlayer viewer : session.server.getPlayerList().getPlayers()) HubNetwork.roster(viewer, roster);
             }, error -> {});
@@ -237,6 +238,12 @@ public final class HubService {
                 session.refreshCosmetics(view);
             }
         }, error -> session.refreshing = false);
+    }
+
+    public static String menuStatus(MinecraftServer server) {
+        Session session = session(server);
+        HubRoster.MenuSnapshot snapshot = session == null ? null : session.menuSnapshot;
+        return snapshot == null ? null : snapshot.marker(System.currentTimeMillis());
     }
 
     public static boolean enabled(MinecraftServer server) {
@@ -504,6 +511,7 @@ public final class HubService {
         final MinecraftServer server;
         final HubStore store;
         final HubConfig.Settings settings;
+        volatile HubRoster.MenuSnapshot menuSnapshot;
         final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(128), runnable -> {
                     Thread thread = new Thread(runnable, "CointCoreGTO-Hub");

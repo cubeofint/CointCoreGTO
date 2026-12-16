@@ -200,6 +200,7 @@ public final class HubProtection {
     }
 
     private static void enforceHubBounds(ServerPlayer player) {
+        if (HubResonanceWorld.enforceVisit(player)) return;
         ServerLevel overworld = player.server.overworld();
         boolean inVoid = player.serverLevel() == overworld && player.getY() < overworld.getMinBuildHeight();
         if (inVoid || outsideHub(player, overworld, HubConfig.hubRadius()) && guest(player)) {
@@ -219,7 +220,7 @@ public final class HubProtection {
         return dx * dx + dz * dz > (double) radius * radius;
     }
 
-    private static void toSpawn(ServerPlayer player, ServerLevel overworld) {
+    static void toSpawn(ServerPlayer player, ServerLevel overworld) {
         BlockPos spawn = overworld.getSharedSpawnPos();
         player.stopRiding();
         player.setDeltaMovement(Vec3.ZERO);
@@ -247,12 +248,16 @@ public final class HubProtection {
 
     @SubscribeEvent
     public static void breakBlock(BlockEvent.BreakEvent event) {
-        if (event.getPlayer() instanceof ServerPlayer player && guest(player)) event.setCanceled(true);
+        if (event.getPlayer() instanceof ServerPlayer player && guest(player)
+                || HubResonanceWorld.protectedAt(event.getLevel(), event.getPos())) event.setCanceled(true);
     }
 
     @SubscribeEvent
     public static void placeBlock(BlockEvent.EntityPlaceEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && guest(player)) event.setCanceled(true);
+        if (event.getEntity() instanceof ServerPlayer player && guest(player)
+                || HubResonanceWorld.protectedAt(event.getLevel(), event.getPos())
+                || event instanceof BlockEvent.EntityMultiPlaceEvent multi && multi.getReplacedBlockSnapshots().stream()
+                .anyMatch(snapshot -> HubResonanceWorld.protectedAt(event.getLevel(), snapshot.getPos()))) event.setCanceled(true);
     }
 
     @SubscribeEvent

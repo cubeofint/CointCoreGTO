@@ -24,5 +24,10 @@ class HubRosterTest {
         assertEquals(List.of(staff, user), roster.ordered("ex").get(0).rows());
         assertEquals(List.of("n", "ex", "hub"), roster.ordered("n").stream().map(HubRoster.Node::id).toList());
         assertTrue(roster.ordered("n").get(2).rows().isEmpty());
+        var snapshot = roster.menuSnapshot(1000);
+        assertEquals("coint:gto:1:2:165", snapshot.marker(1000));
+        assertNull(snapshot.marker(1000 + HubStore.LEASE_MS));
+        assertNull(HubRoster.merge(List.of(normal, expert)).menuSnapshot(1000));
+        assertEquals("coint:gto:1:1:50", HubRoster.merge(List.of(hub)).menuSnapshot(1000).marker(1000));
     }
 }

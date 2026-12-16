@@ -22,6 +22,7 @@ final class HubReactorStore {
     final HubReactorZenithStore zenith;
     private final HubReactorNoticeStore notices;
     final HubReactorRulesStore rules;
+    final HubResonanceStore resonance;
     private boolean ready;
 
     HubReactorStore(Connections connections, String hub, String normal, String expert) {
@@ -33,6 +34,7 @@ final class HubReactorStore {
         this.zenith = new HubReactorZenithStore(connections);
         this.notices = new HubReactorNoticeStore(hub);
         this.rules = new HubReactorRulesStore(this,hub);
+        this.resonance = new HubResonanceStore(this,hub);
         this.normal = normal;
         this.expert = expert;
     }
@@ -99,6 +101,7 @@ final class HubReactorStore {
         HubReactorZenithStore.initialize(db);
         HubReactorRulesStore.initialize(db);
         HubReactorQuotaStore.initialize(db);
+        HubResonanceStore.initialize(db);
         ready = true;
     }
 
@@ -193,6 +196,7 @@ final class HubReactorStore {
                 p.setString(3, old.run.toString());
                 if (p.executeUpdate() != 1) throw new SQLException("Demo changed during reset");
             }
+            rules.start(db,true);
             var fresh = read(db, true);
             if (fresh == null || !fresh.site.id().equals(next) || !fresh.site.demo() || !fresh.site.paused())
                 throw new SQLException("Could not verify paused demo");
@@ -283,16 +287,29 @@ final class HubReactorStore {
                            a.player_name,a.team_id,a.team_name
                     FROM coint_gto_reactor_delivery d
                     LEFT JOIN coint_gto_reactor_authors a ON a.operation_id=d.operation_id
-                    WHERE d.project_id=? AND d.accepted>0
+                    WHERE d.project_id=? AND d.accepted>0 AND d.node_id<>?
                     ORDER BY d.recorded_at DESC,d.operation_id
                     """)) {
                 p.setString(1, plan.site.id().toString());
+                p.setString(2, hub); // Event participants have a separate, shared ranking.
                 try (var r = p.executeQuery()) {
                     while (r.next()) {
                         String team = r.getString(7);
                         var author = new Author(r.getString(6), team == null ? null : UUID.fromString(team), r.getString(8));
                         scores.add(UUID.fromString(r.getString(2)), author, plan.side(r.getString(1)),
                                 plan.index(r.getString(3)), r.getInt(4), r.getTimestamp(5).getTime());
+                    }
+                }
+            }
+            if (plan.rows.stream().anyMatch(HubReactorMaterial::resonance)) {
+                try (var p=db.prepareStatement("""
+                        SELECT player_uuid,item_id,SUM(accepted) FROM coint_gto_reactor_delivery
+                        WHERE project_id=? AND node_id=? AND accepted>0 GROUP BY player_uuid,item_id
+                        """)) {
+                    p.setString(1,plan.site.id().toString());
+                    p.setString(2,hub);
+                    try (var r=p.executeQuery()) {
+                        while (r.next()) scores.crystals(UUID.fromString(r.getString(1)),plan.index(r.getString(2)),r.getInt(3));
                     }
                 }
             }
@@ -344,7 +361,9 @@ final class HubReactorStore {
                 while (rs.next()) {
                     var stage = plan.find(UUID.fromString(rs.getString(1)));
                     if (stage == null) throw new SQLException("Unknown project receipt");
-                    stage.credit(rs.getString(2), stage.index(rs.getString(3)), rs.getInt(4));
+                    int row = stage.index(rs.getString(3));
+                    if (hub.equals(rs.getString(2))) stage.creditResonance(row,rs.getInt(4));
+                    else stage.credit(rs.getString(2), row, rs.getInt(4));
                 }
             }
         }
@@ -366,7 +385,7 @@ final class HubReactorStore {
             try (var r = q.executeQuery()) {
                 if (!r.next()) return null;
                 return HubReactorLaunch.fromReceipt(r.getLong(1), r.getLong(2), System.nanoTime(), r.getString(3),
-                        plan.side(r.getString(4)));
+                        hub.equals(r.getString(4)) ? 2 : plan.side(r.getString(4)));
             }
         }
     }
@@ -417,6 +436,7 @@ final class HubReactorStore {
     }
 
     Result deliver(Delivery op) throws SQLException {
+        if (hub.equals(op.node())) throw new SQLException("Hub receipts must be issued by the resonance event");
         return transaction(db -> {
             HubReactorPlan plan = read(db, true);
             if (plan == null) throw new SQLException("No project");
@@ -442,47 +462,51 @@ final class HubReactorStore {
             var quota = current ? HubReactorQuotaStore.read(db,plan,op.node(),op) : null;
             int accepted = current ? HubReactorQuotaStore.accept(db,plan,op,quota)
                     : expedition ? HubReactorExpeditionStore.accept(db,plan,op) : 0;
-            try (PreparedStatement p = db.prepareStatement("""
-                    INSERT INTO coint_gto_reactor_delivery
-                    (operation_id, project_id, node_id, player_uuid, item_id, requested, accepted) VALUES (?,?,?,?,?,?,?)
-                    """)) {
-                p.setString(1, op.id().toString());
-                p.setString(2, op.project().toString());
-                p.setString(3, op.node());
-                p.setString(4, op.player().toString());
-                // Ledger uses the stable requirement ID. The escrow retains the actual stack for refunds.
-                p.setString(5, op.requirement());
-                p.setInt(6, op.amount());
-                p.setInt(7, accepted);
-                p.executeUpdate();
-            }
-            freight.appendIfEligible(db, plan, op, accepted);
-            if (accepted > 0) {
-                try (var p = db.prepareStatement("""
-                        INSERT INTO coint_gto_reactor_authors (operation_id, player_name, team_id, team_name)
-                        VALUES (?,?,?,?)
-                        """)) {
-                    p.setString(1, op.id().toString());
-                    p.setString(2, op.author().name());
-                    p.setString(3, op.author().team() == null ? null : op.author().team().toString());
-                    p.setString(4, op.author().teamName());
-                    p.executeUpdate();
-                }
-                // Still holding the run lock. A retry of this receipt returns above without rescheduling.
-                if (current && plan.site.gui() && plan.project == HubReactorChain.REACTOR && plan.complete()) {
-                    try (var p = db.prepareStatement("""
-                            INSERT INTO coint_gto_project_launch (run_id, operation_id, starts_ms)
-                            VALUES (?,?,0)
-                            """)) {
-                        p.setString(1, plan.run.toString());
-                        p.setString(2, op.id().toString());
-                        p.executeUpdate();
-                    }
-                    plan.launch = readLaunch(db, plan);
-                    if (plan.launch == null) throw new SQLException("Missing launch receipt");
-                }
-            }
+            recordDelivery(db,plan,op,accepted,current);
             return new Result(accepted, plan, expedition, quota);
         });
+    }
+
+    void recordDelivery(Connection db, HubReactorPlan plan, Delivery op, int accepted, boolean current) throws SQLException {
+        try (PreparedStatement p = db.prepareStatement("""
+                INSERT INTO coint_gto_reactor_delivery
+                (operation_id, project_id, node_id, player_uuid, item_id, requested, accepted) VALUES (?,?,?,?,?,?,?)
+                """)) {
+            p.setString(1, op.id().toString());
+            p.setString(2, op.project().toString());
+            p.setString(3, op.node());
+            p.setString(4, op.player().toString());
+            // Ledger uses the stable requirement ID. The escrow retains the actual stack for refunds.
+            p.setString(5, op.requirement());
+            p.setInt(6, op.amount());
+            p.setInt(7, accepted);
+            p.executeUpdate();
+        }
+        if (!hub.equals(op.node())) freight.appendIfEligible(db, plan, op, accepted);
+        if (accepted > 0) {
+            try (var p = db.prepareStatement("""
+                    INSERT INTO coint_gto_reactor_authors (operation_id, player_name, team_id, team_name)
+                    VALUES (?,?,?,?)
+                    """)) {
+                p.setString(1, op.id().toString());
+                p.setString(2, op.author().name());
+                p.setString(3, op.author().team() == null ? null : op.author().team().toString());
+                p.setString(4, op.author().teamName());
+                p.executeUpdate();
+            }
+            // Still holding the run lock. A retry of this receipt returns above without rescheduling.
+            if (current && plan.site.gui() && plan.project == HubReactorChain.REACTOR && plan.complete()) {
+                try (var p = db.prepareStatement("""
+                        INSERT INTO coint_gto_project_launch (run_id, operation_id, starts_ms)
+                        VALUES (?,?,0)
+                        """)) {
+                    p.setString(1, plan.run.toString());
+                    p.setString(2, op.id().toString());
+                    p.executeUpdate();
+                }
+                plan.launch = readLaunch(db, plan);
+                if (plan.launch == null) throw new SQLException("Missing launch receipt");
+            }
+        }
     }
 }

@@ -126,7 +126,8 @@ public final class HubReactorNetwork {
             return HubReactorPhase.ALL.get(index).fraction(rules.bill(project), node, this::total);
         }
         public boolean accepting(int i) {
-            return !phased() || rules.bill(project).get(i).phase().ordinal() == phase();
+            var m = rules.bill(project).get(i);
+            return !m.resonance() && (!phased() || m.phase().ordinal() == phase());
         }
         public int progress(int node) {
             if (phased()) return HubReactorPhase.progress(rules.bill(project), node, this::total);
@@ -242,7 +243,7 @@ public final class HubReactorNetwork {
         public Broadcast {
             if (!data.started() || (data.current.project == HubReactorChain.REACTOR && data.current.overall() != 10000)
                     || (watch && !data.current.open) || position < -HubReactorLaunch.COUNTDOWN
-                    || position > HubReactorLaunch.DURATION || side < 0 || side > 1)
+                    || position > HubReactorLaunch.DURATION || side < 0 || side > 2)
                 throw new DecoderException("Invalid reactor launch");
         }
         static Broadcast of(Directory data, boolean watch, HubReactorLaunch launch) {
@@ -693,9 +694,9 @@ public final class HubReactorNetwork {
             boolean daily=author!=null && supportsDaily(player);
             for (int i=0;i<bill.size();i++) {
                 var m=bill.get(i);
-                int count = side < 0 || plan == null ? 0 : HubReactorEscrow.stock(player, m).count();
+                int count = side < 0 || plan == null || m.resonance() ? 0 : HubReactorEscrow.stock(player, m).count();
                 rows.add(plan == null ? new Row(0,0,0) : new Row(plan.total(0, i), plan.total(1, i), count,
-                        daily?service.quota(player.getUUID(),author,i):null));
+                        daily && !m.resonance()?service.quota(player.getUUID(),author,i):null));
             }
             var frame = new Frame(w.token, w.sequence, open, side, plan != null && plan.site.demo(), plan == null || plan.site.paused(),
                     service.fresh(), rows, service.blocked(player), text, plan == null ? HubReactorChain.REACTOR : plan.project,

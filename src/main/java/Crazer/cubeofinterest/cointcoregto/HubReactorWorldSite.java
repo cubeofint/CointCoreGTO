@@ -207,7 +207,8 @@ final class HubReactorWorldSite extends SavedData {
         String error=bounds(level,p,true);
         if (!error.isEmpty()) return error;
         var service=HubReactor.get(level.getServer());
-        if (service!=null && service.architect!=null && service.architect.library.overlaps(boundsAt(p)))
+        if (service!=null && service.architect!=null && (service.architect.library.overlaps(boundsAt(p))
+                || service.resonance.world.overlaps(boundsAt(p))))
             return "Площадка пересекает другую стройку.";
         BlockPos spawn=level.getSharedSpawnPos();
         if (Math.abs(spawn.getX()-p.getX())<=shell.radius && Math.abs(spawn.getZ()-p.getZ())<=shell.radius

@@ -395,7 +395,7 @@ public final class ClientHubReactor extends Screen {
         minus.active = available && amount > 1;
         plus.active = max.active = available && amount < limit;
         give.setMessage(Component.literal(readOnly() ? (directory == null ? "Закрыть" : "К проектам") : waiting ? "Ожидание"
-                : view.paused() ? "Пауза" : !view.accepting(selected) ? "Приём закрыт"
+                : view.paused() ? "Пауза" : materials().get(selected).resonance() ? "В хабе" : !view.accepting(selected) ? "Приём закрыт"
                 : zenith ? "Через «Зенит»" : "Сдать" + (amount > 0 ? " × " + amount : "")));
     }
 
@@ -453,6 +453,10 @@ public final class ClientHubReactor extends Screen {
         if (view.overall() == 10000) return view.project() == HubReactorChain.REACTOR ?
                 "Реактор запущен. Спасибо участникам обоих серверов!" : "Проект завершён. Спасибо участникам обоих серверов!";
         if (view.paused()) return "Сбор приостановлен.";
+        if (materials().get(selected).resonance())
+            return view.rows().get(selected).normal()==materials().get(selected).normal()
+                    ?"Кристаллы этапа собраны. Излишки не переносятся."
+                    :"Общая цель · Врата в хабе · Расписание и итоги в /resonance";
         if (view.phased() && !view.accepting(selected)) {
             int index=materials().get(selected).phase().ordinal();
             return index<view.phase() ? "Этап завершён на обоих серверах."
@@ -546,7 +550,7 @@ public final class ClientHubReactor extends Screen {
         } else {
             int stock = view.rows().get(selected).stock();
             label(g,compact && !item.requiresZenith() ? "В наличии" : name(item),x+12,y+h-33,TEXT,len,false);
-            label(g,item.requiresZenith()?zenith(item)+"   ·   Вес "+num(item.weight())+(item.liquid()?" за ведро":" за шт."):
+            label(g,item.resonance()?"Резонанс Умбры · Вклад общий":item.requiresZenith()?zenith(item)+"   ·   Вес "+num(item.weight())+(item.liquid()?" за ведро":" за шт."):
                     compact ? stock+" шт." : "В наличии  "+stock,x+12,y+h-20,BLUE,len,false);
             if (minus.visible) g.drawCenteredString(font, Integer.toString(amount),minus.getX()+39,y+h-26,TEXT);
         }
@@ -561,6 +565,7 @@ public final class ClientHubReactor extends Screen {
         return rows.stream().filter(m->m.phase().ordinal()==phase).toList();
     }
     private static String zenith(HubReactorMaterial row) {
+        if (row.resonance()) return "Хаб";
         return row.minTier()<0?"Орбитальная поставка":"«Зенит» от "+HubReactorPhase.ALL.get(row.minTier()).tier;
     }
     private String scopedName(HubReactorMaterial row) {
@@ -573,6 +578,9 @@ public final class ClientHubReactor extends Screen {
         return ClientHubReactorCatalog.name(row,icon(row));
     }
     private String description(HubReactorMaterial row) {
+        if (row.resonance()) return "Резонанс Умбры · Общая цель "+num(row.normal())
+                +"\nПройди через врата в хабе. ПКМ по жиле под кристаллом."
+                +"\nНачисление автоматическое · /resonance top";
         return scopedName(row)+"\n"+HubReactorMaterial.registryId(row.id())+(row.tag().isEmpty()?"":"\n#"+row.tag())
                 +"\nNormal  "+num(row.normal())+"    Expert  "+num(row.expert())
                 +(row.minTier()>=0?"\nПоставка через МЭ  ·  "+zenith(row):"")
@@ -1458,6 +1466,11 @@ public final class ClientHubReactor extends Screen {
                 int pad = stride>=19 ? 27 : 6;
                 if (pad>6 && !icon(mat).isEmpty()) ClientHubReactorCatalog.draw(g,mat.id(),icon(mat),left+6,mid-8);
                 label(g,name(mat),left+pad,baseline,TEXT,w-32-3*col-pad,false);
+                if (mat.resonance()) {
+                    label(g,"Хаб  ·  "+num(v.normal()),end-3*col,baseline,0xffd0adff,3*col,true);
+                    if (over) tooltip = "Личный вклад в этап · Рейтинг открытия в /resonance top";
+                    continue;
+                }
                 label(g,num(v.normal()),end-3*col,baseline,BLUE,col,true);
                 label(g,num(v.expert()),end-2*col,baseline,GOLD,col,true);
                 label(g,num(points(mat,0,v.normal())+points(mat,1,v.expert())),end-col,baseline,GREEN,col,true);
@@ -1573,6 +1586,13 @@ public final class ClientHubReactor extends Screen {
             ClientHubReactorCatalog.draw(g,materials().get(row).id(),icon(materials().get(row)),left+6,middle-8);
             int col = numberWidth();
             var material=materials().get(row);
+            if (material.resonance()) {
+                int amount=view.rows().get(row).normal(), need=material.normal();
+                label(g,name(material),left+27,middle-4,0xffe6b6ff,width-2*col-31,false);
+                quantity(g,"Хаб   "+num(amount)+" / "+num(need),left+width-2*col,middle-6,amount==need?GREEN:0xffe6b6ff,2*col-7);
+                bar(g,left+width-2*col+4,middle+5,2*col-11,2,(int)(amount*10000L/need),0xffcf90ff);
+                return;
+            }
             String prefix=material.minTier()<0?"":HubReactorPhase.ALL.get(material.minTier()).tier+" · ";
             label(g,prefix+name(material),left+27,middle-4,chosen?TEXT:view.accepting(row)?0xffd0ddee:MUTED,width-2*col-31,false);
             for(int i=0;i<2;i++) {

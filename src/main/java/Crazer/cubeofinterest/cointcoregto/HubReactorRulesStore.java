@@ -79,10 +79,15 @@ final class HubReactorRulesStore {
             int done=active==null ? 0 : active.phased() ? active.phase() : active.project.ordinal()+(active.complete()?1:0);
             var prior=read(db,demo);
             if (active == null && prior.revision() == 0)
-                prior = new Version(0, prior.rules().aurora(demo));
+                prior = new Version(0, prior.rules().aurora(demo).withResonance(demo,0));
             if (draft==null) return new Result(prior,done,"");
             if (prior.revision()!=expected) return new Result(prior,done,"Версия изменилась. Обновите данные.");
             var proposed=seasonEdit(prior.rules(),draft);
+            if (prior.rules().phased()) {
+                for (var row : prior.rules().bill(HubReactorChain.REACTOR))
+                    if (row.resonance() && HubReactorMaterial.index(proposed.bill(HubReactorChain.REACTOR),row.ledgerKey())<0)
+                        return new Result(prior,done,"Общую цель Умбры нельзя убрать из этапа");
+            }
             if (!demo && (active == null || prior.rules().includesReactorCapsule()) && !proposed.includesReactorCapsule())
                 return new Result(prior,done,"Для запуска реактора нужна термоядерная капсула LuV с каждого сервера.");
             if (prior.rules().equals(proposed)) return new Result(prior,done,"");
@@ -98,14 +103,32 @@ final class HubReactorRulesStore {
     }
 
     static HubReactorRules launchRules(Version prior, boolean demo) {
-        if (prior.revision()==0) return prior.rules().aurora(demo);
+        if (prior.revision()==0) return prior.rules().aurora(demo).withResonance(demo,0);
         return demo ? prior.rules() : prior.rules().forNewSeason(false);
     }
 
     void start(Connection db, boolean demo) throws SQLException {
         var prior = read(db, demo);
-        var launch = launchRules(prior, demo);
+        var launch = launchRules(prior, demo).withResonance(demo,0);
         if (!launch.equals(prior.rules())) append(db, demo, prior.revision(), launch, new UUID(0, 0));
+    }
+
+    String bindResonance(UUID run, UUID actor) throws SQLException {
+        return store.transaction(db -> {
+            var active=store.read(db,true);
+            if (active==null || !active.run.equals(run) || !active.phased() || active.complete())
+                return "Нужен незавершённый девятиэтапный проект «Аврора»";
+            boolean demo=active.site.demo();
+            var prior=read(db,demo);
+            try {
+                var next=prior.rules().withResonance(demo,active.phase());
+                if (prior.rules().equals(next)) return "Цели Умбры уже подключены";
+                String issue=next.validate(active);
+                if (!issue.isEmpty()) return issue;
+                append(db,demo,prior.revision(),next,actor);
+                return "Цели добавлены с этапа "+(active.phase()+1)+". Вклады сохранены.";
+            } catch (IllegalArgumentException ex) { return ex.getMessage(); }
+        });
     }
 
     // The unique revision key also handles concurrent edits before the first run exists.

@@ -207,7 +207,21 @@ public final class HubReactorPlan {
     int goal(int side, Material mat) { return rules.goal(project,mat,side); }
     boolean phased() { return project == HubReactorChain.REACTOR && rules.phased(); }
     int phase() { return phased() ? HubReactorPhase.active(rows, this::total) : -1; }
-    boolean open(int i) { return !phased() || rows.get(i).phase().ordinal() == phase(); }
+    boolean open(int i) { return !rows.get(i).resonance() && (!phased() || rows.get(i).phase().ordinal() == phase()); }
+    int resonanceIndex() {
+        if (!phased()) return -1;
+        int current = phase();
+        for (int i=0; i<rows.size(); i++)
+            if (rows.get(i).resonance() && rows.get(i).phaseIndex()==current) return i;
+        return -1;
+    }
+
+    void creditResonance(int i, int accepted) {
+        if (i<0 || !rows.get(i).resonance() || accepted<=0 || accepted>remaining(0,i))
+            throw new IllegalArgumentException("Invalid Umbra receipt");
+        amounts[0][i] += accepted;
+        amounts[1][i] += accepted;
+    }
     int acceptable(int side, int i) { return open(i) ? remaining(side,i) : 0; }
     int remaining(int side, int i) { return rows.get(i).goal(side)-total(side,i); }
     int remaining(int side, Material mat) { return remaining(side,index(mat.ids.get(0))); }

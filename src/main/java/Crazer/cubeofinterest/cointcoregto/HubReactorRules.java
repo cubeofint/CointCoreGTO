@@ -20,6 +20,21 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
         return new HubReactorRules(values, next, true);
     }
     public static final int CAP = 50_000_000;
+
+    /** Preserve old ledgers and completed phases. Only opt in older active runs explicitly. */
+    public HubReactorRules withResonance(boolean demo, int first) {
+        if (!phased) return this;
+        var all = new ArrayList<>(bills);
+        var rows = new ArrayList<>(bill(HubReactorChain.REACTOR));
+        for (var phase : HubReactorPhase.ALL) {
+            int i = phase.ordinal();
+            if (i < first || rows.stream().anyMatch(m -> m.phase()==phase && m.resonance())) continue;
+            int amount = demo ? 3 : HubResonanceRules.GOALS.get(i);
+            rows.add(new HubReactorMaterial(HubReactorMaterial.RESONANCE,"",amount,amount,1,i,0));
+        }
+        all.set(HubReactorChain.REACTOR.ordinal(),rows);
+        return new HubReactorRules(values,all,true);
+    }
     static final int MAX_BYTES = 31_000;
     public static final int CARGO = 60, POWER = 78, TIMES = 84;
     public record Field(String label, int min, int max, int demo, int full) {
@@ -160,16 +175,22 @@ public record HubReactorRules(List<Integer> values, List<List<HubReactorMaterial
             // Validate the actual UTF-8 payload before the editor tries to send it.
             encode(values,bills,true);
         }
+        for (int i = 0; i < bills.size(); i++) for (var row : bills.get(i))
+            if (row.resonance() && (!phased || i!=HubReactorChain.REACTOR.ordinal() || row.phaseIndex()<0
+                    || !row.tag().isEmpty() || row.minTier()!=0 || row.weight()!=1 || row.normal()!=row.expert()))
+                throw new IllegalArgumentException("У кристаллов Умбры одна общая цель для обоих серверов");
     }
     public List<HubReactorMaterial> bill(HubReactorChain stage) { return bills.get(stage.ordinal()); }
     public int points(HubReactorChain stage, int index) {
         var rows = bill(stage);
         if (!phased || stage != HubReactorChain.REACTOR) return HubReactorMaterial.weight(index,rows.size());
+        // The event has its own rankings. Keep the existing 50,000 factory points per node.
+        if (rows.get(index).resonance()) return 0;
         var phase = rows.get(index).phase();
         int budget = HubReactorMaterial.weight(phase.ordinal(), HubReactorPhase.ALL.size());
         int rank = 0, count = 0;
         for (int i=0; i<rows.size(); i++) {
-            if (rows.get(i).phase() != phase) continue;
+            if (rows.get(i).phase() != phase || rows.get(i).resonance()) continue;
             if (i<index) rank++;
             count++;
         }

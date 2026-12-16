@@ -69,7 +69,9 @@ final class ClientHubReactorDraft {
             catch (IllegalArgumentException ex) { return -1; }
         }
         String weightUnit() { return HubReactorMaterial.liquid(id)?"за 1 000 мБ":"за 1 шт."; }
-        String info() { return name+"\n"+HubReactorMaterial.registryId(id)+(tag.isEmpty()?"":"\n#"+tag); }
+        boolean resonance() { return HubReactorMaterial.RESONANCE.equals(id); }
+        String info() { return resonance() ? "Кристаллы Умбры · Общая цель в хабе"
+                : name+"\n"+HubReactorMaterial.registryId(id)+(tag.isEmpty()?"":"\n#"+tag); }
     }
 
     record Change(String title,String detail,boolean remove) {}
@@ -104,6 +106,7 @@ final class ClientHubReactorDraft {
             var rules = defaults(demo);
             if (page==0 && HubReactorChain.reactorOnly()) {
                 rules=rules.aurora(demo);
+                if (lists.get(0).stream().anyMatch(Row::resonance)) rules=rules.withResonance(demo,0);
                 phased=true;
             }
             lists.set(page,copy(rules.bills().get(page)));
@@ -134,8 +137,11 @@ final class ClientHubReactorDraft {
         var rows=lists.get(0);
         int start=0;
         while (start<rows.size() && rows.get(start).phase!=phase) start++;
+        boolean shared=rows.stream().anyMatch(r->r.phase==phase && r.resonance());
         rows.removeIf(r->r.phase==phase);
-        for (var m:defaults(demo).aurora(demo).bill(HubReactorChain.REACTOR))
+        var defaults=defaults(demo).aurora(demo);
+        if (shared) defaults=defaults.withResonance(demo,phase);
+        for (var m:defaults.bill(HubReactorChain.REACTOR))
             if (m.phase().ordinal()==phase) rows.add(start++,new Row(m));
     }
     private boolean matches(int section,Row row,HubReactorMaterial mat) {
@@ -153,7 +159,7 @@ final class ClientHubReactorDraft {
     private String title(int page,int phase) {
         return (page==0 && phased ? HubReactorPhase.ALL.get(phase).tier : section(page))+"  ·  ";
     }
-    private static String targets(HubReactorMaterial r) { return r.normal()+" / "+r.expert(); }
+    private static String targets(HubReactorMaterial r) { return r.resonance()?"Хаб · "+r.normal():r.normal()+" / "+r.expert(); }
 
     void validate() {
         changed.clear();

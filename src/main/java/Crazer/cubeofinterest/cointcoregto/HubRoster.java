@@ -84,6 +84,25 @@ public record HubRoster(List<Node> nodes) {
         return new HubRoster(List.copyOf(nodes));
     }
 
+    // The title screen uses the very same visible, de-duplicated rows as TAB.
+    record MenuSnapshot(int online, int slots, long capturedAt) {
+        String marker(long now) {
+            if (slots <= 0 || now < capturedAt || now - capturedAt >= HubStore.LEASE_MS) return null;
+            return "coint:gto:1:" + online + ":" + slots;
+        }
+    }
+
+    MenuSnapshot menuSnapshot(long now) {
+        int online = 0, slots = 0;
+        boolean hasHub = false;
+        for (Node node : nodes) {
+            online += node.rows.size();
+            slots += node.slots;
+            hasHub |= node.lobby;
+        }
+        return hasHub ? new MenuSnapshot(online, slots, now) : null;
+    }
+
     public List<Node> ordered(String home) {
         return nodes.stream().sorted(Comparator.comparingInt((Node n) -> n.lobby ? 2 : n.id.equalsIgnoreCase(home) ? 0 : 1)
                 .thenComparing(Node::id)).toList();

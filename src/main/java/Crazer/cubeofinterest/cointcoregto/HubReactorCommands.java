@@ -30,6 +30,7 @@ public final class HubReactorCommands {
 
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
+        HubResonance.register(event);
         var root = Commands.literal("project")
                 .requires(s -> HubReactor.get(s.getServer()) != null)
                 .executes(ctx -> {
@@ -204,6 +205,8 @@ public final class HubReactorCommands {
         reply(source, "§bNormal " + meter(plan.progress(0), "§b") + "  §6Expert " + meter(plan.progress(1), "§6"));
         for (int i=0;i<plan.rows.size();i++) {
             var mat=plan.rows.get(i);
+            if (mat.resonance() && i==plan.resonanceIndex())
+                reply(source, "§dКристаллы Умбры · хаб · "+plan.total(0,i)+"/"+mat.normal()+" · /resonance");
             if (plan.phased() && !plan.open(i)) continue;
             String tier=mat.minTier()<0?"":" §7[Зенит "+HubReactorPhase.ALL.get(mat.minTier()).tier+"]";
             reply(source, mat.label()+tier+"  §b"+plan.total(0,i)+"/"+mat.normal()+"  §6"+plan.total(1,i)+"/"+mat.expert());

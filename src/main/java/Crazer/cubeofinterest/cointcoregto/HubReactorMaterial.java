@@ -12,6 +12,9 @@ public record HubReactorMaterial(String id, String tag, int normal, int expert, 
     public static final int LIMIT = 12;
     public static final int TOTAL_LIMIT = 9 * LIMIT;
     public static final int MAX_WEIGHT = 1_048_576;
+    // Virtual line in both projections of a phase. Never an inventory or ME item.
+    public static final String RESONANCE = "cointcoregto:project/umbra_resonance";
+    public boolean resonance() { return RESONANCE.equals(id); }
     // Also used by the lite hub, which does not load the game-node Zenith classes.
     public static int maxWeight(int tier) {
         return switch (tier) {
@@ -109,6 +112,7 @@ public record HubReactorMaterial(String id, String tag, int normal, int expert, 
     public int goal(int side) { return side==0 ? normal : expert; }
     public boolean sameItem(HubReactorMaterial other) { return id.equals(other.id) && tag.equals(other.tag); }
     public String label() {
+        if (resonance()) return "Кристаллы Умбры";
         String display = HubReactorCargo.label(id);
         if (display != null) return display;
         if (liquid()) return registryId(id)+" · мБ";

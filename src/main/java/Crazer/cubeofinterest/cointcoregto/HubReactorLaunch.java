@@ -44,6 +44,7 @@ public record HubReactorLaunch(long zeroNanos, String player, int side, boolean 
     }
 
     public static String credit(String player, int side) {
+        if (side == 2) return "Последний кристалл · " + player + " · Хаб";
         if (player.isBlank()) return "Общий проект Normal и Expert";
         return "Последняя поставка · " + player + (side == 0 ? " · Normal" : " · Expert");
     }

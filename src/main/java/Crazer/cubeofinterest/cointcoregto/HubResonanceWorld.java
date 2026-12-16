@@ -1,0 +1,273 @@
+package Crazer.cubeofinterest.cointcoregto;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
+import net.minecraftforge.event.level.PistonEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+
+/** Lobby-only transport. Admission belongs to this connection and opening, never to a saved player tag. */
+@Mod.EventBusSubscriber(modid = CointCoreGTO.MODID)
+public final class HubResonanceWorld {
+    private static final ResourceKey<Level> UMBRA = ResourceKey.create(Registries.DIMENSION,
+            ResourceLocation.fromNamespaceAndPath(CointCoreGTO.MODID, "umbra"));
+    private static final BlockPos LANDING = pos(UmbraIsland.LANDING);
+    private static final BlockPos SEAM = pos(UmbraIsland.SEAM);
+    private static final BlockPos EXIT = pos(UmbraIsland.RETURN);
+    private static final AABB ISLAND = new AABB(-17, 65, -17, 33, 121, 33);
+    private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
+    private static BlockPos pos(UmbraIsland.Cell cell) { return new BlockPos(cell.x(), cell.y(), cell.z()); }
+
+    private final HubReactor reactor;
+    private final HubResonanceWorldSite site;
+    private final Set<ServerPlayer> visitors = Collections.newSetFromMap(new IdentityHashMap<>());
+    private boolean charging, open;
+    private long nextAttempt;
+
+    HubResonanceWorld(HubReactor reactor) {
+        this.reactor = reactor;
+        site = HubResonanceWorldSite.get(reactor.server.overworld());
+    }
+
+    BlockPos center() { return site.center(); }
+    boolean overlaps(AABB box) { return site.overlaps(box); }
+    Direction facing() { return site.facing(); }
+    boolean ready() { return center() != null && reactor.server.getLevel(UMBRA) != null; }
+
+    String place(ServerPlayer admin) {
+        if (reactor.server.getLevel(UMBRA) == null)
+            return "Хаб не загрузил измерение cointcoregto:umbra. Проверьте версию хаба и перезапустите его.";
+        return site.place(reactor, admin);
+    }
+
+    String remove() {
+        if (open || !visitors.isEmpty()) return "Дождитесь закрытия врат и выхода участников.";
+        return site.remove(reactor);
+    }
+
+    boolean inside(ServerPlayer player) {
+        return open && player.isAlive() && !player.isSpectator() && visitors.contains(player)
+                && player.serverLevel() == reactor.server.getLevel(UMBRA) && ISLAND.contains(player.position());
+    }
+
+    void tick(boolean charging, boolean open, int active) {
+        var hub = reactor.server.overworld();
+        var umbra = reactor.server.getLevel(UMBRA);
+        open &= center() != null && umbra != null;
+        charging &= !open && center() != null && umbra != null;
+        if (center() != null && (open != this.open || charging && !this.charging)) {
+            var sound = open ? SoundEvents.BEACON_ACTIVATE : charging ? SoundEvents.BEACON_POWER_SELECT
+                    : SoundEvents.BEACON_DEACTIVATE;
+            hub.playSound(null, center().above(9), sound, SoundSource.BLOCKS, 2.5F, .75F);
+        }
+        this.open = open;
+        this.charging = charging;
+        if (!open && !visitors.isEmpty()) for (var player : List.copyOf(visitors)) leave(player);
+        if (!open && !charging) return;
+        long tick = reactor.clock();
+        if (open && !visitors.isEmpty() && tick % 10 == 0) {
+            umbra.sendParticles(ParticleTypes.END_ROD, SEAM.getX() + .5, SEAM.getY() + 1.7, SEAM.getZ() + .5,
+                    2 + Math.min(10, active / 4), 1, .6, 1, .03);
+            umbra.sendParticles(ParticleTypes.REVERSE_PORTAL, EXIT.getX() + .5, EXIT.getY() + 1, EXIT.getZ() + .5,
+                    8, .45, .55, .45, .12);
+        }
+        if (!hub.hasChunkAt(center())) return;
+        var across = facing().getClockWise();
+        if (tick % 4 == 0) {
+            double angle = tick * .055;
+            for (int i = 0; i < 4; i++, angle += Math.PI / 2) {
+                double offset = Math.cos(angle) * 7.5;
+                hub.sendParticles(open ? ParticleTypes.END_ROD : ParticleTypes.ELECTRIC_SPARK,
+                        center().getX() + .5 + across.getStepX() * offset, center().getY() + 12.4 + Math.sin(angle) * 7.5,
+                        center().getZ() + .5 + across.getStepZ() * offset, 3, .15, .16, .15, .04);
+            }
+        }
+        if (!open || tick < nextAttempt) return;
+        var box = new AABB(center().above(5)).expandTowards(0, 14, 0)
+                .inflate(across.getStepX() == 0 ? .4 : 7, 0, across.getStepZ() == 0 ? .4 : 7);
+        // Query the loaded aperture only. A successful transfer removes the player from hub.players().
+        for (var player : hub.getEntitiesOfClass(ServerPlayer.class, box)) {
+            if (player instanceof FakePlayer || player.isSpectator() || !player.isAlive() || player.isSleeping()
+                    || player.isPassenger() || player.isVehicle() || player.isOnPortalCooldown()) continue;
+            double x = across.getStepX() == 0 ? player.getZ() - center().getZ() - .5 : player.getX() - center().getX() - .5;
+            double y = player.getBoundingBox().getCenter().y - center().getY() - 12.4;
+            if (x * x + y * y > 7.3 * 7.3) continue;
+            if (!prepare(umbra)) {
+                player.sendSystemMessage(Component.literal("Параллакс · Площадка Умбры недоступна."));
+                nextAttempt = tick + 60;
+                break;
+            }
+            // Spread simultaneous arrivals across the nine clear walkway cells.
+            int slot = Math.floorMod(player.getUUID().hashCode(), 9);
+            var landing = LANDING.offset(slot % 3 - 1, 0, slot / 3 - 1);
+            visitors.add(player);
+            if (!transfer(player, umbra, safe(umbra, landing) ? landing : LANDING, 180)) visitors.remove(player);
+            else player.sendSystemMessage(Component.literal("Умбра · ПКМ по аметисту под кристаллом. "
+                    + "Возврат по светящемуся блоку за спиной или /umbra return."));
+        }
+    }
+
+    void leave(ServerPlayer player) {
+        visitors.remove(player);
+        if (player.level().dimension() != UMBRA || !player.isAlive()) return;
+        var hub = reactor.server.overworld();
+        int lane = Math.floorMod(player.getUUID().hashCode(), 3) - 1;
+        var bridge = center() == null ? null : center().relative(facing(), 4).relative(facing().getClockWise(), lane).above(5);
+        player.stopRiding();
+        if (bridge != null && hub.getBlockState(bridge.below()).is(Blocks.POLISHED_BLACKSTONE_BRICKS)
+                && safe(hub, bridge) && transfer(player, hub, bridge, facing().toYRot())) return;
+        HubProtection.toSpawn(player, hub);
+    }
+
+    private static boolean transfer(ServerPlayer player, ServerLevel level, BlockPos feet, float yaw) {
+        player.teleportTo(level, feet.getX() + .5, feet.getY(), feet.getZ() + .5, yaw, -7);
+        if (player.serverLevel() != level) return false;
+        player.setPortalCooldown();
+        player.setDeltaMovement(Vec3.ZERO);
+        player.fallDistance = 0;
+        level.playSound(null, feet, SoundEvents.AMETHYST_BLOCK_RESONATE, SoundSource.PLAYERS, .85F, .8F);
+        return true;
+    }
+
+    private static boolean safe(ServerLevel level, BlockPos feet) {
+        return level.getWorldBorder().isWithinBounds(feet) && !level.isOutsideBuildHeight(feet.below())
+                && !level.isOutsideBuildHeight(feet.above()) && level.isEmptyBlock(feet) && level.isEmptyBlock(feet.above())
+                && level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP);
+    }
+
+    private static boolean prepare(ServerLevel level) {
+        if (!level.getBlockState(SEAM).is(Blocks.AMETHYST_BLOCK) || !level.getBlockState(EXIT).is(Blocks.SEA_LANTERN)) {
+            // The finite island occupies its own void dimension. Leave any existing blocks intact.
+            UmbraIsland.layout().forEach((cell, material) -> {
+                var point = pos(cell);
+                if (level.isEmptyBlock(point)) level.setBlock(point, material(material).defaultBlockState(), FLAGS);
+            });
+        }
+        return safe(level, LANDING) && level.getBlockState(SEAM).is(Blocks.AMETHYST_BLOCK)
+                && level.getBlockState(EXIT).is(Blocks.SEA_LANTERN);
+    }
+
+    private static Block material(UmbraIsland.Material m) {
+        return switch (m) {
+            case STONE -> Blocks.BLACKSTONE;
+            case BASALT -> Blocks.SMOOTH_BASALT;
+            case OBSIDIAN -> Blocks.OBSIDIAN;
+            case BRICKS -> Blocks.POLISHED_BLACKSTONE_BRICKS;
+            case INLAY -> Blocks.CHISELED_POLISHED_BLACKSTONE;
+            case LAMP, EXIT -> Blocks.SEA_LANTERN;
+            case VIOLET -> Blocks.CRYING_OBSIDIAN;
+            case PURPLE -> Blocks.PURPLE_STAINED_GLASS;
+            case AMETHYST, ORE -> Blocks.AMETHYST_BLOCK;
+            case LILAC -> Blocks.MAGENTA_STAINED_GLASS;
+            case CYAN -> Blocks.LIGHT_BLUE_STAINED_GLASS;
+        };
+    }
+
+    private static HubResonanceWorld get(ServerLevel level) {
+        var service = HubReactor.get(level.getServer());
+        return service == null ? null : service.resonance.world;
+    }
+
+    /** Called before the normal hub radius check. A relog cannot restore admission. */
+    static boolean enforceVisit(ServerPlayer player) {
+        if (player.level().dimension() != UMBRA) return false;
+        var world = get(player.serverLevel());
+        if (world == null) return false;
+        if (world.inside(player)) return true;
+        if (world.open && world.visitors.contains(player) && !player.isSpectator() && safe(player.serverLevel(), LANDING)
+                && transfer(player, player.serverLevel(), LANDING, 180)) return true;
+        world.leave(player);
+        return true;
+    }
+
+    @SubscribeEvent public static void travel(EntityTravelToDimensionEvent event) {
+        if (event.getDimension() != UMBRA || !(event.getEntity() instanceof ServerPlayer player)) return;
+        var world = get(player.serverLevel());
+        if (world != null && (!world.open || !world.visitors.contains(player))) event.setCanceled(true);
+    }
+
+    @SubscribeEvent public static void disconnect(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            var world = get(player.serverLevel());
+            if (world != null) world.visitors.remove(player);
+        }
+    }
+
+    @SubscribeEvent public static void changed(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getFrom() == UMBRA && event.getEntity() instanceof ServerPlayer player) {
+            var world = get(player.serverLevel());
+            if (world != null) world.visitors.remove(player);
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void interact(PlayerInteractEvent.RightClickBlock event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        var world = get(player.serverLevel());
+        if (world == null) return;
+        if (event.getLevel().dimension() != UMBRA) {
+            if (world.site.contains(event.getPos())) event.setCanceled(true);
+            return;
+        }
+        event.setCancellationResult(InteractionResult.SUCCESS);
+        event.setCanceled(true);
+        var at = event.getPos();
+        if (event.getHand() != InteractionHand.MAIN_HAND || !world.inside(player) || !player.canReach(at, 0)) return;
+        var state = player.level().getBlockState(at);
+        if (at.equals(EXIT) && state.is(Blocks.SEA_LANTERN)) world.leave(player);
+        else if (at.equals(SEAM) && state.is(Blocks.AMETHYST_BLOCK)) world.reactor.resonance.mine(player);
+    }
+
+    static boolean protectedAt(LevelAccessor level, BlockPos pos) {
+        if (!(level instanceof ServerLevel serverLevel)) return false;
+        var world = get(serverLevel);
+        return world != null && (serverLevel.dimension() == UMBRA
+                || serverLevel == serverLevel.getServer().overworld() && world.site.contains(pos));
+    }
+
+    @SubscribeEvent public static void explosion(ExplosionEvent.Detonate event) {
+        if (event.getLevel() instanceof ServerLevel level && get(level) != null)
+            event.getAffectedBlocks().removeIf(pos -> protectedAt(level, pos));
+    }
+
+    @SubscribeEvent public static void piston(PistonEvent.Pre event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        var world = get(level);
+        if (world == null) return;
+        if (level.dimension() == UMBRA) { event.setCanceled(true); return; }
+        if (world.center() == null || !world.center().closerThan(event.getPos(), 48)) return;
+        var move = event.getStructureHelper();
+        if (protectedAt(level, event.getFaceOffsetPos()) || move != null && move.resolve()
+                && (move.getToDestroy().stream().anyMatch(p -> protectedAt(level, p))
+                || move.getToPush().stream().anyMatch(p -> protectedAt(level, p)
+                || protectedAt(level, p.relative(move.getPushDirection()))))) event.setCanceled(true);
+    }
+}

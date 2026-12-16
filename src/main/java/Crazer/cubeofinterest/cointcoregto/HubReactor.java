@@ -71,6 +71,7 @@ public final class HubReactor {
     final HubReactorFreight freight;
     final HubReactorDispatchService dispatch;
     final HubReactorReplayService history;
+    final HubResonance resonance;
     private final HubReactorAnnouncements announcements = new HubReactorAnnouncements();
     HubReactorShift shift = HubReactorShift.at(System.currentTimeMillis());
     private long announcedShift = Long.MIN_VALUE;
@@ -87,6 +88,7 @@ public final class HubReactor {
         this.history = new HubReactorReplayService(this);
         this.grid = new HubReactorGridService(this, new HubReactorGridStore(store));
         this.expeditions = new HubReactorExpeditionService(this,new HubReactorExpeditionStore(store));
+        this.resonance = new HubResonance(this);
     }
 
     static HubReactor get(MinecraftServer server) {
@@ -161,6 +163,7 @@ public final class HubReactor {
             });
         }
         grid.tick();
+        resonance.tick();
         expeditions.tick();
         if (installation != null) {
             installation.tick(this, changing);
@@ -297,7 +300,7 @@ public final class HubReactor {
         server.getPlayerList().broadcastSystemMessage(text, false);
     }
 
-    private void accept(HubReactorPlan snapshot) {
+    void accept(HubReactorPlan snapshot) {
         lastRead = tick;
         var previous = progress;
         progress = snapshot;

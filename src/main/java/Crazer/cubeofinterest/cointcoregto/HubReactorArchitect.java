@@ -218,7 +218,7 @@ public final class HubReactorArchitect {
                     if (req.action()==Action.BIND && (proof==null || !proof.matches(req,current.run,tick)))
                         throw new IllegalArgumentException("Повтори проверку места. Подтверждение устарело.");
                     var m=new HubReactorMount(e.template,current.run,req.center(),req.turns());
-                    if (service.installation.overlaps(m.box) || library.overlaps(m.box))
+                    if (service.installation.overlaps(m.box) || library.overlaps(m.box) || service.resonance.world.overlaps(m.box))
                         throw new IllegalArgumentException("Это место зарезервировано под другую постройку.");
                     String problem=m.inspect(level);
                     if (!problem.isEmpty()) throw new IllegalArgumentException(problem);

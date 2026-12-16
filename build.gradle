@@ -242,9 +242,14 @@ shadowJar {
 
 tasks.register('hubJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
     archiveClassifier.set('hub')
+    manifest.attributes('MixinConfigs': 'cointcoregto.hub.mixins.json')
     from(sourceSets.hub.output)
     from(sourceSets.main.output) {
         include 'Crazer/cubeofinterest/cointcoregto/Hub*.class',
+                'Crazer/cubeofinterest/cointcoregto/UmbraIsland*.class',
+                'Crazer/cubeofinterest/cointcoregto/industry/HubResonanceWorldLayout*.class',
+                'Crazer/cubeofinterest/cointcoregto/industry/ParallaxLayout.class',
+                'Crazer/cubeofinterest/cointcoregto/industry/ProjectWorksLayout*.class',
                 'Crazer/cubeofinterest/cointcoregto/ClusterConfig.class',
                 'Crazer/cubeofinterest/cointcoregto/ClusterTransferGuard*.class',
                 'Crazer/cubeofinterest/cointcoregto/MysqlDriver.class',
@@ -260,6 +265,8 @@ tasks.register('hubJar', com.github.jengelman.gradle.plugins.shadow.tasks.Shadow
                 'assets/cointcoregto/textures/gui/cards/**',
                 'assets/cointcoregto/lang/**',
                 'data/cointcoregto/loot_tables/blocks/card_table.json',
+                'data/cointcoregto/dimension/umbra.json',
+                'data/cointcoregto/dimension_type/umbra.json',
                 'pack.mcmeta'
     }
     configurations = [project.configurations.hubShade]
@@ -285,6 +292,13 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                 prefix + 'HubNetwork$CosmeticLook.class',
                 prefix + 'HubCosmeticLook.class',
                 prefix + 'HubProtection.class',
+                prefix + 'HubResonanceWorld.class',
+                prefix + 'UmbraIsland.class',
+                prefix + 'industry/HubResonanceWorldLayout.class',
+                prefix + 'industry/ParallaxLayout.class',
+                prefix + 'industry/ProjectWorksLayout.class',
+                'data/cointcoregto/dimension/umbra.json',
+                'data/cointcoregto/dimension_type/umbra.json',
                 prefix + 'HubReactorCargo.class',
                 prefix + 'HubReactorPhase.class',
                 prefix + 'HubReactorRules.class',
@@ -305,7 +319,8 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                         prefix + 'mixin/CointUiWardrobeEntryMixin.class', prefix + 'mixin/CointUiWardrobeActionsMixin.class',
                         prefix + 'mixin/CointUiPurchasedCosmeticsMixin.class', prefix + 'mixin/CointUiPurchasedBattlepassMixin.class',
                         'cointcoregto.mixins.json'],
-                hubJar: sharedEntries + [prefix + 'CointHubBootstrap.class']
+                hubJar: sharedEntries + [prefix + 'CointHubBootstrap.class',
+                        prefix + 'mixin/HubMenuStatusMixin.class', 'cointcoregto.hub.mixins.json']
         ]
         artifacts.each { name, requiredEntries ->
             def file = tasks.named(name).get().archiveFile.get().asFile

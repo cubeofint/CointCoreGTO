@@ -38,6 +38,7 @@ final class ClientHubReactorCatalog {
     }
 
     static ItemStack icon(String id) {
+        if (HubReactorMaterial.RESONANCE.equals(id)) id="cointcoregto:umbra_crystal";
         if (HubReactorMaterial.liquid(id)) return new ItemStack(net.minecraft.world.item.Items.BUCKET);
         var item=ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(id));
         if ((item==null || item==net.minecraft.world.item.Items.AIR) && id.equals(HubReactorMaterial.STEEL))

@@ -25,7 +25,7 @@ class ProjectPartsTest {
     @Test void onlyOurMultiblocksProducePartsAndLaterControllers() {
         var recipes = JsonParser.parseString(ProjectParts.RECIPES).getAsJsonObject().getAsJsonArray("recipes");
         assertEquals(111, ProjectParts.ALL.size());
-        assertEquals(121, recipes.size());
+        assertEquals(120, recipes.size());
         var registered = ProjectParts.ALL.stream().collect(java.util.stream.Collectors.toMap(ProjectParts.Part::key, item -> item));
         var tiers = List.of("press", "laser", "field", "loom", "forge", "centrifuge", "collider",
                 "heliosphere", "architect").stream().map(k -> "cointcoregto:project_" + k).toList();
@@ -39,6 +39,8 @@ class ProjectPartsTest {
         for (int i = 0; i < recipes.size(); i++) {
             var recipe = recipes.get(i).getAsJsonObject();
             String id = recipe.get("id").getAsString();
+            assertNotEquals(PARALLAX, id);
+            assertNotEquals(CRYSTAL, id);
             String machine = recipe.get("type").getAsString();
             int tier = machine.equals(COMPACTOR) ? 0 : tiers.indexOf(machine);
             assertTrue(tier >= 0 && available.contains(machine), id);
@@ -56,9 +58,6 @@ class ProjectPartsTest {
                 assertFalse(part.name().isBlank() || part.description().isBlank() || part.title().isBlank());
             } else if (id.equals(COMPACTOR)) {
                 assertEquals(tiers.get(0), machine);
-            } else if (id.equals(PARALLAX)) {
-                assertEquals("cointcoregto:project_heliosphere", machine);
-                assertEquals(1, output.get("count").getAsInt());
             } else {
                 assertNotEquals(COMPACTOR, machine);
                 assertEquals(tier + 1, tiers.indexOf(id), id);
@@ -69,10 +68,8 @@ class ProjectPartsTest {
             for (var input : inputs) {
                 String ingredient = input.getAsJsonObject().get("item").getAsString();
                 assertTrue(keys.add(ingredient));
-                if (ingredient.equals(CRYSTAL)) {
-                    assertEquals(HubReactorPhase.IGNITION.component, id);
-                    assertEquals(1, input.getAsJsonObject().get("count").getAsInt());
-                }
+                assertNotEquals(CRYSTAL, ingredient, id);
+                assertNotEquals(PARALLAX, ingredient, id);
                 if (ingredient.startsWith("cointcoregto:")) {
                     assertTrue(available.contains(ingredient), id + " needs " + ingredient);
                     assertTrue(firstAvailable.get(ingredient) <= tier, id);
@@ -81,17 +78,10 @@ class ProjectPartsTest {
             }
             assertTrue(combinations.add(machine + keys), id);
             assertTrue(available.add(id));
-            if (id.equals(PARALLAX)) {
-                assertTrue(keys.contains("cointcoregto:project/dyson_scanner"));
-                assertTrue(keys.contains("cointcoregto:project/dyson_emitter"));
-                assertFalse(keys.stream().anyMatch(k -> k.contains(":max_")));
-                // Umbra is a mining source unlocked only after the gate can actually be built.
-                assertTrue(available.add(CRYSTAL));
-                firstAvailable.put(CRYSTAL, tier);
-            }
             if (id.equals(HubReactorPhase.IGNITION.component)) {
                 assertEquals("cointcoregto:project_architect", machine);
-                assertTrue(keys.contains(CRYSTAL));
+                assertTrue(keys.contains("cointcoregto:project/dyson_halo"));
+                assertEquals(7, firstAvailable.get("cointcoregto:project/dyson_halo"));
                 assertEquals(1, output.get("count").getAsInt());
             }
         }

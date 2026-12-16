@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorAdminNetwork;
+import Crazer.cubeofinterest.cointcoregto.HubResonanceNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorGrid;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMaterial;
 import Crazer.cubeofinterest.cointcoregto.HubReactorPhase;
@@ -157,12 +158,14 @@ public final class ClientHubReactorAdmin extends Screen {
                 edit.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
                         material.info()+(frozen()?"":required(material)?"\nОбязательная деталь этапа":"\nЗаменить, выбрать тег или удалить"))));
                 if (phases()) {
-                    var tier=button(end-tierWidth(),mid-row/2,tierWidth(),row-2,tierLabel(material.minTier),()->{
+                    var tier=button(end-tierWidth(),mid-row/2,tierWidth(),row-2,material.resonance()?"Хаб":tierLabel(material.minTier),()->{
                         editing=index;
                         show(Mode.TIER);
                     },6);
-                    tier.active=!frozen();
-                    tier.setTooltip(Tooltip.create(Component.literal(material.name+"\n"+(material.minTier<0?
+                    tier.active=!frozen() && !material.resonance();
+                    if (material.resonance()) tier.setTooltip(Tooltip.create(Component.literal(
+                            "Кристаллы поступают через общие врата в хабе.\nЦель одна на оба сервера.")));
+                    else tier.setTooltip(Tooltip.create(Component.literal(material.name+"\n"+(material.minTier<0?
                             "Прежние условия поставки":"«Зенит» от "+tierLabel(material.minTier))+
                             (frozen()?"":"\nНажмите для выбора минимального яруса"))));
                 }
@@ -185,9 +188,15 @@ public final class ClientHubReactorAdmin extends Screen {
                 }
                 String[] values=pair?material.inputs:draft.draft;
                 input.setValue(values[key]);
-                input.setResponder(value->{values[key]=value;notice="";validateDraft();});
-                input.setEditable(!frozen());
-                input.active=!frozen();
+                boolean shared=pair && material.resonance();
+                input.setResponder(value->{
+                    values[key]=value;
+                    if (shared && key==0) values[1]=value;
+                    notice="";validateDraft();
+                });
+                if (shared && side>0) input.visible=false;
+                input.setEditable(!frozen() && input.visible);
+                input.active=!frozen() && input.visible;
                 fields.add(addRenderableWidget(input));
             }
         }
@@ -250,6 +259,10 @@ public final class ClientHubReactorAdmin extends Screen {
             int value,before,min=1,max=CAP;
             if (pair) {
                 var r=rows().get(first+i);
+                if (r.resonance() && side>0) {
+                    if (side==1) label(g,"Общая цель",l+2,mid-4,end-tierWidth()-l-2,0xffdfbaff,false);
+                    continue;
+                }
                 var old=draft.original(page,r);
                 before=old==null?0:weight?old.weight():old.goal(side);
                 if (weight) max=r.maxWeight();
@@ -271,7 +284,7 @@ public final class ClientHubReactorAdmin extends Screen {
             box(g,l+1,yy+1,span-4,12,0xff081628);
             if (field.isMouseOver(mx,my) || field.isFocused()) {
                 if (weight) help="Вес "+rows().get(first+i).weightUnit()+"  ·  "+field.getValue()+" / "+max+(before==0?"":"  ·  Было "+before);
-                else help=pair?(side==0?"Normal":"Expert")+"   ·   "+(value<1?"Введите от 1 до 50M":"Итого  "+value)
+                else help=pair?(rows().get(first+i).resonance()?"Хаб":side==0?"Normal":"Expert")+"   ·   "+(value<1?"Введите от 1 до 50M":"Итого  "+value)
                         +(before==0?"":"    ·    Было  "+before):"От "+min+" до "+max+"   ·   Было "+before;
                 if (page==10 && value>=min && value<=max) help+="   ·   "+HubReactorGrid.timer(value*1000);
             }
@@ -289,7 +302,7 @@ public final class ClientHubReactorAdmin extends Screen {
     }
 
     private boolean required(ClientHubReactorDraft.Row row) {
-        return phases() && row.id.equals(selectedPhase().component);
+        return phases() && (row.resonance() || row.id.equals(selectedPhase().component));
     }
 
     private void initTier() {
@@ -773,7 +786,9 @@ public final class ClientHubReactorAdmin extends Screen {
                 button(left,y+h-30,Math.min(134,end-left-104),21,"Чертежи",()->
                     HubReactorArchitectNetwork.request(HubReactorArchitectNetwork.Request.simple(
                             HubReactorArchitectNetwork.Action.OPEN,BlockPos.ZERO)),2).active=draft.changed.isEmpty();
-            button(end-100,y+h-30,100,21,"К настройкам",()->{page=0;show(Mode.EDIT);},0);
+            if (HubResonanceNetwork.supported(ClientHub.connection()))
+                button(end-100,y+h-30,100,21,"Резонанс",HubResonanceNetwork::request,2).active=draft.changed.isEmpty();
+            else button(end-100,y+h-30,100,21,"К настройкам",()->{page=0;show(Mode.EDIT);},0);
             return;
         }
         for (var r:visibleRows) r.resolve();

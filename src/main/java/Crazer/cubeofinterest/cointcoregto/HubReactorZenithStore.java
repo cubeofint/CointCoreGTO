@@ -164,7 +164,7 @@ final class HubReactorZenithStore {
         int phase=plan.phase();
         for (int i=0;i<plan.rows.size();i++) {
             var row=plan.rows.get(i);
-            if (phase>=0 && row.phase().ordinal()!=phase) continue;
+            if (row.resonance() || phase>=0 && row.phase().ordinal()!=phase) continue;
             String item=row.ledgerKey();
             var totals=today.groups.getOrDefault(new Key(account,item),new Totals());
             int personal=today.personal.getOrDefault(new Key(player.toString(),item),0);

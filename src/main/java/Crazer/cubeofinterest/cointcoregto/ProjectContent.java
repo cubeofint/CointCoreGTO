@@ -80,8 +80,6 @@ public final class ProjectContent {
                 .displayItems((ctx,out)->{
                     out.accept(ITEM.get());
                     out.accept(Crazer.cubeofinterest.cointcoregto.industry.ZenithMachine.machine().asStack());
-                    out.accept(Crazer.cubeofinterest.cointcoregto.industry.ParallaxMachine.machine().asStack());
-                    out.accept(UMBRA_CRYSTAL.get());
                     for (var upgrade:upgrades) out.accept(upgrade.get());
                     for (var works : Crazer.cubeofinterest.cointcoregto.industry.ProjectWorks.values())
                         out.accept(works.machine().asStack());

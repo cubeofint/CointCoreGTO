@@ -24,7 +24,7 @@ import java.util.UUID;
 /** The lobby tracks routes and heartbeats independently of gameplay transfers. */
 final class HubStore {
     static final int MAX_NODES = 64;
-    private static final int LEASE_MS = 20_000;
+    static final int LEASE_MS = 20_000;
     private static final int ACCESS_LEASE_MS = 90_000;
     private static final int JOIN_MS = 45_000;
     private static final String NOW = "CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS SIGNED)";

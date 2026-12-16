@@ -98,6 +98,13 @@ public final class HubReactorScores {
         player.payments.add(new Payment(side, mat, accepted, time, teamName));
     }
 
+    // Shared rows carry a single value on the wire. They never enter either factory ranking.
+    void crystals(UUID id, int mat, int amount) {
+        if (mat<0 || !rules.bill(project).get(mat).resonance() || amount<1)
+            throw new IllegalArgumentException("Invalid personal resonance total");
+        players.computeIfAbsent(id,Player::new).amounts[mat][0]=amount;
+    }
+
     HubReactorScores finish() {
         for (int scope = 0; scope <= BOTH; scope++) {
             playerBoards.add(board(players.values(), scope));

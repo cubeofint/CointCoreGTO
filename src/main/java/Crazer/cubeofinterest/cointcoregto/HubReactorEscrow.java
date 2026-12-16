@@ -71,6 +71,9 @@ final class HubReactorEscrow {
         for (int section=0;section<after.bills().size();section++) {
             var old=before.bills().get(section);
             for (var row:after.bills().get(section)) {
+                if (row.resonance()) continue;
+                if (row.id().equals("cointcoregto:umbra_crystal"))
+                    return "Для Умбры используется общая цель в хабе";
                 if (old.stream().anyMatch(row::sameItem)) continue;
                 if (section==HubReactorChain.REACTOR.ordinal() && standard.stream().anyMatch(row::sameItem)) continue;
                 if (row.liquid()) {

@@ -78,7 +78,7 @@ public final class ClientHub {
         ConnectScreen.startConnecting(new TitleScreen(), client, ServerAddress.parseString(destination), target, false);
     }
 
-    static Connection connection() {
+    public static Connection connection() {
         var listener = Minecraft.getInstance().getConnection();
         return listener == null ? null : listener.getConnection();
     }
