@@ -1,4 +1,13 @@
 {
+  "project.umbra.harvest": "Параллакс · ПКМ киркой по жиле в Умбре",
+  "project.umbra.purpose": "Компонент «Сердца двух миров» на MAX",
+  "block.cointcoregto.project_parallax": "Звёздные врата «Параллакс»",
+  "item.cointcoregto.project_parallax": "Звёздные врата «Параллакс»",
+  "cointcoregto.project_parallax": "Звёздные врата «Параллакс»",
+  "project.works.project_parallax": "OpV · ПКМ по контроллеру открывает проход в Умбру на 90 секунд",
+  "item.cointcoregto.umbra_crystal": "Кристалл Умбры",
+  "block.cointcoregto.umbra_ore": "Жила Умбры",
+  "block.cointcoregto.umbra_return": "Маяк возврата",
   "subtitles.cointcoregto.zenith_lock": "Зенит · Фиксаторы защёлкиваются",
   "subtitles.cointcoregto.zenith_winch": "Зенит · Лебёдка опускает захват",
   "subtitles.cointcoregto.zenith_climb": "Зенит · Платформа поднимается",

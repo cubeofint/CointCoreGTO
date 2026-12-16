@@ -23,7 +23,7 @@ public final class ProjectItemTooltip {
         var id = ForgeRegistries.ITEMS.getKey(stack.getItem());
         if (id == null || !CointCoreGTO.MODID.equals(id.getNamespace())) return;
         String path = id.getPath();
-        if (!path.startsWith("project/") && !path.startsWith("project_")) return;
+        if (!path.startsWith("project/") && !path.startsWith("project_") && !path.equals("umbra_crystal")) return;
 
         var lines = event.getTooltipElements();
         for (int i = lines.size() - 1; i > 0; i--) {

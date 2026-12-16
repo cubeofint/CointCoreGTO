@@ -1,4 +1,13 @@
 {
+  "project.umbra.harvest": "Parallax · Right-click the Umbra vein with a pickaxe",
+  "project.umbra.purpose": "Component for the Heart of Two Worlds at MAX",
+  "block.cointcoregto.project_parallax": "Parallax Star Gate",
+  "item.cointcoregto.project_parallax": "Parallax Star Gate",
+  "cointcoregto.project_parallax": "Parallax Star Gate",
+  "project.works.project_parallax": "OpV · Right-click the controller to open a passage to Umbra for 90 seconds",
+  "item.cointcoregto.umbra_crystal": "Umbra Crystal",
+  "block.cointcoregto.umbra_ore": "Umbra Vein",
+  "block.cointcoregto.umbra_return": "Return Beacon",
   "subtitles.cointcoregto.zenith_lock": "Zenith clamps lock",
   "subtitles.cointcoregto.zenith_winch": "Zenith winch lowers grapple",
   "subtitles.cointcoregto.zenith_climb": "Zenith platform rises",

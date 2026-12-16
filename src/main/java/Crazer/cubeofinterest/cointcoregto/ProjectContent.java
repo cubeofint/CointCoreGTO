@@ -27,6 +27,14 @@ public final class ProjectContent {
             net.minecraft.core.registries.Registries.CREATIVE_MODE_TAB,MOD);
     static final RegistryObject<Block> BLOCK=BLOCKS.register(RECEIVER,ProjectReceiver::new);
     static final RegistryObject<Item> ITEM=ITEMS.register(RECEIVER,()->new BlockItem(BLOCK.get(),new Item.Properties()));
+    static final RegistryObject<Block> UMBRA_ORE=BLOCKS.register("umbra_ore",UmbraTransit::oreBlock);
+    static final RegistryObject<Block> UMBRA_RETURN=BLOCKS.register("umbra_return",UmbraTransit::returnBlock);
+    static final RegistryObject<Item> UMBRA_CRYSTAL=ITEMS.register("umbra_crystal",()->new Item(new Item.Properties()) {
+        @Override public void appendHoverText(ItemStack stack, Level level, List<Component> lines, TooltipFlag flag) {
+            lines.add(Component.translatable("project.umbra.harvest").withStyle(net.minecraft.ChatFormatting.AQUA));
+            lines.add(Component.translatable("project.umbra.purpose").withStyle(net.minecraft.ChatFormatting.GRAY));
+        }
+    });
     static final RegistryObject<BlockEntityType<ProjectReceiver.Device>> TYPE=ENTITIES.register(RECEIVER,
             ()->BlockEntityType.Builder.of(ProjectReceiver.Device::new,BLOCK.get()).build(null));
 
@@ -72,6 +80,8 @@ public final class ProjectContent {
                 .displayItems((ctx,out)->{
                     out.accept(ITEM.get());
                     out.accept(Crazer.cubeofinterest.cointcoregto.industry.ZenithMachine.machine().asStack());
+                    out.accept(Crazer.cubeofinterest.cointcoregto.industry.ParallaxMachine.machine().asStack());
+                    out.accept(UMBRA_CRYSTAL.get());
                     for (var upgrade:upgrades) out.accept(upgrade.get());
                     for (var works : Crazer.cubeofinterest.cointcoregto.industry.ProjectWorks.values())
                         out.accept(works.machine().asStack());

@@ -1,0 +1,13 @@
+{
+  "type": "cointcoregto:umbra",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "minecraft:the_void",
+      "structure_overrides": [],
+      "features": false,
+      "lakes": false,
+      "layers": [{ "block": "minecraft:air", "height": 1 }]
+    }
+  }
+}

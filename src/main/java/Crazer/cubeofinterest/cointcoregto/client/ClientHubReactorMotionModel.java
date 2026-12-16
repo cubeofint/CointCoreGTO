@@ -32,6 +32,8 @@ final class ClientHubReactorMotionModel implements AutoCloseable {
     private final Minecraft mc=Minecraft.getInstance();
 
     ClientHubReactorMotionModel(Asset asset) {this.asset=asset;}
+    /** A bundled, fully opaque model with no reference-world cells. */
+    ClientHubReactorMotionModel() {this.asset=null;}
     static Vec point(int cell,Asset asset) {
         var s=asset.layout();return new Vec(cell/s.depth()%s.width(),cell/s.depth()/s.width(),cell%s.depth());
     }
@@ -106,13 +108,13 @@ final class ClientHubReactorMotionModel implements AutoCloseable {
         }finally{pose.popPose();}
     }
     void draw(PoseStack pose,MultiBufferSource buffers,HubReactorMotion model,Matrix4f[] transforms,boolean reference) {
-        if(reference){
+        if(reference && asset!=null){
             var mask=model.cells();
             int step=(asset.cells().length+1023)/1024;
             for(int i=0;i<asset.cells().length;i+=Math.max(1,step))if(!mask.get(asset.cells()[i]))block(pose,buffers,i);
         }
         if(transforms==null)return; // Only the static reference before the first threshold.
-        for(int i=0;i<model.parts().size();i++) {
+        for(int i=0;asset!=null && i<model.parts().size();i++) {
             var p=model.parts().get(i);
             if(p.cells().isEmpty())continue;
             pose.pushPose();
@@ -127,6 +129,8 @@ final class ClientHubReactorMotionModel implements AutoCloseable {
         var corners=new Vector3f[8];
         Arrays.setAll(corners,i->new Vector3f());
         var m=new Matrix4f();
+        ResourceLocation last=null;
+        com.mojang.blaze3d.vertex.VertexConsumer out=null;
         for(var cube:model.cubes()){
             var p=cube.pivot();
             m.set(pose.last().pose()).mul(transforms[cube.part()]).translate(p.x(),p.y(),p.z())
@@ -137,7 +141,10 @@ final class ClientHubReactorMotionModel implements AutoCloseable {
                 var f=cube.faces().get(i);
                 if(f.skin()==-2)continue;
                 var loc=texture(f.skin()<0?null:model.skins().get(f.skin()));
-                var out=buffers.getBuffer(RenderType.entityTranslucent(loc));
+                if (loc!=last) {
+                    out=buffers.getBuffer(asset==null ? RenderType.entityCutoutNoCull(loc) : RenderType.entityTranslucent(loc));
+                    last=loc;
+                }
                 int color=f.skin()<0?0xffffff&cube.color():0xffffff,shade=SHADE[i];
                 for(int j=0;j<4;j++) {
                     var v=corners[SIDES[i][j]];int uv=(j+f.turn())%4;

@@ -957,6 +957,14 @@
     },
     {
       "type": "cointcoregto:project_heliosphere",
+      "id": "cointcoregto:project_parallax",
+      "duration": 720,
+      "eut": 503316480,
+      "item_inputs": [{"item": "cointcoregto:project/dyson_scanner", "count": 2}, {"item": "cointcoregto:project/dyson_emitter", "count": 4}, {"item": "cointcoregto:project/dyson_halo", "count": 1}, {"item": "gtceu:opv_machine_hull", "count": 1}, {"item": "gtceu:opv_field_generator", "count": 2}],
+      "item_outputs": [{"item": "cointcoregto:project_parallax", "count": 1}]
+    },
+    {
+      "type": "cointcoregto:project_heliosphere",
       "id": "cointcoregto:project_architect",
       "duration": 680,
       "eut": 503316480,
@@ -991,12 +999,12 @@
       "item_outputs": [{"item": "cointcoregto:project/anchor", "count": 1}]
     },
     {
-      "part": {"section": "portal", "name": "Сердце двух миров", "description": "Соединяет энергию роя с обоими контурами врат.", "goal": 8},
+      "part": {"section": "portal", "name": "Сердце двух миров", "description": "Для сборки нужен кристалл из Умбры. Путь туда открывают врата «Параллакс».", "goal": 8},
       "type": "cointcoregto:project_architect",
       "id": "cointcoregto:project/confluence",
       "duration": 800,
       "eut": 2013265920,
-      "item_inputs": [{"item": "cointcoregto:project/anchor", "count": 2}, {"item": "cointcoregto:project/resonator", "count": 2}, {"item": "cointcoregto:project/harvester", "count": 1}, {"item": "cointcoregto:project/drive", "count": 1}, {"item": "gtceu:rhodium_plated_palladium_plate", "count": 4}, {"item": "gtocore:max_electric_motor", "count": 1}],
+      "item_inputs": [{"item": "cointcoregto:project/anchor", "count": 2}, {"item": "cointcoregto:project/resonator", "count": 2}, {"item": "cointcoregto:project/harvester", "count": 1}, {"item": "cointcoregto:project/drive", "count": 1}, {"item": "gtceu:rhodium_plated_palladium_plate", "count": 4}, {"item": "gtocore:max_electric_motor", "count": 1}, {"item": "cointcoregto:umbra_crystal", "count": 1}],
       "item_outputs": [{"item": "cointcoregto:project/confluence", "count": 1}]
     },
     {
