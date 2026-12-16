@@ -5,9 +5,11 @@ import Crazer.cubeofinterest.cointcoregto.ZenithLimit;
 import Crazer.cubeofinterest.cointcoregto.ZenithTier;
 import com.gregtechceu.gtceu.api.block.MetaMachineBlock;
 import com.gregtechceu.gtceu.api.blockentity.MetaMachineBlockEntity;
+import com.gregtechceu.gtceu.api.blockentity.ITickSubscription;
 import com.gregtechceu.gtceu.api.data.RotationState;
 import com.gregtechceu.gtceu.api.item.MetaMachineItem;
 import com.gregtechceu.gtceu.api.machine.MultiblockMachineDefinition;
+import com.gregtechceu.gtceu.api.machine.TickableSubscription;
 import com.gregtechceu.gtceu.api.machine.feature.IInteractedMachine;
 import com.gregtechceu.gtceu.api.machine.multiblock.MultiblockControllerMachine;
 import com.gregtechceu.gtceu.api.pattern.BlockPattern;
@@ -46,6 +48,7 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
     private static MultiblockMachineDefinition definition;
     private Inspection clientInspection;
     private long clientCheckedAt;
+    private TickableSubscription formationWatch;
 
     public static MultiblockMachineDefinition machine() { return definition; }
     static ProjectWorksLayout layout() { return LAYOUT; }
@@ -132,6 +135,30 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
 
     @Override public boolean requiresServerCheck() { return true; }
 
+    // Advanced Terminal demolition can clear GT's position set while leaving the
+    // controller formed. A real match always contains the mandatory base and port.
+    // Only the server has that set. The client receives GT's normal formed sync.
+    public boolean hasAssembledFrame() {
+        return isFormed() && !checking() && !getMultiblockState().cache.isEmpty();
+    }
+
+    private void checkDemolition() {
+        if (isFormed() && !checking() && !holder.isRemoved() && getMultiblockState().cache.isEmpty()) {
+            // Let GT invalidate, notify clients and resume matching for a rebuild.
+            requestCheck();
+        }
+    }
+
+    @Override public void onStructureFormed() {
+        super.onStructureFormed();
+        if (!isRemote()) formationWatch = subscribeServerTick(formationWatch, this::checkDemolition, 5);
+    }
+
+    @Override public void onStructureInvalid() {
+        formationWatch = ITickSubscription.unsubscribe(formationWatch);
+        super.onStructureInvalid();
+    }
+
     @Override public boolean checkPattern() {
         if (!ZenithLimit.formation(this).isEmpty()) {
             // A legacy duplicate may be physically complete. Back off instead of
@@ -212,6 +239,7 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
     }
 
     @Override public void onUnload() {
+        formationWatch = ITickSubscription.unsubscribe(formationWatch);
         clientInspection = null;
         if (isRemote()) ZenithVisuals.untrack(this);
         super.onUnload();

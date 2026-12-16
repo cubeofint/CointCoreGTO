@@ -375,7 +375,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             }
             var zenith=zenith();
             String limit=zenith==null ? "" : ZenithLimit.access(player,zenith,owner,flightTicks()==0).reason();
-            var parts=limit.isEmpty() && zenith!=null && zenith.isFormed() ? zenith.inspectModules() : null;
+            var parts=limit.isEmpty() && zenith!=null && zenith.hasAssembledFrame() ? zenith.inspectModules() : null;
             var tier=parts==null ? null : ZenithTier.at(parts.tierIndex());
             inspectedTier=tier;
             boolean isOwner=owner.equals(player.getUUID());
@@ -602,7 +602,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             if (authorization==null) return;
             try {
                 var machine=zenith();
-                var tier=machine!=null && machine.isFormed()?ZenithTier.at(machine.tierIndex()):null;
+                var tier=machine!=null && machine.hasAssembledFrame()?ZenithTier.at(machine.tierIndex()):null;
                 inspectedTier=tier;
                 checkAuthorization(world,machine,tier,node.isOnline()?node.getGrid():null);
                 if (authorization==null) return;

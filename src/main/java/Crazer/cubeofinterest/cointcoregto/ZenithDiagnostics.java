@@ -123,7 +123,7 @@ final class ZenithDiagnostics {
         if (machine==null) return new Advice(BLOCKED,"Проверь сборку «Зенита» и загрузку чанка контроллера.");
         var permit=ZenithLimit.inspect(player,machine,ticks==0);
         if (!permit.allowed()) return new Advice(BLOCKED,permit.reason());
-        if (!machine.isFormed()) return new Advice(BLOCKED,"Проверь сборку «Зенита».");
+        if (!machine.hasAssembledFrame()) return new Advice(BLOCKED,"Проверь сборку «Зенита».");
         var endpoint=node.getNode();
         if (endpoint==null) return new Advice(BLOCKED,"Нет связи с МЭ-сетью. Проверь кабель приёмника.");
         if (!endpoint.isPowered()) return new Advice(BLOCKED,"Нет питания МЭ-сети. Проверь кабель и источник энергии.");
