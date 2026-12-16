@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHubDeckLight;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubTab;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubCosmetics;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork;
@@ -51,6 +52,9 @@ public final class HubNetwork {
     private static final SimpleChannel LIFT = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_lift"), () -> VERSION,
             HubNetwork::accepts, HubNetwork::accepts);
+    private static final SimpleChannel DECK_LIGHT = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_deck_light"), () -> VERSION,
+            HubNetwork::accepts, HubNetwork::accepts);
     private static final Set<Connection> PENDING = ConcurrentHashMap.newKeySet();
     public static final int HISTORY_PAGE_SIZE = 12;
 
@@ -76,6 +80,9 @@ public final class HubNetwork {
     @SubscribeEvent
     public static void setup(FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
+            DECK_LIGHT.registerMessage(0, DeckPulse.class, (pulse, buf) -> {}, buf -> new DeckPulse(),
+                    (pulse, context) -> client(context, ClientHubDeckLight::receive),
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             LIFT.registerMessage(0, LiftFrame.class, LiftFrame::encode, LiftFrame::decode,
                     (frame, context) -> client(context, c -> ClientHubOrbitLift.receive(c, frame.pad(), frame.elapsed(), frame.preview())),
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
@@ -129,6 +136,15 @@ public final class HubNetwork {
         static LiftFrame decode(FriendlyByteBuf buf) {
             return new LiftFrame(buf.readEnum(HubOrbitLift.class), buf.readByte(), buf.readBoolean());
         }
+    }
+
+    private record DeckPulse() {}
+
+    static void deckPulse(ServerPlayer player) {
+        if (player.connection == null || !HubOrbitLift.station(player.level())) return;
+        var connection = player.connection.connection;
+        if (connection.isConnected() && (connection.isMemoryConnection() || DECK_LIGHT.isRemotePresent(connection)))
+            DECK_LIGHT.send(PacketDistributor.PLAYER.with(() -> player), new DeckPulse());
     }
 
     static void lift(ServerPlayer player, HubOrbitLift pad, int elapsed, boolean preview) {

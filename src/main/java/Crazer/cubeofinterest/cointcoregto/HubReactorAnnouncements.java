@@ -99,6 +99,7 @@ final class HubReactorAnnouncements {
 
     private static void cue(ServerPlayer player, HubReactorNotice.Phase phase, boolean lobby) {
         if (phase == ONLINE) {
+            if (lobby) HubNetwork.deckPulse(player);
             player.connection.send(new ClientboundSetTitlesAnimationPacket(8, 48, 14));
             player.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("Normal  ×  Expert")
                     .withStyle(ChatFormatting.WHITE)));

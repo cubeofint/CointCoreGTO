@@ -297,6 +297,8 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                 prefix + 'HubConfig.class',
                 prefix + 'HubOrbitDecor.class',
                 prefix + 'HubOrbitLift.class',
+                prefix + 'HubNetwork$DeckPulse.class',
+                prefix + 'client/ClientHubDeckLight.class',
                 prefix + 'HubNetwork$LiftFrame.class',
                 prefix + 'client/ClientHubOrbitLift.class',
                 'assets/cointcoregto/blockstates/orbit_hull.json',

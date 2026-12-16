@@ -59,6 +59,10 @@ public final class ClientHubOrbitLift {
         if (!station(mc.level)) { flight = null; return; }
         var eye = event.getCamera().getPosition();
         var pose = event.getPoseStack();
+        if (ClientHubDeckLight.active()) {
+            if (buffers == null) buffers = MultiBufferSource.immediate(new BufferBuilder(131072));
+            ClientHubDeckLight.render(mc.level, eye, event.getPartialTick(), pose, buffers);
+        }
         float fraction = progress(mc, event.getPartialTick());
         float time = (mc.level.getGameTime() % 72000 + event.getPartialTick()) / 20f;
         for (HubOrbitLift pad : PADS) {
