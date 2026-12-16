@@ -13,6 +13,7 @@
   "block.cointcoregto.project_zenith_max": "Ядро модуля «Зенит» · MAX",
   "project.zenith.terminal.build": "Продвинутый терминал · Shift + ПКМ по контроллеру",
   "project.zenith.terminal.levels": "Основа / модуль · LuV 0/0 · Ярусы 0/1–0/8 · MAX целиком 1/0",
+  "project.zenith.terminal.team_limit": "Один контроллер на команду FTB на этом сервере. Для переноса сними прежний.",
   "project.zenith.terminal.module": "Продвинутый терминал · Строительство модулей %s",
   "project.zenith.upgrade.position": "Собери четыре угловые секции каждого яруса снизу вверх.",
   "project.zenith.upgrade.core": "Ярус %s · По одному ядру на башню · Y +%s от контроллера",

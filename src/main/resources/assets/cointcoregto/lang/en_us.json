@@ -13,6 +13,7 @@
   "block.cointcoregto.project_zenith_max": "Zenith Module Core · MAX",
   "project.zenith.terminal.build": "Advanced Terminal · Shift + right-click the controller",
   "project.zenith.terminal.levels": "Main / module · LuV 0/0 · Levels 0/1–0/8 · Full MAX 1/0",
+  "project.zenith.terminal.team_limit": "One controller per FTB team on this server. Remove the old controller to relocate.",
   "project.zenith.terminal.module": "Advanced Terminal · Module Build %s",
   "project.zenith.upgrade.position": "Build all four corner modules on each level, starting at the bottom.",
   "project.zenith.upgrade.core": "Level %s · One core per tower · Y +%s above the controller",

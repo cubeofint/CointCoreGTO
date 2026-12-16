@@ -14,7 +14,7 @@ import static Crazer.cubeofinterest.cointcoregto.industry.ProjectWorksRenderer.S
 final class ZenithAnimation {
     // Echo the receiving crane in the hub. Reserve colour for signal lamps and active fields.
     private static final int IVORY = 0xe5e9e3, EDGE = 0xb1b5b3, STEEL = 0x858b8c, DARK = 0x555a5c;
-    private static final int GRAPHITE = 0x35383a, INK = 0x15191b, BRASS = 0xd8b066;
+    private static final int GRAPHITE = 0x35383a, INK = 0x15191b, BRASS = 0xd8b066, FROST = 0xb9edff;
     private static final int[] SPECTRUM = {0x87cdc9, 0xafecdf, 0xf6fbea, 0xefd29a, 0xf6fbea, 0xbfe9ff, 0x8dbad1, 0x96cad2};
     private static final float GUIDE = 4.42f, PARK = 12.75f, SKY = 135.25f;
     private static final int SEGMENTS = 48;
@@ -42,7 +42,11 @@ final class ZenithAnimation {
     }
 
     static void render(Scene s, float elapsed, ZenithTier tier, int loads) {
-        ANIMATIONS[tier.ordinal()].render(s, elapsed, loads);
+        render(s, elapsed, tier, loads, ZenithLightLayer.vertices());
+    }
+
+    static void render(Scene s, float elapsed, ZenithTier tier, int loads, VertexConsumer lights) {
+        ANIMATIONS[tier.ordinal()].render(s, elapsed, loads, lights);
     }
 
     static void activation(Scene s, ZenithTier tier, float elapsed) {
@@ -51,19 +55,21 @@ final class ZenithAnimation {
         light.activate(s,elapsed);
     }
 
-    private void render(Scene s, float elapsed, int loads) {
+    private void render(Scene s, float elapsed, int loads, VertexConsumer lights) {
         float t = elapsed >= 0 && elapsed < 30 ? elapsed : -1;
         float charge = smooth(10, 14, t) * (1 - smooth(22, 25, t));
         float travel = height(t);
         float pickup = smooth(3, 6.7f, t);
         float clamps = smooth(7, 9.5f, t) * (1 - smooth(23, 26, t));
         int lamp = t < 0 ? tint : t < 9.5f ? BRASS : rank == 0 ? ice : tint;
+        var light = new Light(s.pose().last().pose(), lights);
+        light.standby(s, t);
         cables(s, t, travel, lamp);
         for (int side : SIDES) {
             s.pose().pushPose();
             if (side == -1) s.pose().mulPose(Axis.YP.rotation(TAU / 2));
             loader(s, pickup * (1 - smooth(7.5f, 10, t)), smooth(21, 23, t) - smooth(27, 29, t), lamp);
-            if (t >= 0 && t < 3) scan(s, t);
+            if (t >= 0 && t < 3) scan(s, t, lights);
             // After delivery the next cassette slides out through the hangar shutter.
             if (t < 23) cargo(s, PARK - (PARK - 2) * pickup, travel, lamp);
             else if (t > 24) cargo(s, PARK + 5 * (1 - smooth(24, 27, t)), 0, tint);
@@ -76,9 +82,9 @@ final class ZenithAnimation {
             if (rank >= 3 && t > 6.7f && t < 23) cargoTrain(s, t, travel, loads);
             s.pose().popPose();
         }
-        collar(s, 16, 12, 10, t, travel);
-        collar(s, 37, 10, 11, t, travel);
-        collar(s, 55, 9, 12, t, travel);
+        collar(s, light, 16, 12, 10, t, travel);
+        collar(s, light, 37, 10, 11, t, travel);
+        collar(s, light, 55, 9, 12, t, travel);
         if (t > 13.5f && t < 18) steam(s, t - 13.5f);
         if (t >= 23 && t < 27) arrival(s, (t - 23) / 4);
         if (t >= 27 && t < 30) {
@@ -86,13 +92,11 @@ final class ZenithAnimation {
             float brake = 1 - smooth(0, 30, travel);
             float intensity = brake * (1 - smooth(29.65f, 30, t));
             if (intensity > 0) {
-                var light = new Light(s.pose().last().pose(), ZenithLightLayer.vertices());
                 light.cone(3.12f, 7, intensity * .7f, 3.08f, 7 + 7 * brake, 0, ice);
                 light.cone(3.17f, 7, intensity, 3.12f, 6, 0, tint);
             }
         }
         if (t >= 10 && t < 27) {
-            var light = new Light(s.pose().last().pose(), ZenithLightLayer.vertices());
             if (rank != 0) light.upgrades(s, t, travel);
             light.accelerator(t - 10, 16, 12, travel);
             light.accelerator(t - 11, 37, 10, travel);
@@ -169,11 +173,11 @@ final class ZenithAnimation {
     }
 
     // The two inspection heads rise from the side rails and retract before the rams extend.
-    private void scan(Scene s, float t) {
+    private void scan(Scene s, float t, VertexConsumer lights) {
         float u = smooth(0, 3, t);
         float power = smooth(0, .45f, t) * (1 - smooth(2.5f, 3, t));
         float x = PARK + 1.88f - 3.76f * u;
-        var light = new Light(s.pose().last().pose(), ZenithLightLayer.vertices());
+        var light = new Light(s.pose().last().pose(), lights);
         for (int side : SIDES) {
             float z = 3.65f * side;
             s.box(x, 4.4f + .44f * power, z, .81f, .32f, .28f, INK);
@@ -248,6 +252,7 @@ final class ZenithAnimation {
                 s.box(x, 7.35f, z, .94f, 4.7f, .94f, IVORY);
                 s.box(x, 7.35f, z + b * .48f, .45f, 4.31f, .15f, GRAPHITE);
                 s.box(x, 7.35f, z + b * .57f, .18f, 3.94f, .08f, lamp);
+                restraint(s, a, b, clamps, lamp);
                 for (int end : SIDES) {
                     float hub = 7.35f + end * 3.23f;
                     s.box(x, hub, z, 1.45f, 1.69f, 1.45f, STEEL);
@@ -266,6 +271,27 @@ final class ZenithAnimation {
             band(s, 3.35f, 3.15f, (int) (204 * charge), 3.35f - depth, 1.16f, 0, ice, 4);
             band(s, 3.34f, 3.29f, (int) (104 * charge), 3.34f - depth * 1.4f, 2.41f, 0, tint, 0);
         }
+    }
+
+    // The lower clevis rides along the sill while the cylinder pivots on the corner post.
+    // Both stay outside the pallet track, leaving the central inspection marks visible.
+    private static void restraint(Scene s, int side, int face, float clamps, int lamp) {
+        float run = .83f + 2.15f * clamps, drop = 3.74f;
+        float length = (float) Math.hypot(run, drop);
+        float x = side * 3.99f, y = 8.29f, z = face * 4.46f;
+        var pose = s.pose();
+        pose.pushPose();
+        pose.translate(x, y, z);
+        pose.mulPose(Axis.ZP.rotation(-side * (float) Math.atan2(run, drop)));
+        s.box(0, -length * .5f, 0, .28f, length, .32f, EDGE);
+        s.box(0, -1.16f, 0, .53f, 2.32f, .54f, GRAPHITE);
+        if (s.detail()) {
+            s.box(0, -1.12f, .28f * face, .17f, 1.49f, .05f, IVORY);
+            s.box(0, -2.13f, 0, .6f, .22f, .6f, BRASS);
+        }
+        pose.popPose();
+        s.box(x - side * run, y - drop, z, .86f, .61f, .63f, DARK);
+        if (s.detail()) s.box(x - side * run, y - drop, z + .33f * face, .56f, .16f, .06f, lamp);
     }
 
     // Each telescoping upper deck carries up to four lines from this flight's manifest.
@@ -297,7 +323,7 @@ final class ZenithAnimation {
         }
     }
 
-    private void collar(Scene s, float y, float radius, float ignition, float t, float lift) {
+    private void collar(Scene s, Light fx, float y, float radius, float ignition, float t, float lift) {
         float power = smooth(ignition, ignition + 1.65f, t) * (1 - smooth(23, 26, t));
         float approach = 1 - smooth(0, 9, Math.abs(lift + 7 - y));
         int light = (int) (95 + 130 * power + 18 * sin(s.t() * 2 - ignition));
@@ -305,8 +331,20 @@ final class ZenithAnimation {
         var pose = s.pose();
         pose.pushPose();
         float spin = y == 37 ? -1 : 1;
+        fx.race(s, y + .5f, radius + 3.58f, spin, ignition, power, approach);
         pose.mulPose(Axis.YP.rotation(spin * (.14f * s.t() + TAU * smooth(ignition, ignition + 12, t))));
         band(s, y - .39f, radius, light, y + .39f, radius, light, lamp, 6);
+        // Eight steel shoes bridge the breaks in the inner light band. Compression
+        // uncovers the pale tips as the cabin passes the accelerator in either direction.
+        if (s.detail()) for (int i = 0; i < SEGMENTS; i += 6) {
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotation(-(i + .5f) * TAU / SEGMENTS));
+            float span = radius * .18f;
+            s.box(radius + .16f, y, 0, .28f, 1.21f, span, GRAPHITE);
+            s.box(radius + .2f, y, 0, .35f, .72f + .41f * approach, .7f * span, EDGE);
+            s.box(radius + .2f, y, 0, .4f, .25f, span * .47f, i % 12 == 0 ? FROST : lamp);
+            pose.popPose();
+        }
         if (power > 0 || approach > 0) {
             band(s, y - .85f, radius + .26f, 0, y, radius - .11f, light / 2, bloom, 0);
             band(s, y + .85f, radius + .26f, 0, y, radius - .11f, light / 2, bloom, 0);
@@ -361,6 +399,69 @@ final class ZenithAnimation {
         Light(Matrix4f matrix, VertexConsumer out) {
             this.matrix = matrix;
             this.out = out;
+        }
+
+        // One quiet diagnostic sweep climbs the steel guides and the windows of
+        // installed stages. Hand off to the stronger launch arcs as they energise.
+        void standby(Scene s, float t) {
+            float gain = 1 - smooth(8, 11, t) + smooth(26, 30, t);
+            if (gain <= 0) return;
+            float sweep = (s.t() % 8) * 10;
+            float head = gain * smooth(10, 17, sweep) * (1 - smooth(60, 74, sweep));
+            if (head > 0) for (int a : SIDES) for (int b : SIDES) {
+                float x = (GUIDE + .16f) * a, z = (GUIDE + .18f) * b;
+                stripeAt(x, z, .28f, sweep, sweep - 6, head * .68f, FROST);
+                if (s.detail()) stripeAt(x, z, .47f, sweep, sweep + .9f, head * .39f, ice);
+            }
+            for (int stage = 0; stage < rank; stage++) {
+                float y = ZenithLayout.FIRST_CORE + .5f + stage * ZenithLayout.STAGE_HEIGHT;
+                float crest = 1 - smooth(0, 9, Math.abs(sweep - y));
+                if (!s.detail() && crest <= 0) continue;
+                float power = gain * (.17f + .56f * crest);
+                int accent = rank == 8 ? SPECTRUM[stage] : ANIMATIONS[stage + 1].tint;
+                for (int a : SIDES) for (int b : SIDES) {
+                    float x = ZenithLayout.TOWER * a, z = ZenithLayout.TOWER * b;
+                    for (int face : SIDES) {
+                        float plane = face * .53f;
+                        vertex(x - .46f, y - .86f, z + plane, accent, 0);
+                        vertex(x + .46f, y - .86f, z + plane, accent, 0);
+                        vertex(x + .46f, y + .33f, z + plane, FROST, power);
+                        vertex(x - .46f, y + .33f, z + plane, FROST, power);
+                        vertex(x + plane, y - .86f, z - .46f, accent, 0);
+                        vertex(x + plane, y - .86f, z + .46f, accent, 0);
+                        vertex(x + plane, y + .33f, z + .46f, FROST, power);
+                        vertex(x + plane, y + .33f, z - .46f, FROST, power);
+                    }
+                }
+            }
+        }
+
+        // Opposed running lights trace the outer lip. Leave breaks at the four
+        // diagonal piers and keep the motion in wall-clock time even at MAX.
+        void race(Scene s, float y, float r, float spin, float ignition, float power, float approach) {
+            float angle = spin * (s.t() % 10) * TAU / 10 + ignition;
+            float c = cos(angle), h = sin(angle);
+            int step = s.detail() ? 1 : 2;
+            for (int i = 0; i < SEGMENTS; i += step) {
+                if (i % 12 >= 4 && i % 12 < 8) continue;
+                int j = (2 * i + step) % SEGMENTS;
+                float pulse = Math.max(0, c * X[j] + h * Z[j]);
+                pulse *= pulse;
+                pulse *= pulse;
+                float glow = .18f + .45f * pulse + .19f * power + .16f * approach;
+                float skirt = .47f + .62f * pulse + approach;
+                float x = r * X[i], z = r * Z[i], nx = r * X[i+step], nz = r * Z[i+step];
+                vertex(x, y, z, FROST, glow);
+                vertex(nx, y, nz, FROST, glow);
+                vertex(nx, y - skirt, nz, tint, 0);
+                vertex(x, y - skirt, z, tint, 0);
+                if (s.detail()) {
+                    vertex(x, y, z, FROST, glow);
+                    vertex(nx, y, nz, FROST, glow);
+                    vertex(nx, y + .18f, nz, ice, glow * .32f);
+                    vertex(x, y + .18f, z, ice, glow * .32f);
+                }
+            }
         }
 
         // These effects have no idle cost. Motion inside the fields uses real seconds so that

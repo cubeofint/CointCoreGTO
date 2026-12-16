@@ -16,6 +16,38 @@ class ZenithLayoutTest {
     }
 
     @Test
+    void recognisePreSeasonElevatorsWithoutRebuildingTheirTowers() {
+        var old = ZenithLayout.legacy();
+        var oldMax = ZenithLayout.upgraded(old, stage -> "core_" + stage);
+        assertEquals(2085613375, fingerprint(old));
+        assertEquals(686986623, fingerprint(oldMax));
+        assertEquals(old.panels(), LAYOUT.panels());
+        assertNotEquals(fingerprint(old), fingerprint(LAYOUT));
+        for (var module : ZenithLayout.MODULES) {
+            assertEquals(' ', old.aisles()[module.z() + 24][module.y()].charAt(module.x() + 24));
+        }
+    }
+
+    private static int fingerprint(ProjectWorksLayout layout) {
+        int hash = 1;
+        for (var aisle : layout.aisles()) for (String row : aisle) hash = hash * 31 + row.hashCode();
+        return hash;
+    }
+
+    @Test
+    void preserveAnOpenCrownAndKeepTheLuVFrameCostStable() {
+        int frames = 0;
+        for (var aisle : LAYOUT.aisles()) for (String row : aisle) {
+            frames += (int) row.chars().filter(c -> c == 'H').count();
+        }
+        assertEquals(24, frames);
+        for (int x = -10; x <= 10; x++) for (int z = -10; z <= 10; z++) {
+            if (Math.hypot(x, z) > 10) continue;
+            for (int y = 57; y <= 63; y++) assertFalse(LAYOUT.materials().contains(at(x, y, z)));
+        }
+    }
+
+    @Test
     void allSolidsConnectToTheSingleFrontControllerAndUseOnlyMappedPanels() {
         assertEquals(49, LAYOUT.width());
         assertEquals(64, LAYOUT.height());

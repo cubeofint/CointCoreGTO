@@ -38,6 +38,14 @@ final class ZenithLayout {
     private ZenithLayout() {}
 
     static ProjectWorksLayout build() {
+        return build(ZenithLayout::elevator);
+    }
+
+    static ProjectWorksLayout legacy() {
+        return build(ZenithLayout::block);
+    }
+
+    private static ProjectWorksLayout build(ProjectWorksLayout.Profile profile) {
         int side = 2 * EDGE + 1;
         String[][] aisles = new String[side][HEIGHT];
         for (int z = -EDGE; z <= EDGE; z++) {
@@ -45,7 +53,7 @@ final class ZenithLayout {
                 StringBuilder row = new StringBuilder(side);
                 for (int x = -EDGE; x <= EDGE; x++) {
                     if (y == 0 && z == EDGE && (x == 0 || x == 1)) row.append(x == 0 ? 'X' : 'R');
-                    else row.append(block(Math.abs(x), y, Math.abs(z)));
+                    else row.append(profile.block(Math.abs(x), y, Math.abs(z)));
                 }
                 aisles[z + EDGE][y] = row.toString();
             }
@@ -139,6 +147,107 @@ final class ZenithLayout {
         return ' ';
     }
 
+    // Paired ribs flare around the cargo track. The inner chord carries the accelerator
+    // collars, the outer chord bends back into each of their bearings.
+    private static char elevator(int x, int y, int z) {
+        int a = Math.max(x, z), b = Math.min(x, z);
+        if (y < 3) return apron(a, b, y);
+        if (a <= 6 || y <= 11 && z <= 4 && x <= 15) return '#';
+        if (y <= 12 && x >= 16 && z <= 5) return hangar(x, y, z);
+        int joint = y < 26 ? 16 : y < 46 ? 37 : 55;
+        int radius = joint == 16 ? 12 : joint == 37 ? 10 : 9;
+        int rise = Math.abs(y - joint);
+        double r = Math.hypot(a, b);
+        if (rise <= 1 && Math.abs(r - radius) < 1.2) return '#';
+        if (y >= 57) return crown(a, b, y, r);
+        int axis = y < 16 ? 16 - y / 4 : y < 37 ? 12 - (y - 16) / 8 : y < 47 ? 10 : 9;
+        int span = a - b;
+        int seat = Math.abs(a - axis) + Math.abs(b - axis);
+        if (rise <= 1 && r >= radius + 1.2 && r <= radius + 2.8) {
+            if (rise == 0) return b == 0 ? 'M' : b < 3 || span < 3 ? 'D' : 'L';
+            return b < 3 || span < 3 ? 'F' : y < joint ? 'B' : 'W';
+        }
+        // Eight forked brackets extend from the inner chord to the underside
+        // of each lens. The lip sits outside the swept radius of the carriage.
+        if (rise >= 2 && rise <= 5 && a == radius + 1 && b >= axis - 7 + rise && b < axis) {
+            return b == axis - 7 + rise ? 'W' : rise == 3 ? 'K' : 'D';
+        }
+        if (rise == 2 && a == radius + 2 && b <= 2) return b == 2 ? 'W' : b == 1 ? 'D' : 'M';
+        if (rise <= 2 && seat <= 3) {
+            if (rise == 0 && a == axis + 1 && b == axis) return 'H';
+            if (rise == 2) return seat == 3 ? ' ' : span == 0 ? 'M' : 'B';
+            return seat == 3 ? (rise == 0 ? 'K' : 'W') : 'D';
+        }
+        if (rise <= 1 && span <= 1 && r >= radius + 1.2 && a <= axis) return 'F';
+        if (seat <= 2) {
+            if (a == axis && b == axis - 2) return 'L';
+            if (span == 0) return a == axis ? ' ' : 'B';
+            return seat == 2 ? 'W' : 'F';
+        }
+        // Swept outer blades flank the open loading galleries.
+        int reach = y < 16 ? 24 - (y + 1) / 2 : y < 37 ? 14 + (10 - Math.abs(y - 26)) / 2
+                : 12 + (9 - Math.abs(y - 46)) / 2;
+        int wing = reach - a;
+        int rail = b - axis + 1;
+        if (rail >= 0 && rail <= 1 && wing >= 0 && wing <= 2) {
+            if (rise <= 2) return rise == 0 ? 'M' : 'B';
+            if (wing == 0) return rail == 1 ? 'W' : 'A';
+            if (wing == 1 && rail == 0) return 'L';
+            return wing == 2 ? 'B' : ' ';
+        }
+        // Heat exchangers brace the widest point of each bow.
+        if (y >= 4 && y <= 7 || y >= 25 && y <= 27 || y >= 45 && y <= 47) {
+            if (b == axis && a > axis && wing >= 3) return y == 5 || y == 26 || y == 46 ? 'V' : 'D';
+        }
+        return ' ';
+    }
+
+    // Open galleries beneath a machined octagonal lift table. Twin light strips
+    // lead out to the controller, leaving the receiver recess clear.
+    private static char apron(int a, int b, int y) {
+        int radius = (int) Math.round(Math.hypot(a, b));
+        if (a <= 8 && a + b <= 13) {
+            if (y == 0) return a == b || b <= 1 ? 'F' : ' ';
+            if (y == 1) return a == b || b == 0 || a == 8 ? 'B' : ' ';
+            if (a == 8 || a + b == 13) return b <= 1 ? 'F' : 'Y';
+            if (a == 6 || a == 2) return b <= 1 ? 'L' : 'A';
+            return a == b ? 'W' : 'D';
+        }
+        if (b <= 3) {
+            if (y == 0) return a == EDGE ? 'U' : b == 3 ? 'F' : 'B';
+            if (y == 1 && a <= 22) return b == 3 ? 'W' : b <= 1 ? 'D' : ' ';
+            if (y == 2 && a <= 20) return b == 3 ? ' ' : b == 2 ? 'L' : 'F';
+            return b == 3 && a == 23 ? (y == 2 ? 'T' : 'W') : ' ';
+        }
+        if (a - b <= 2 && a <= 20 && y == 0) return a == b ? 'K' : 'D';
+        int pad = Math.abs(a - 16) + Math.abs(b - 16);
+        if (pad <= 3) return pad == 3 ? (y == 1 ? 'A' : 'F') : 'U';
+        if (b >= 14 && b <= 16 && a >= 18 && a <= 23) {
+            if (y == 1) return a == 23 ? 'L' : 'B';
+            return b == 15 ? 'D' : 'W';
+        }
+        if (y == 0 && (radius == 22 || radius == 21)) return radius == 22 ? 'B' : 'F';
+        if (y == 1 && radius == 21 && b < 12) return b == 4 || b == 11 ? 'L' : 'D';
+        return ' ';
+    }
+
+    // A flared injection nozzle and a second, thinner illumination ring.
+    private static char crown(int a, int b, int y, double r) {
+        int span = a - b;
+        int seat = Math.abs(a - 9) + Math.abs(b - 9);
+        if (y == 60 && r >= 11 && r <= 12.6) return b <= 1 ? 'M' : span <= 2 ? 'F' : 'L';
+        if (y == 61 && r >= 11 && r <= 12.6) return b <= 2 ? 'W' : 'B';
+        if (seat == 0) return y == 63 ? 'T' : y <= 60 ? 'D' : 'L';
+        if (y <= 61 && seat <= 2) return y == 61 ? 'W' : 'B';
+        int shift = a - 11 - Math.min(2, (y - 57) / 2);
+        if (b == 9 && shift >= 0 && shift <= 2) {
+            if (shift == 2) return y == 63 ? 'T' : 'W';
+            return y == 63 ? ' ' : shift == 1 ? 'A' : 'D';
+        }
+        return ' ';
+    }
+
+    // Original pattern. Its exact fingerprint is pinned by ZenithLayoutTest.
     private static char block(int x, int y, int z) {
         int a = Math.max(x, z), b = Math.min(x, z);
         if (y < 3) return deck(a, b, y);

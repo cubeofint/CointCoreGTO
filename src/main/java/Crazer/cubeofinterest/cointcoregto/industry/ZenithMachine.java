@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.industry;
 
 import Crazer.cubeofinterest.cointcoregto.ProjectReceiver;
+import Crazer.cubeofinterest.cointcoregto.ZenithLimit;
 import Crazer.cubeofinterest.cointcoregto.ZenithTier;
 import com.gregtechceu.gtceu.api.block.MetaMachineBlock;
 import com.gregtechceu.gtceu.api.blockentity.MetaMachineBlockEntity;
@@ -33,7 +34,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.registries.ForgeRegistries;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.function.Supplier;
 
 /** GT checks the structure. Its adjacent AE2 receiver owns the network, quote and flight. */
 public final class ZenithMachine extends MultiblockControllerMachine implements IInteractedMachine {
@@ -60,7 +63,7 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
         layout.panels().forEach((key, id) -> shape.where(key, material(id)));
         return shape.where('X', def, Direction.SOUTH)
                 .where('R', material("cointcoregto:project_receiver"))
-                .where(' ', Blocks.AIR).where('#', Blocks.AIR).build(def);
+                .where(' ', Blocks.AIR).where('#', Blocks.AIR).build(def, layout == UPGRADED ? 1 : 0);
     }
 
     private static BlockPattern pattern(MultiblockMachineDefinition def, ProjectWorksLayout layout) {
@@ -70,6 +73,28 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
         return pattern.where('X', Predicates.controller(def))
                 .where('R', Predicates.blocks(material("cointcoregto:project_receiver")))
                 .where(' ', Predicates.any()).where('#', Predicates.air()).build();
+    }
+
+    // GT checks the controller's suppliers. EMI and the Advanced Terminal read the
+    // definition instead, so old lifts can still form without adding a third page or
+    // moving any of the eight module indices. Build the legacy matcher only on demand.
+    @Override public Supplier<BlockPattern>[] getPattern() {
+        return Recognition.PATTERNS;
+    }
+
+    private static final class Recognition {
+        static final Supplier<BlockPattern>[] PATTERNS = create();
+
+        private static Supplier<BlockPattern>[] create() {
+            var current = definition.getPatternFactory();
+            var patterns = Arrays.copyOf(current, current.length + 1);
+            patterns[current.length] = () -> Legacy.PATTERN;
+            return patterns;
+        }
+    }
+
+    private static final class Legacy {
+        static final BlockPattern PATTERN = pattern(definition, ZenithLayout.legacy());
     }
 
     static void register(GTRegistrate registry) {
@@ -97,12 +122,30 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
                 .tooltips(Component.translatable("project.works.project_zenith"),
                         Component.translatable("project.zenith.terminal.build"),
                         Component.translatable("project.zenith.terminal.levels"),
+                        Component.translatable("project.zenith.terminal.team_limit"),
                         Component.translatable("project.zenith.upgrade.position"),
                         Component.translatable("project.zenith.upgrade.preview"))
                 .register();
     }
 
     public ZenithMachine(MetaMachineBlockEntity holder) { super(holder); }
+
+    @Override public boolean requiresServerCheck() { return true; }
+
+    @Override public boolean checkPattern() {
+        if (!ZenithLimit.formation(this).isEmpty()) {
+            // A legacy duplicate may be physically complete. Back off instead of
+            // checking the entire shaft every time GT polls an unformed controller.
+            setWaitingTime(10);
+            return false;
+        }
+        return super.checkPattern();
+    }
+
+    @Override public void onMachineRemoved() {
+        ZenithLimit.removed(this);
+        super.onMachineRemoved();
+    }
 
     @Override public boolean allowFlip() { return false; }
     public BlockPos receiverPos() { return getPos().relative(getFrontFacing().getCounterClockWise()); }
@@ -165,6 +208,7 @@ public final class ZenithMachine extends MultiblockControllerMachine implements 
     @Override public void onLoad() {
         super.onLoad();
         if (isRemote()) ZenithVisuals.track(this);
+        else ZenithLimit.loaded(this);
     }
 
     @Override public void onUnload() {

@@ -69,7 +69,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
     public static void openZenith(ServerPlayer player, ZenithMachine machine) {
         var level = player.serverLevel();
         var port = machine.receiverPos();
-        if (machine.getLevel()!=level || !machine.isFormed() || !level.hasChunkAt(port)
+        if (machine.getLevel()!=level || !level.hasChunkAt(port)
                 || !(level.getBlockEntity(port) instanceof Device device) || device.zenith()!=machine) {
             player.sendSystemMessage(Component.literal("Зенит · Проверь конструкцию и МЭ-приёмник справа от контроллера."));
             return;
@@ -374,7 +374,8 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                 return;
             }
             var zenith=zenith();
-            var parts=zenith!=null && zenith.isFormed() ? zenith.inspectModules() : null;
+            String limit=zenith==null ? "" : ZenithLimit.access(player,zenith,owner,flightTicks()==0).reason();
+            var parts=limit.isEmpty() && zenith!=null && zenith.isFormed() ? zenith.inspectModules() : null;
             var tier=parts==null ? null : ZenithTier.at(parts.tierIndex());
             inspectedTier=tier;
             boolean isOwner=owner.equals(player.getUUID());
@@ -383,7 +384,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             // The owner can still inspect or cancel an unsent order if power or a tower is lost.
             if (series==null && (tier==null && (refund==null || !owner.equals(refund.owner())) || grid==null)) {
                 sessions.remove(player.getUUID());
-                tell(player,grid==null ? "Нет связи с МЭ-сетью. Проверь кабель, питание и свободный канал."
+                tell(player,!limit.isEmpty() ? limit : grid==null ? "Нет связи с МЭ-сетью. Проверь кабель, питание и свободный канал."
                         : "МЭ-приёмник работает только в собранном «Зените». Проверь схему в EMI.");
                 return;
             }
@@ -402,7 +403,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                             if (session.grid!=grid || session.zenith!=zenith || session.tier!=tier)
                                 message="Проверь подключение и конструкцию ещё раз.";
                             else {
-                                message=resumeBlock(player,core,tier,grid);
+                                message=limit.isEmpty()?resumeBlock(player,core,tier,grid):limit;
                                 if (message.isEmpty()) {
                                     authorization=new Authorization(player.getId(),grid,zenith);
                                     waiting=false;
@@ -436,7 +437,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
             int remaining=flightTicks();
             Manifest manifest=null;
             if (series!=null) {
-                String reason=authorization==null ? resumeBlock(player,core,tier,grid) : "";
+                String reason=!limit.isEmpty()?limit:authorization==null ? resumeBlock(player,core,tier,grid) : "";
                 State state=authorization!=null ? (waiting ? State.WAITING : State.ACTIVE)
                         : reason.isEmpty() ? State.PAUSED : State.BLOCKED;
                 manifest=new Manifest(state,series.tier(),series.parcels().stream()
@@ -636,6 +637,12 @@ public final class ProjectReceiver extends Block implements EntityBlock {
 
         private String fly(ServerPlayer player,HubReactor core,Authorization access,ZenithSeries trip,
                            boolean automatic,boolean repeat) {
+            // Both the quote and an automatic order can outlive a team change.
+            var permit=ZenithLimit.access(player,access.machine,owner,true);
+            if (!permit.allowed()) {
+                if (repeat) pause(permit.reason());
+                return permit.reason();
+            }
             var plan=core.progress();
             if (plan==null || !plan.site.gui() || plan.side(core.settings.node())<0) {
                 if (repeat) pause("Нет активного проекта.");
@@ -715,6 +722,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
                 }
             } finally {
                 if (loads>0) {
+                    permit.launched(player.serverLevel(),trip.tier());
                     launch(trip.tier(),loads);
                     core.submit(player);
                 }

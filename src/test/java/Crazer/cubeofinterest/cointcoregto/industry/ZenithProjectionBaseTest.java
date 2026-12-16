@@ -75,7 +75,7 @@ class ZenithProjectionBaseTest {
 
     @Test void fixedFloorIsIndependentOfProgressAndCountsOnlyKnownOutstandingMaterials() {
         var plan = new ZenithProjectionPlan(CONTROLLER, Direction.SOUTH, 0);
-        assertEquals(9754, plan.materials); // The controller is already placed.
+        assertEquals(9938, plan.materials); // The controller is already placed.
         assertEquals(64, plan.height());
         var receiver = CONTROLLER.east();
         plan.scan(c -> c.pos().equals(receiver) ? UNKNOWN : c.clearance() ? CORRECT : MISSING);

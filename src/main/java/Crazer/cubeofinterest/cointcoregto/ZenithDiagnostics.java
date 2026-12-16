@@ -103,7 +103,7 @@ final class ZenithDiagnostics {
         for (var dir:Direction.Plane.HORIZONTAL) {
             var adjacent=loadedAt((ServerLevel)device.getLevel(),device.getBlockPos().relative(dir));
             if (adjacent!=null && MetaMachine.getMachine(adjacent) instanceof ZenithMachine machine
-                    && machine.receiverPos().equals(device.getBlockPos()) && machine.isFormed()) return machine;
+                    && machine.receiverPos().equals(device.getBlockPos())) return machine;
         }
         return null;
     }
@@ -121,6 +121,9 @@ final class ZenithDiagnostics {
         if (ticks>0 && series==null) return flight(pending);
         var machine=controller(device);
         if (machine==null) return new Advice(BLOCKED,"Проверь сборку «Зенита» и загрузку чанка контроллера.");
+        var permit=ZenithLimit.inspect(player,machine,ticks==0);
+        if (!permit.allowed()) return new Advice(BLOCKED,permit.reason());
+        if (!machine.isFormed()) return new Advice(BLOCKED,"Проверь сборку «Зенита».");
         var endpoint=node.getNode();
         if (endpoint==null) return new Advice(BLOCKED,"Нет связи с МЭ-сетью. Проверь кабель приёмника.");
         if (!endpoint.isPowered()) return new Advice(BLOCKED,"Нет питания МЭ-сети. Проверь кабель и источник энергии.");
