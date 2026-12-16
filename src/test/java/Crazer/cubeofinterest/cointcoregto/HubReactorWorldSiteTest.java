@@ -126,6 +126,7 @@ class HubReactorWorldSiteTest {
                 check.encode(b);
                 var reply=Reply.decode(b);
                 assertEquals(check,reply);
+                assertSame(hull.parts,reply.previewParts());
                 assertEquals(state.radius(),reply.radius());
                 assertEquals(state.height(),reply.height());
                 assertEquals(state.coreY(),reply.coreY());

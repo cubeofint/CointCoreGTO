@@ -48,6 +48,7 @@ public final class ClientHubReactorAdmin extends Screen {
             case DENY -> { reset(); if (screen!=null) mc.setScreen(null); }
             case ALLOW -> granted=connection;
             case OPEN -> {
+                ClientHubReactorPreview.clear();
                 granted=connection;
                 if (screen==null) mc.setScreen(new ClientHubReactorAdmin(data));
                 else screen.accept(data);
@@ -500,6 +501,7 @@ public final class ClientHubReactorAdmin extends Screen {
         private int radius=Crazer.cubeofinterest.cointcoregto.HubReactorAurora.RADIUS;
         private int height=Crazer.cubeofinterest.cointcoregto.HubReactorAurora.HEIGHT;
         private int turns;
+        private Action preview;
         private HubReactorWorldNetwork.Request pending;
         private HubReactorWorldNetwork.Reply state;
         private boolean checked,removing;
@@ -559,14 +561,33 @@ public final class ClientHubReactorAdmin extends Screen {
 
         private void back() {
             if (checked || removing) {
-                if (checked) { state=null; message=""; }
+                if (checked) message="";
                 checked=removing=false;
                 rebuildWidgets();
             } else show(Mode.EDIT);
         }
 
-        private String facing(int rotation) {
-            return switch (rotation) { case 1 -> "запад"; case 2 -> "север"; case 3 -> "восток"; default -> "юг"; };
+        private void preview() {
+            BlockPos p=center();
+            if (state==null || bound() || p==null || !canManageSite() || waitUntil!=0) return;
+            // Return to the same draft. A preview never authorizes or confirms a placement.
+            ClientHubReactorPreview.start(state,p,turns,(position,rotation)->{
+                if (mode!=Mode.SITE || site!=this || !canManageSite()) return;
+                checked=false;
+                if (position!=null) {
+                    setCenter(position);
+                    turns=rotation;
+                    message="Выбрано в мире. Для монтажа проверьте место ещё раз.";
+                }
+                minecraft.setScreen(ClientHubReactorAdmin.this);
+            });
+        }
+
+        private void previewButton(int l,int t,int width) {
+            preview=button(l,t,width,21,"Примерить в мире",this::preview,0);
+            preview.active=state!=null && center()!=null;
+            preview.setTooltip(Tooltip.create(Component.literal(
+                    "Посмотреть готовый реактор в натуральную величину, сдвинуть или повернуть.\nВидно только вам. Блоки в хабе останутся на месте.")));
         }
         private int line(int i) { return top+4+i*(26+Math.max(0,(h-232)/6)); }
         private int column(int i) { return x+10+i*(w-16)/3; }
@@ -579,6 +600,7 @@ public final class ClientHubReactorAdmin extends Screen {
         private void init() {
             button(x+10,y+h-30,77,21,"Назад",this::back,0);
             if (checked || removing) {
+                if (checked) previewButton(x+10,line(3),Math.min(140,w/2-14));
                 // Keep confirmation away from the original button, even on a double click.
                 var confirm=removing?REMOVE:BIND;
                 button(end-154,y+h-30,154,21,removing?"Подтвердить разборку":"Подтвердить монтаж",
@@ -604,7 +626,12 @@ public final class ClientHubReactorAdmin extends Screen {
                 field.setMaxLength(9);
                 field.setFilter(v->v.matches("-?[0-9]{0,8}"));
                 field.setValue(coords[i]);
-                field.setResponder(v->{coords[axis]=v; message=""; primary.active=center()!=null;});
+                field.setResponder(v->{
+                    coords[axis]=v;
+                    message="";
+                    primary.active=center()!=null;
+                    preview.active=state!=null && primary.active;
+                });
                 fields.add(addRenderableWidget(field));
             }
             button(column(0),line(2),column(1)-column(0)-4,21,"Мои координаты",()->{
@@ -616,11 +643,12 @@ public final class ClientHubReactorAdmin extends Screen {
             aim.active=hit!=null;
             aim.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
                     hit==null?"Перед открытием меню наведите прицел на блок":"Центр над блоком прицела")));
-            button(column(2),line(2),end-column(2),21,"Фасад · "+facing(turns)+" ›",()->{
+            button(column(2),line(2),end-column(2),21,"Фасад · "+ClientHubReactorPreview.facing(turns)+" ›",()->{
                 turns=(turns+1)%4;
                 message="";
                 rebuildWidgets();
             },0);
+            previewButton(x+10,line(3),Math.min(140,w/2-14));
             primary=button(end-120,line(3),120,21,"Проверить место",()->request(CHECK),1);
             primary.active=center()!=null;
         }
@@ -638,20 +666,21 @@ public final class ClientHubReactorAdmin extends Screen {
                     box(g,xx+1,line(1)+1,size-2,19,0xff081628);
                     label(g,"XYZ".substring(i,i+1),xx+5,line(1)+6,10,CYAN,true);
                 }
-                label(g,"X и Z ±"+radius+"   ·   Y … Y+"+(height-1),l,line(3)+6,span-126,MUTED,false);
+                if (span>390) label(g,"X и Z ±"+radius+"   ·   Y … Y+"+(height-1),l+150,line(3)+6,span-276,MUTED,false);
             } else {
                 var p=state.center();
                 String title=checked?"Начать монтаж реактора?":removing?"Разобрать реактор?":
                         state.paused()?"Монтаж приостановлен":"Площадка привязана";
                 label(g,title+"   ·   "+dimensions,l,line(0)+5,span,removing?ERR:state.paused()?GOLD:CYAN,true);
                 box(g,l,line(1),span,21,0xff102039);
-                label(g,"Центр   "+p.getX()+"   "+p.getY()+"   "+p.getZ()+"      /      Фасад · "+facing(state.turns()),
+                label(g,"Центр   "+p.getX()+"   "+p.getY()+"   "+p.getZ()+"      /      Фасад · "+ClientHubReactorPreview.facing(state.turns()),
                         l+6,line(1)+6,span-12,TEXT,true);
                 if (checked || removing) {
                     label(g,"X  "+(p.getX()-radius)+" … "+(p.getX()+radius)+"     Y  "+p.getY()+" … "+(p.getY()+height-1)
                             +"     Z  "+(p.getZ()-radius)+" … "+(p.getZ()+radius),l,line(2)+6,span,MUTED,false);
+                    int inset=checked?preview.getWidth()+6:0;
                     label(g,removing?"Будут сняты только блоки проекта. Вклады сохранятся.":
-                            "В хабе появятся блоки по прогрессу текущего проекта.",l,line(3)+6,span,GOLD,false);
+                            "В хабе появятся блоки по прогрессу текущего проекта.",l+inset,line(3)+6,span-inset,GOLD,false);
                 } else if (state.token()==null) {
                     label(g,"Управление временно недоступно.",l,line(2)+6,span,GOLD,false);
                     label(g,"Нажмите «Обновить», чтобы проверить состояние.",l,line(3)+6,span,MUTED,false);

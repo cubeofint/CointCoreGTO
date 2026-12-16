@@ -131,12 +131,21 @@ public final class ClientHubReactorWorld {
     private final float top,foot,outer;
 
     private ClientHubReactorWorld(PoseStack pose, VertexConsumer mesh,State state) {
+        this(pose, mesh, state.height(), state.coreY(), state.radius());
+    }
+
+    private ClientHubReactorWorld(PoseStack pose, VertexConsumer mesh, int height, int coreY, int radius) {
         this.pose = pose;
         this.mesh = mesh;
-        aurora=state.height()==HubReactorAurora.HEIGHT;
-        top=state.height()-state.coreY()-.5f;
-        foot=-state.coreY();
-        outer=state.radius();
+        aurora=height==HubReactorAurora.HEIGHT;
+        top=height-coreY-.5f;
+        foot=-coreY;
+        outer=radius;
+    }
+
+    static void previewCore(PoseStack pose, VertexConsumer mesh, int height, int coreY, int radius, long elapsed, boolean near) {
+        var renderer = new ClientHubReactorWorld(pose, mesh, height, coreY, radius);
+        renderer.core(24+elapsed/1000f, (elapsed%60000)*(float)(PI/30000), 1f, near);
     }
 
     private static float smooth(float k) {

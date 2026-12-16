@@ -80,6 +80,11 @@ public final class HubReactorWorldNetwork {
 
     public record Reply(boolean bound, boolean paused, BlockPos center, int turns, UUID token, String message,
                         int layout) implements HubReactorShell.Sized {
+        /** The existing layout id selects the exact immutable palette and geometry used by the hub. */
+        public java.util.List<HubReactorBlueprint.Part> previewParts() {
+            return HubReactorShell.saved(layout).parts;
+        }
+
         public Reply(boolean bound, boolean paused, BlockPos center, int turns, UUID token, String message) {
             this(bound,paused,center,turns,token,message,bound?HubReactorShell.CLASSIC.layout:HubReactorShell.AURORA.layout);
         }
