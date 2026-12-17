@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.State;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -49,6 +50,11 @@ public final class ClientHubHorizon {
     private static AABB bounds(boolean helios) {
         double x=.5+(helios?WALL_X:-WALL_X);
         return new AABB(x-W*UNIT/2,Y-H*UNIT,Z-.05,x+W*UNIT/2,Y,Z+.05);
+    }
+
+    private static ClientHubDisplay display(boolean helios) {
+        return ClientHubBoards.display(helios?HubStationBoard.HELIOS:HubStationBoard.MEMORIAL,
+                helios?RIGHT:LEFT,UNIT);
     }
 
     public static void receive(Connection sender,Object packet) {
@@ -133,7 +139,7 @@ public final class ClientHubHorizon {
         if (open==null || mc.player==null || !HubOrbitLift.station(mc.level)) return;
         boolean helios=open;
         open=null;
-        if ((helios?RIGHT:LEFT).distanceToSqr(mc.player.getEyePosition())>14*14) {
+        if (display(helios).distance(mc.player.getEyePosition())>14*14) {
             ClientHubNavigation.start(helios?ClientHubRoute.Target.HELIOS:ClientHubRoute.Target.MEMORIAL);
             return;
         }
@@ -146,16 +152,15 @@ public final class ClientHubHorizon {
         if (!e.isUseItem() || mc.screen!=null || mc.player==null || !HubOrbitLift.station(mc.level)) return;
         var eye=mc.player.getEyePosition();
         var look=mc.player.getLookAngle();
-        boolean right=eye.x>.5;
-        var hit=(right?RIGHT:LEFT).clip(eye,eye.add(look.scale(10))).orElse(null);
-        if (hit==null) return;
-        double range=eye.distanceTo(hit);
+        double wall=display(false).hit(eye,look,10),archive=display(true).hit(eye,look,10);
+        double range=Math.min(wall,archive);
+        if (!Double.isFinite(range)) return;
         var trace=mc.player.pick(range,1,false);
         if (trace.getType()!=HitResult.Type.MISS || mc.hitResult!=null && mc.hitResult.getType()==HitResult.Type.ENTITY
                 && mc.hitResult.getLocation().distanceTo(eye)<range) return;
         e.setSwingHand(false);
         e.setCanceled(true);
-        inspect(right);
+        inspect(archive<wall);
     }
 
     @SubscribeEvent(priority=EventPriority.LOWEST) public static void render(RenderLevelStageEvent e) {
@@ -164,9 +169,9 @@ public final class ClientHubHorizon {
         var eye=e.getCamera().getPosition();
         long now=Util.getMillis();
         for (int i=0;i<2;i++) {
-            var panel=i==0?LEFT:RIGHT;
-            if (panel.distanceToSqr(eye)>56*56 || !e.getFrustum().isVisible(panel)) continue;
-            ClientHubBoard.worldPanel(e,panel,UNIT,new ClientHubHorizonArt(view(),i==1,false,false,local(),0,-1,now,0));
+            var panel=display(i==1);
+            if (panel.distance(eye)>56*56 || !e.getFrustum().isVisible(panel.bounds)) continue;
+            ClientHubBoard.worldPanel(e,panel,new ClientHubHorizonArt(view(),i==1,false,false,local(),0,-1,now,0));
         }
     }
 
@@ -190,13 +195,13 @@ public final class ClientHubHorizon {
 
         @Override public boolean isPauseScreen() { return false; }
         @Override protected void init() {
-            scale=Math.min((width-12f)/W,(height-12f)/H);
+            scale=ClientHubDisplay.inspectorScale(width,height,W,H);
             x=(width-W*scale)/2; y=(height-H*scale)/2;
         }
 
         @Override public void tick() {
             if (!HubOrbitLift.station(minecraft.level) || minecraft.player==null
-                    || (helios?RIGHT:LEFT).distanceToSqr(minecraft.player.getEyePosition())>16*16) {
+                    || display(helios).distance(minecraft.player.getEyePosition())>16*16) {
                 onClose();
                 return;
             }

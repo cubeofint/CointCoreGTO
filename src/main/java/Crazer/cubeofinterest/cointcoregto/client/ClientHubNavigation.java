@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -36,6 +37,7 @@ public final class ClientHubNavigation {
     private final ClientHubGuidance guide;
     private final BlockPos.MutableBlockPos pos=new BlockPos.MutableBlockPos();
     private int cooldown;
+    private HubStationBoard.Pose last;
 
     private ClientHubNavigation(LocalPlayer player,ClientLevel level,ClientHubRoute.Target target) {
         this.player=player;
@@ -116,6 +118,17 @@ public final class ClientHubNavigation {
 
     private void update() {
         cooldown=4;
+        var id=ClientHubRoute.board(guide.target);
+        if (id!=null && !ClientHubBoards.saved(id).equals(last)) {
+            last=ClientHubBoards.saved(id);
+            int goal=ClientHubRoute.destination(guide.target,last);
+            if (goal<0) {
+                player.displayClientMessage(Component.literal("Рядом с табло нет доступного участка палубы"),true);
+                stop();
+                return;
+            }
+            guide.destination(goal);
+        }
         if (guide.update(player.getBlockX(),player.getBlockZ(),player.getY()-DECK,this::check)==Status.ARRIVED) {
             player.displayClientMessage(Component.literal("Вы на месте · "+guide.target.title),true);
             player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME,.45f,1.3f);

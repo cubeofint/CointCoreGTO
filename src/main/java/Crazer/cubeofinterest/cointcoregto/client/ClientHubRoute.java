@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubRailLine;
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -121,8 +122,40 @@ final class ClientHubRoute {
 
     // Octile A*. Never cut a corner between a wall and a hole, even on a diagonal spoke.
     Path find(int from,Target target) {
-        if (!walkable(from) || blocked.get(from) || !open(target.x,target.z)) return null;
-        int goal=cell(target.x,target.z);
+        return find(from,cell(target.x,target.z));
+    }
+
+    // Aim for the nearest safe spot facing the console, never for a void tile or a boarding pad.
+    static HubStationBoard board(Target target) {
+        return switch (target) {
+            case MEMORIAL -> HubStationBoard.MEMORIAL;
+            case HELIOS -> HubStationBoard.HELIOS;
+            case OBSERVATORY -> HubStationBoard.OBSERVATORY;
+            default -> null;
+        };
+    }
+
+    static int destination(Target target,HubStationBoard.Pose offset) {
+        var id=board(target);
+        if (id==null || offset.x()==0 && offset.z()==0 && offset.yaw()==0) return cell(target.x,target.z);
+        var pos=offset.move(id.center);
+        double dir=id==HubStationBoard.OBSERVATORY?-1:1;
+        double dx=sin(offset.angle())*dir,dz=cos(offset.angle())*dir;
+        int cx=(int)floor(pos.x),cz=(int)floor(pos.z),best=-1;
+        double score=Double.POSITIVE_INFINITY;
+        for (int x=cx-8;x<=cx+8;x++) for (int z=cz-8;z<=cz+8;z++) {
+            if (!walkable(cell(x,z))) continue;
+            double a=x+.5-pos.x,b=z+.5-pos.z;
+            if (a*a+b*b>64) continue;
+            double cost=hypot(a-4*dx,b-4*dz);
+            if (cost<score) { score=cost; best=cell(x,z); }
+        }
+        return best;
+    }
+
+    Path find(int from,int goal) {
+        if (!walkable(from) || blocked.get(from) || !walkable(goal) || blocked.get(goal)) return null;
+        int goalX=x(goal),goalZ=z(goal);
         Arrays.fill(costs,Integer.MAX_VALUE);
         var queue=new PriorityQueue<Node>();
         costs[from]=0;
@@ -150,7 +183,7 @@ final class ClientHubRoute {
                 if (cost>=costs[next]) continue;
                 previous[next]=n.id;
                 costs[next]=cost;
-                int u=abs(target.x-a),v=abs(target.z-b);
+                int u=abs(goalX-a),v=abs(goalZ-b);
                 queue.add(new Node(next,cost,cost+10*max(u,v)+4*min(u,v)));
             }
         }

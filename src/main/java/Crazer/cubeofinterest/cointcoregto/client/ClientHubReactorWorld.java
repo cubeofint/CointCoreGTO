@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubReactorAurora;
 import Crazer.cubeofinterest.cointcoregto.HubReactorLaunch;
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import Crazer.cubeofinterest.cointcoregto.HubReactorWorldNetwork.State;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -92,9 +93,11 @@ public final class ClientHubReactorWorld {
         boolean ceremony=s.built() && s.launch()>=0 && now-scene.ignition<HubReactorLaunch.DURATION;
         int reach=ceremony?max(36,s.radius()+3):s.radius()+2;
         double roof=center.getY()+s.height();
-        if (distance > 160*160 || !mc.level.hasChunkAt(center)
-                || !event.getFrustum().isVisible(new AABB(x-reach,center.getY()-1,z-reach,
-                    x+reach,roof+(ceremony?66:1),z+reach))) return;
+        if (distance > 160*160 || !mc.level.hasChunkAt(center)) return;
+        var offset=ClientHubBoards.pose(HubStationBoard.REACTOR);
+        boolean visible=event.getFrustum().isVisible(new AABB(x-reach,center.getY()-1,z-reach,
+                    x+reach,roof+(ceremony?66:1),z+reach));
+        if (!visible && (offset.equals(HubStationBoard.Pose.DEFAULT) || distance>=96*96)) return;
 
         if (buffers == null) buffers = MultiBufferSource.immediate(new BufferBuilder(65536));
         var pose = event.getPoseStack();
@@ -105,19 +108,29 @@ public final class ClientHubReactorWorld {
             float seconds = !s.built() || s.launch() < 0 ? 0 : (now-scene.ignition)/1000f;
             float clock = (now % 60000) * (float)(PI/30000);
             var model = new ClientHubReactorWorld(pose, buffers.getBuffer(RenderType.debugQuads()),s);
-            if (!s.built() && !ClientHubHorizon.project(s,pose.last().pose(),event.getProjectionMatrix(),now))
+            if (visible && !s.built() && !ClientHubHorizon.project(s,pose.last().pose(),event.getProjectionMatrix(),now))
                 model.blueprint(s,clock);
             int total = s.normal()+s.expert();
-            if (s.built() && total >= 18000) model.core(seconds,clock,.53f+.47f*smooth((total-18000)/2000f),distance < 70*70);
-            if (ceremony) model.ignition(seconds);
+            if (visible && s.built() && total >= 18000) model.core(seconds,clock,.53f+.47f*smooth((total-18000)/2000f),distance < 70*70);
+            if (visible && ceremony) model.ignition(seconds);
             double front = switch (s.turns()) {
                 case 1 -> x-eye.x;
                 case 2 -> z-eye.z;
                 case 3 -> eye.x-x;
                 default -> eye.z-z;
             };
-            if (abs(front) > s.radius()+1.65 && distance < 96*96) {
-                if (front < 0) pose.mulPose(Axis.YP.rotationDegrees(180));
+            if (distance < 96*96 && (abs(front)>s.radius()+1.65 || !offset.equals(HubStationBoard.Pose.DEFAULT))) {
+                int turns=s.turns()+(front<0?2:0);
+                pose.mulPose(Axis.YP.rotationDegrees(90*s.turns()));
+                pose.translate(offset.x()/10d,offset.y()/10d,offset.z()/10d);
+                pose.mulPose(Axis.YP.rotationDegrees(-90*turns));
+                pose.translate(0,model.foot+(model.aurora?8:6),model.outer+1.58);
+                pose.mulPose(Axis.YP.rotationDegrees(offset.yaw()));
+                double bearing=offset.angle()-turns*PI/2;
+                double side=(eye.x-x-offset.x()/10d)*sin(bearing)+(eye.z-z-offset.z()/10d)*cos(bearing)
+                        -(model.outer+1.58)*cos(offset.angle());
+                if (side<0) pose.mulPose(Axis.YP.rotationDegrees(180));
+                pose.scale(offset.factor(),offset.factor(),offset.factor());
                 model.plate(s,seconds,mc.font);
             }
             buffers.endBatch();
@@ -607,7 +620,6 @@ public final class ClientHubReactorWorld {
     }
 
     private void plate(State s, float t, Font font) {
-        pose.translate(0,foot+(aurora?8:6),outer+1.58);
         float scale=aurora?.084f:.067f;
         pose.scale(scale,-scale,scale);
         rect(-96,-26,96,26,0,0xec09182d);

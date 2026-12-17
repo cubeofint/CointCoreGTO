@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -46,10 +47,11 @@ enum ClientHubDestination implements ClientHubPanel {
 
     static void render(RenderLevelStageEvent event, ClientLevel world, Vec3 eye) {
         for (var destination : ALL) {
-            var box = destination.panel;
-            if (eye.z >= box.minZ && eye.z <= box.maxZ || box.distanceToSqr(eye)>128*128
-                    || !event.getFrustum().isVisible(box) || !destination.pad.installed(world)) continue;
-            ClientHubBoard.worldPanel(event,box,UNIT,destination);
+            var id=destination==NEAR?HubStationBoard.NORMAL:HubStationBoard.EXPERT;
+            var display=ClientHubBoards.display(id,destination.panel,UNIT);
+            if (display.distance(eye)>128*128 || !event.getFrustum().isVisible(display.bounds)
+                    || !destination.pad.installed(world) && ClientHubBoards.pose(id).equals(HubStationBoard.Pose.DEFAULT)) continue;
+            ClientHubBoard.worldPanel(event,display,destination);
         }
     }
 

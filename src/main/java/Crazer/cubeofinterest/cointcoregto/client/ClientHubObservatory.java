@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubObservatoryNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -92,7 +93,12 @@ public final class ClientHubObservatory {
 
     private static boolean nearby() {
         var p=Minecraft.getInstance().player;
-        return p!=null && atDesk(p.getX(),p.getY(),p.getZ());
+        return p!=null && HubStationBoard.atDesk(ClientHubBoards.pose(HubStationBoard.OBSERVATORY),
+                p.getX(),p.getY(),p.getZ());
+    }
+
+    private static ClientHubDisplay display() {
+        return ClientHubBoards.display(HubStationBoard.OBSERVATORY,PANEL,1/72f);
     }
 
     static void archive(Screen parent) { Minecraft.getInstance().setScreen(new Lens(parent)); }
@@ -105,10 +111,10 @@ public final class ClientHubObservatory {
         var mc=Minecraft.getInstance();
         if (!e.isUseItem() || mc.screen!=null || !HubOrbitLift.station(mc.level) || !nearby()) return;
         var eye=mc.player.getEyePosition();
-        var hit=PANEL.clip(eye,eye.add(mc.player.getLookAngle().scale(10))).orElse(null);
-        if (hit==null || mc.player.pick(hit.distanceTo(eye),1,false).getType()!=HitResult.Type.MISS
+        double range=display().hit(eye,mc.player.getLookAngle(),10);
+        if (!Double.isFinite(range) || mc.player.pick(range,1,false).getType()!=HitResult.Type.MISS
                 || mc.hitResult!=null && mc.hitResult.getType()==HitResult.Type.ENTITY
-                && mc.hitResult.getLocation().distanceToSqr(eye)<eye.distanceToSqr(hit)) return;
+                && mc.hitResult.getLocation().distanceToSqr(eye)<range*range) return;
         e.setSwingHand(false);
         e.setCanceled(true);
         open=true;
@@ -130,8 +136,9 @@ public final class ClientHubObservatory {
         if (e.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES ||
                 !HubOrbitLift.station(Minecraft.getInstance().level)) return;
         var eye=e.getCamera().getPosition();
-        if (PANEL.distanceToSqr(eye)>46*46 || !e.getFrustum().isVisible(PANEL)) return;
-        ClientHubBoard.worldPanel(e,PANEL,1/72f,CONSOLE);
+        var panel=display();
+        if (panel.distance(eye)>46*46 || !e.getFrustum().isVisible(panel.bounds)) return;
+        ClientHubBoard.worldPanel(e,panel,CONSOLE);
     }
 
     private static final ClientHubPanel CONSOLE=new ClientHubPanel() {
@@ -174,7 +181,8 @@ public final class ClientHubObservatory {
         }
         @Override public boolean isPauseScreen() { return false; }
         @Override protected void init() {
-            scale=min((width-10f)/W,(height-10f)/H);
+            scale=s.fromWall?ClientHubDisplay.inspectorScale(width,height,W,H)
+                    :min((width-10f)/W,(height-10f)/H);
             x=(width-W*scale)/2; y=(height-H*scale)/2;
         }
         private void update() {
@@ -203,7 +211,8 @@ public final class ClientHubObservatory {
         }
         @Override public void tick() {
             if (minecraft.player==null || !HubOrbitLift.station(minecraft.level) ||
-                    (!s.fromWall && !nearby()) || s.fromWall && minecraft.player.distanceToSqr(20.5,115,27.5)>25*25) {
+                    (!s.fromWall && !nearby()) || s.fromWall && minecraft.player.position().distanceToSqr(
+                            ClientHubBoards.center(HubStationBoard.HELIOS))>32*32) {
                 minecraft.setScreen(null);
                 return;
             }

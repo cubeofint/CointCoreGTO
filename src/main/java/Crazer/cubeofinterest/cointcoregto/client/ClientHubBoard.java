@@ -4,6 +4,7 @@ import Crazer.cubeofinterest.cointcoregto.HubEchoClock;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import Crazer.cubeofinterest.cointcoregto.HubRoster;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -73,6 +74,7 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
 
     @SubscribeEvent public static void commands(RegisterClientCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("stationboard")
+                .then(Commands.literal("edit").executes(ctx->ClientHubBoards.edit()))
                 .then(Commands.literal("demo").executes(ctx->mode(true)))
                 .then(Commands.literal("live").executes(ctx->mode(false))));
     }
@@ -97,7 +99,8 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
         if (!HubOrbitLift.station(mc.level)) return;
         var eye=event.getCamera().getPosition();
         ClientHubDestination.render(event,mc.level,eye);
-        if (BOUNDS.distanceToSqr(eye)>56*56 || !event.getFrustum().isVisible(BOUNDS)) return;
+        var display=ClientHubBoards.display(HubStationBoard.ARRIVALS,BOUNDS,UNIT);
+        if (display.distance(eye)>56*56 || !event.getFrustum().isVisible(display.bounds)) return;
         long now=Util.getMillis();
         if (origin!=null && (origin!=ClientHub.connection() || !origin.isConnected())) clear();
         if (preview>=0 && now-preview>=DEMO_MS) { preview=-1; refresh=0; }
@@ -109,16 +112,16 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
             refresh=now+100;
         }
         if (art==null) art=new ClientHubBoard();
-        art.plane.set(ClientHubDisplay.plane(event.getPoseStack().last().pose(),BOUNDS,eye,UNIT));
+        art.plane.set(display.plane(event.getPoseStack().last().pose(),eye));
         art.interference=preview<0 ? ClientHubEcho.age(HubEchoClock.Event.BOARD,event.getPartialTick()) : -1;
         art.coordinates=ClientHubArrival.stage()>=5;
         art.draw(current,now,null,0,0);
     }
 
-    static void worldPanel(RenderLevelStageEvent event,AABB bounds, float unit,ClientHubPanel panel) {
+    static void worldPanel(RenderLevelStageEvent event,ClientHubDisplay display,ClientHubPanel panel) {
         if (art==null) art=new ClientHubBoard();
-        art.plane.set(ClientHubDisplay.plane(event.getPoseStack().last().pose(),bounds,event.getCamera().getPosition(),unit));
-        art.draw(null,0,panel,(float)bounds.getXsize()/unit,(float)bounds.getYsize()/unit);
+        art.plane.set(display.plane(event.getPoseStack().last().pose(),event.getCamera().getPosition()));
+        art.draw(null,0,panel,display.width,display.height);
     }
 
     static void panel(Matrix4f plane,ClientHubPanel panel) {

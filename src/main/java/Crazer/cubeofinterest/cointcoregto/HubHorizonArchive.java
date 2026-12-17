@@ -205,11 +205,13 @@ final class HubHorizonArchive extends SavedData {
         if (changed) sent=new Projection(center,turns,layout,owned);
         boolean push=changed || tick%80==0;
         var visitors=new ArrayList<net.minecraft.server.level.ServerPlayer>();
+        var boards=tick%40==0?HubStationBoardData.get(level):null;
         if (push || tick%40==0) for (var player:level.players()) {
             if (!HubHorizonNetwork.supported(player)) continue;
             if (push && sent!=null && player.distanceToSqr(center.getX(),center.getY()+30,center.getZ())<180*180)
                 HubHorizonNetwork.send(player,sent);
-            if (tick%40==0 && player.distanceToSqr(0,FLOOR,WALL_Z)<96*96) visitors.add(player);
+            if (boards!=null && (boards.near(HubStationBoard.HELIOS,player.position(),96)
+                    || boards.near(HubStationBoard.MEMORIAL,player.position(),96))) visitors.add(player);
         }
         if (current!=null && current==active && (n==PHASES || !visitors.isEmpty())
                 && (tick>=nextPoll || n==PHASES)) {

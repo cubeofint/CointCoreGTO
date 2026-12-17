@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard.Pose;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -8,6 +10,42 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientHubDisplayTest {
+    @Test void archivesKeepMarginsAtEveryGuiScale() {
+        for (int[] dim:new int[][]{{1887,1005},{683,384},{480,270},{320,240},{1280,350}}) {
+            float s=ClientHubDisplay.inspectorScale(dim[0],dim[1],448,238);
+            assertTrue(s*448<=dim[0]*.75 && s*238<=dim[1]*.75);
+            assertEquals(.74,Math.max(s*448/dim[0],s*238/dim[1]),.001);
+        }
+    }
+
+    @Test void rotatedHitAndRenderShareTheSameCenterOnEitherSide() {
+        var id=ClientHubDestination.DEEP;
+        var view=new ClientHubDisplay(id.panel,ClientHubDestination.UNIT,new Pose(24,7,-500,150,90));
+        assertTrue(view.bounds.getXsize()<.1);
+        assertEquals(30,view.bounds.getZsize(),.001);
+        assertEquals(0,view.center.distanceTo(new Pose(24,7,-500,150,90).move(HubStationBoard.EXPERT.center)),1e-4);
+        for (int side : new int[]{1,-1}) {
+            var eye=view.center.add(8*side,0,0);
+            assertEquals(7.96,view.hit(eye,new Vec3(-side,0,0),10),.001);
+            assertFalse(Double.isFinite(view.hit(eye,new Vec3(0,0,side),10)));
+            var matrix=view.plane(new Matrix4f(),eye);
+            var p=matrix.transformPosition(new Vector3f(270,70,0));
+            assertEquals(-side*7.96,p.x,.001);
+            assertEquals(0,p.z,.001);
+            assertEquals(0,p.y,.001);
+        }
+    }
+
+    @Test void trailMovesToAnOpenTileByTheRelocatedArchive() {
+        // The original X coordinate here would put the archive over the void, east of the bridge.
+        assertEquals(-1,ClientHubRoute.destination(ClientHubRoute.Target.HELIOS,new Pose(0,0,400,125,0)));
+        var offset=new Pose(-200,0,400,125,0);
+        int goal=ClientHubRoute.destination(ClientHubRoute.Target.HELIOS,offset);
+        assertTrue(ClientHubRoute.walkable(goal));
+        assertTrue(Math.hypot(ClientHubRoute.x(goal),ClientHubRoute.z(goal)-67)<=8);
+        assertNotNull(new ClientHubRoute().find(ClientHubRoute.cell(0,136),goal));
+    }
+
     @Test void bothSidesOfTheDepartureBoardsAreUprightAndClearOfTheCabinRoof() {
         for (var destination : ClientHubDestination.values()) {
             var box = destination.panel;

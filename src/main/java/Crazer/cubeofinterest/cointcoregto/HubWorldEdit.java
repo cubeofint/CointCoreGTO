@@ -37,7 +37,8 @@ public final class HubWorldEdit {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void start(ServerStartedEvent event) {
-        if (!HubService.isLobby(event.getServer()) || !ModList.get().isLoaded("worldedit")) return;
+        if (!ModList.get().isLoaded("worldedit") || !HubService.isLobby(event.getServer())
+                && !HubOrbitLift.station(event.getServer().overworld())) return;
         var logger = LogManager.getLogger("CointCoreGTO:Hub");
         try {
             Class<?> forge = Class.forName("com.sk89q.worldedit.forge.ForgeWorldEdit");
@@ -48,10 +49,13 @@ public final class HubWorldEdit {
             Object wrapper = Proxy.newProxyInstance(provider.getClassLoader(), new Class<?>[]{provider},
                     (proxy, method, args) -> {
                         if (method.getName().equals("hasPermission") && args[0] instanceof ServerPlayer player
-                                && args[1] instanceof String permission && !player.hasPermissions(2)
-                                && HubService.hasEvents(player)) {
-                            // The vanilla provider can give every permission in creative mode.
-                            return allows(HubService.isLobby(player.server), true, permission);
+                                && args[1] instanceof String permission) {
+                            if (HubOrbitLift.station(player.level())) {
+                                if (!HubProtection.stationBuilder(player)) return false;
+                                if (!HubProtection.stationOperator(player)) return allows(true,true,permission);
+                            } else if (!player.hasPermissions(2) && HubService.hasEvents(player)) {
+                                return allows(HubService.isLobby(player.server), true, permission);
+                            }
                         }
                         try {
                             return method.invoke(original, args);

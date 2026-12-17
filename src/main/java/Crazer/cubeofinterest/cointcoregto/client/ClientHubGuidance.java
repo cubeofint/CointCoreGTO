@@ -13,9 +13,17 @@ final class ClientHubGuidance {
     private final ClientHubRoute graph=new ClientHubRoute();
     private Path path;
     private int start,end,retry;
+    private int goal;
     private Status status=Status.WAIT;
 
-    ClientHubGuidance(Target target) { this.target=target; }
+    ClientHubGuidance(Target target) { this.target=target; goal=cell(target.x,target.z); }
+    void destination(int point) {
+        if (point==goal) return;
+        goal=point;
+        graph.reset();
+        path=null;
+        retry=0;
+    }
     Path path() { return path; }
     int start() { return start; }
     int end() { return end; }
@@ -32,7 +40,7 @@ final class ClientHubGuidance {
         if (retry>0) { retry--; return status; }
         int index=path==null?-1:path.locate(start,here);
         if (index<0) {
-            path=graph.find(here,target);
+            path=graph.find(here,goal);
             if (path==null) {
                 graph.reset();
                 retry=12;

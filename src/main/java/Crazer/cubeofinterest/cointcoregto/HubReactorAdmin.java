@@ -29,11 +29,15 @@ final class HubReactorAdmin {
     private final Map<ServerPlayer,Session> sessions=new HashMap<>();
 
     static boolean allowed(ServerPlayer player) {
+        return allowed(player,PERMISSION);
+    }
+
+    static boolean allowed(ServerPlayer player,String permission) {
         if (player.hasPermissions(3)) return true;
         try {
             var adapter=LuckPermsProvider.get().getPlayerAdapter(ServerPlayer.class);
             return adapter.getUser(player).getCachedData().getPermissionData(adapter.getQueryOptions(player))
-                    .checkPermission(PERMISSION).asBoolean();
+                    .checkPermission(permission).asBoolean();
         } catch (RuntimeException | LinkageError unavailable) {
             // The lite hub has no LP. Do not fall back to an OP 2 check here.
             return false;

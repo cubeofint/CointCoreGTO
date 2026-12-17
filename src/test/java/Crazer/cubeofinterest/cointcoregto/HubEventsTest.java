@@ -5,6 +5,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HubEventsTest {
+    @Test void onlyOperatorsAndEventsStaffCanBuildOnTheStation() {
+        assertFalse(HubProtection.stationBuilder(false,false,false));
+        assertTrue(HubProtection.stationBuilder(true,false,false));
+        assertTrue(HubProtection.stationBuilder(false,true,false));
+        assertFalse(HubProtection.stationBuilder(true,true,true));
+    }
+
     @Test
     void paidPassCannotExtendBuildingRightsAndEventsCannotGrantReservedSlots() {
         var pass = new HubStore.ExpertGrant(1000, 1000);

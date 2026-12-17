@@ -112,7 +112,8 @@ public final class HubObservatoryNetwork {
     private static boolean present(ServerPlayer p) {
         return p.isAlive() && !p.isSpectator() && !p.isPassenger() && !p.hasDisconnected()
                 && p.level()==p.server.overworld() && HubOrbitLift.station(p.level())
-                && atDesk(p.getX(),p.getY(),p.getZ());
+                && HubStationBoard.atDesk(HubStationBoardData.get(p.serverLevel()).pose(HubStationBoard.OBSERVATORY),
+                        p.getX(),p.getY(),p.getZ());
     }
 
     private static final class Session {
@@ -187,11 +188,12 @@ public final class HubObservatoryNetwork {
             }
             if (!update && sessions.isEmpty()) return;
             List<Shot> shots=data==null?List.of():data.shots();
+            var boards=HubStationBoardData.get(level);
             for (var p:level.players()) {
                 var s=sessions.get(p);
                 if (!update && s==null) continue;
-                if (p.distanceToSqr(X,DECK+2,DESK)>64*64 &&
-                        p.distanceToSqr(HubHorizon.WALL_X+.5,DECK+3,HubHorizon.WALL_Z+.5)>26*26) continue;
+                if (!boards.near(HubStationBoard.OBSERVATORY,p.position(),64) &&
+                        !boards.near(HubStationBoard.HELIOS,p.position(),34)) continue;
                 if (p.connection==null || !CHANNEL.isRemotePresent(p.connection.connection)) continue;
                 CHANNEL.send(PacketDistributor.PLAYER.with(()->p),new View(stage,motor,shots,
                         s==null?0:s.progress.elapsed(tick)));

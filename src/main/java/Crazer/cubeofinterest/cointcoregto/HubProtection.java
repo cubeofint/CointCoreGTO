@@ -4,14 +4,17 @@ import Crazer.cubeofinterest.cointcoregto.cards.CardTableRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Abilities;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
@@ -21,6 +24,9 @@ import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
+import net.minecraftforge.event.level.PistonEvent;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -46,8 +52,35 @@ public final class HubProtection {
     }
 
     private static boolean guest(ServerPlayer player) {
-        return HubService.isLobby(player.server) && !player.hasPermissions(2)
+        if (!HubService.isLobby(player.server)) return false;
+        if (station(player.level())) return !stationBuilder(player);
+        return !player.hasPermissions(2)
                 && !HubService.hasEvents(player) && !buildPermission.test(player);
+    }
+
+    // The map stays protected even during startup or loss of the hub session. Do not rely on
+    // adventure mode, a general build permission, or WorldEdit's creative-mode fallback here.
+    static boolean stationOperator(ServerPlayer player) {
+        return player.server.isDedicatedServer()
+                ? player.server.getPlayerList().getOps().get(player.getGameProfile())!=null
+                : player.hasPermissions(2);
+    }
+
+    static boolean stationBuilder(boolean operator,boolean events,boolean fake) {
+        return !fake && (operator || events);
+    }
+
+    static boolean stationBuilder(ServerPlayer player) {
+        return stationBuilder(stationOperator(player),HubService.hasEvents(player),player instanceof FakePlayer);
+    }
+
+    private static boolean station(LevelAccessor level) {
+        return level instanceof ServerLevel server && HubOrbitLift.station(server);
+    }
+
+    private static boolean denyEdit(LevelAccessor level,Entity actor) {
+        if (station(level)) return !(actor instanceof ServerPlayer player) || !stationBuilder(player);
+        return actor instanceof ServerPlayer player && guest(player);
     }
 
     static boolean hasComfort(ServerPlayer player) {
@@ -278,23 +311,45 @@ public final class HubProtection {
         player.containerMenu.broadcastChanges();
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
+    public static void leftClick(PlayerInteractEvent.LeftClickBlock event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || !station(event.getLevel())
+                || stationBuilder(player)) return;
+        event.setCanceled(true);
+        var pos=event.getPos();
+        if (player.connection!=null && player.canReach(pos,1.5) && event.getLevel().hasChunkAt(pos))
+            player.connection.send(new ClientboundBlockUpdatePacket(event.getLevel(),pos));
+    }
+
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void breakBlock(BlockEvent.BreakEvent event) {
-        if (event.getPlayer() instanceof ServerPlayer player && guest(player)
+        if (denyEdit(event.getLevel(),event.getPlayer())
                 || HubResonanceWorld.protectedAt(event.getLevel(), event.getPos())) event.setCanceled(true);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void placeBlock(BlockEvent.EntityPlaceEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && guest(player)
+        if (denyEdit(event.getLevel(),event.getEntity())
                 || HubResonanceWorld.protectedAt(event.getLevel(), event.getPos())
                 || event instanceof BlockEvent.EntityMultiPlaceEvent multi && multi.getReplacedBlockSnapshots().stream()
                 .anyMatch(snapshot -> HubResonanceWorld.protectedAt(event.getLevel(), snapshot.getPos()))) event.setCanceled(true);
     }
 
+    @SubscribeEvent public static void explosion(ExplosionEvent.Detonate event) {
+        if (station(event.getLevel())) event.getAffectedBlocks().clear();
+    }
+
+    @SubscribeEvent public static void piston(PistonEvent.Pre event) {
+        if (station(event.getLevel())) event.setCanceled(true);
+    }
+
+    @SubscribeEvent public static void trample(BlockEvent.FarmlandTrampleEvent event) {
+        if (station(event.getLevel()) && denyEdit(event.getLevel(),event.getEntity())) event.setCanceled(true);
+    }
+
     @SubscribeEvent
     public static void useBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || !guest(player)) return;
+        if (!(event.getEntity() instanceof ServerPlayer player) || !denyEdit(event.getLevel(),player)) return;
         var state = event.getLevel().getBlockState(event.getPos());
         if (state.is(CardTableRegistry.TABLE.get()) || state.is(BlockTags.BUTTONS)) event.setUseItem(Event.Result.DENY);
         else event.setCanceled(true);
@@ -302,12 +357,12 @@ public final class HubProtection {
 
     @SubscribeEvent
     public static void useItem(PlayerInteractEvent.RightClickItem event) {
-        if (event.getEntity() instanceof ServerPlayer player && guest(player)) event.setCanceled(true);
+        if (event.getEntity() instanceof ServerPlayer player && denyEdit(event.getLevel(),player)) event.setCanceled(true);
     }
 
     @SubscribeEvent
     public static void attack(AttackEntityEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && guest(player)) event.setCanceled(true);
+        if (event.getEntity() instanceof ServerPlayer player && denyEdit(player.level(),player)) event.setCanceled(true);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
