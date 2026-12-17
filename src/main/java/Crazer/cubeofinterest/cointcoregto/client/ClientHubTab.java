@@ -56,6 +56,7 @@ public final class ClientHubTab {
 
     public static void receive(Connection connection, HubRoster roster) {
         if (connection != ClientHub.connection()) return;
+        ClientHub.updateGround(connection, roster);
         origin = connection;
         received = System.nanoTime();
         nodes = roster.ordered(ClientHubLogin.profileNode());

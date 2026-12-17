@@ -26,7 +26,7 @@ import static org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL;
 import static org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LOD;
 import static org.lwjgl.opengl.GL14.GL_TEXTURE_LOD_BIAS;
 
-/** The lift globes use spherical maps of the same terrain as the Horizon sky. */
+/** The lift and the overworld sky share the same spherical terrain, sunlight and dust belts. */
 final class ClientHubLiftPlanet {
     private static final ResourceLocation NORMAL = ResourceLocation.tryParse("cointcoregto:textures/horizon/lift_normal.png");
     private static final ResourceLocation EXPERT = ResourceLocation.tryParse("cointcoregto:textures/horizon/lift_expert.png");
@@ -111,15 +111,41 @@ final class ClientHubLiftPlanet {
         }
     }
 
+    static void bindFiltered(ResourceLocation id) {
+        var textures = Minecraft.getInstance().getTextureManager();
+        if (textures.getTexture(id, null) == null) textures.register(id, new GlobeTexture(id));
+        RenderSystem.setShaderTexture(0, id);
+    }
+
+    private static Matrix4f surface(Grid grid, BufferBuilder out, Matrix4f matrix, boolean expert, float turns) {
+        RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+        bindFiltered(expert ? EXPERT : NORMAL);
+        var frame = new Matrix4f(matrix).rotateZ(expert ? .37f : -.16f)
+                .rotateX(expert ? ClientHubSky.RING_TILT : .07f);
+        out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+        grid.surface(out, frame, turns - (int)turns, expert);
+        BufferUploader.drawWithShader(out.end());
+        return frame;
+    }
+
+    static void sky(Matrix4f matrix, boolean expert, float turns) {
+        var out = Tesselator.getInstance().getBuilder();
+        RenderSystem.enableCull();
+        var frame = surface(NEAR, out, matrix, expert, turns);
+        RenderSystem.disableCull();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        atmosphere(NEAR, out, new Matrix4f(matrix).rotateX((float)Math.PI/2), ClientHubSky.PLANET_RADIUS, expert);
+        if (expert) SkyRings.draw(out, frame);
+        BufferUploader.drawWithShader(out.end());
+    }
+
     static void draw(PoseStack pose, boolean expert, float seconds, float ride, float boarding, float height,
                      double dx, double dy, double dz) {
         float distance = (float)Math.sqrt(dx*dx + dy*dy + dz*dz);
         float radius = 1.08f * (1 - .34f*boarding);
         if (distance <= radius) return;
         var grid = distance < 15 ? NEAR : FAR;
-        var id = expert ? EXPERT : NORMAL;
-        var textures = Minecraft.getInstance().getTextureManager();
-        if (textures.getTexture(id, null) == null) textures.register(id, new GlobeTexture(id));
 
         var out = Tesselator.getInstance().getBuilder();
         var previousShader = RenderSystem.getShader();
@@ -135,14 +161,8 @@ final class ClientHubLiftPlanet {
             RenderSystem.depthMask(true);
             RenderSystem.disableBlend();
             RenderSystem.setShaderColor(1,1,1,1);
-            RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-            RenderSystem.setShaderTexture(0, id);
-            var tilt = new Quaternionf().rotationZ(expert ? .37f : -.16f).rotateX(expert ? .47f : .07f);
-            var frame = new Matrix4f(pose.last().pose()).rotate(tilt);
             float turns = seconds / (expert ? 30f : 24f) + .35f*ride*ride;
-            out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-            grid.surface(out, frame, turns - (int)turns, expert);
-            BufferUploader.drawWithShader(out.end());
+            var frame = surface(grid, out, pose.last().pose(), expert, turns);
 
             // Keep the planet's depth, so the far side of the rings disappears behind it.
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
@@ -185,19 +205,68 @@ final class ClientHubLiftPlanet {
     }
 
     // Narrow bright edges, fine dust and a gap between the two outer belts.
-    private static void rings(Grid g, BufferBuilder out, Matrix4f m) {
-        g.band(out,m,1.21f,0,0x00ff8817,1.25f,0,0x80ffc45c);
-        g.band(out,m,1.25f,0,0xffffda85,1.278f,0,0xc0ff9328);
-        g.band(out,m,1.278f,0,0x72e38924,1.37f,0,0x12ffbd41);
-        g.band(out,m,1.33f,0,0x9dffbd4e,1.34f,0,0x5dcc631b);
-        g.band(out,m,1.375f,0,0x53ff960e,1.41f,0,0xf5ffd278);
-        g.band(out,m,1.41f,0,0xffffe39b,1.45f,0,0xa0ff9918);
-        g.band(out,m,1.46f,0,0x52ff8917,1.59f,0,0x93f69423);
-        g.band(out,m,1.59f,0,0xc3ffc260,1.67f,0,0x36ff971d);
-        g.band(out,m,1.68f,0,0xe3ffbb4a,1.71f,0,0x3cfb720f);
-        g.band(out,m,1.83f,0,0x81ff9420,1.905f,0,0x5affc458);
-        g.band(out,m,1.905f,0,0xebffd779,1.94f,0,0xaeff9425);
-        g.band(out,m,1.95f,0,0x65fe8411,2.025f,0,0x39ffbf56);
-        g.band(out,m,2.03f,0,0x98ffbb43,2.05f,0,0x4ffd8518);
+    private static final Belt[] BELTS = {
+            new Belt(1.21f, 0x00ff8817, 1.25f, 0x80ffc45c),
+            new Belt(1.25f, 0xffffda85, 1.278f, 0xc0ff9328),
+            new Belt(1.278f, 0x72e38924, 1.37f, 0x12ffbd41),
+            new Belt(1.33f, 0x9dffbd4e, 1.34f, 0x5dcc631b),
+            new Belt(1.375f, 0x53ff960e, 1.41f, 0xf5ffd278),
+            new Belt(1.41f, 0xffffe39b, 1.45f, 0xa0ff9918),
+            new Belt(1.46f, 0x52ff8917, 1.59f, 0x93f69423),
+            new Belt(1.59f, 0xc3ffc260, 1.67f, 0x36ff971d),
+            new Belt(1.68f, 0xe3ffbb4a, 1.71f, 0x3cfb720f),
+            new Belt(1.83f, 0x81ff9420, 1.905f, 0x5affc458),
+            new Belt(1.905f, 0xebffd779, 1.94f, 0xaeff9425),
+            new Belt(1.95f, 0x65fe8411, 2.025f, 0x39ffbf56),
+            new Belt(2.03f, 0x98ffbb43, 2.05f, 0x4ffd8518)
+    };
+
+    private record Belt(float inner, int innerColor, float outer, int outerColor) {}
+
+    private static void rings(Grid grid, BufferBuilder out, Matrix4f frame) {
+        for (var belt : BELTS)
+            grid.band(out, frame, belt.inner, 0, belt.innerColor, belt.outer, 0, belt.outerColor);
+    }
+
+    // The sky is rendered before terrain, so it must never leave the sphere in the depth buffer.
+    // The distant observer has a fixed angle to the rings; pre-clip their hidden arcs once.
+    private record Arc(float x, float z, int color) {
+        static Arc point(float radius, int color, int index) {
+            double start = ClientHubSky.arcStart(radius);
+            double angle = start + (Math.PI - 2*start) * index / NEAR.count;
+            return new Arc((float)Math.cos(angle)*radius, (float)Math.sin(angle)*radius, color);
+        }
+
+        void emit(BufferBuilder out, Matrix4f frame) {
+            out.vertex(frame, x, 0, z).color(color).endVertex();
+        }
+    }
+
+    private static final class SkyRings {
+        static final Arc[] QUADS = make();
+
+        private static Arc[] make() {
+            Arc[] points = new Arc[BELTS.length * NEAR.count * 4];
+            int n = 0;
+            for (var b : BELTS) {
+                var inner = Arc.point(b.inner, b.innerColor, 0);
+                var outer = Arc.point(b.outer, b.outerColor, 0);
+                for (int i = 1; i <= NEAR.count; i++) {
+                    var nextInner = Arc.point(b.inner, b.innerColor, i);
+                    var nextOuter = Arc.point(b.outer, b.outerColor, i);
+                    points[n++] = inner;
+                    points[n++] = nextInner;
+                    points[n++] = nextOuter;
+                    points[n++] = outer;
+                    inner = nextInner;
+                    outer = nextOuter;
+                }
+            }
+            return points;
+        }
+
+        static void draw(BufferBuilder out, Matrix4f frame) {
+            for (var point : QUADS) point.emit(out, frame);
+        }
     }
 }

@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubNetwork.Entry;
+import Crazer.cubeofinterest.cointcoregto.HubRoster;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -20,6 +21,7 @@ import java.util.List;
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class ClientHub {
     private static Connection enabled;
+    private static ClientHubSky ground = ClientHubSky.NONE;
     private static Screen menuOrigin;
 
     private ClientHub() {}
@@ -28,11 +30,22 @@ public final class ClientHub {
         if (connection() != connection) return;
         enabled = connection;
         String profile = ClientHubLogin.profileNode();
+        ground = HubNetwork.isLobby(connection) ? ClientHubSky.NONE : ClientHubSky.node(profile);
         if (!profile.isEmpty() && HubNetwork.hasDirectory(connection)) HubNetwork.selectProfile(profile);
     }
 
     public static boolean available() {
         return enabled != null && enabled.isConnected() && enabled == connection();
+    }
+
+    static void updateGround(Connection connection, HubRoster roster) {
+        var player = Minecraft.getInstance().player;
+        if (connection == enabled && player != null && !HubNetwork.isLobby(connection))
+            ground = ClientHubSky.resolve(roster, player.getUUID(), ground);
+    }
+
+    static ClientHubSky ground() {
+        return available() ? ground : ClientHubSky.NONE;
     }
 
     public static void open(Connection connection, List<Entry> entries, boolean travel) {
@@ -86,6 +99,7 @@ public final class ClientHub {
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         enabled = null;
+        ground = ClientHubSky.NONE;
         menuOrigin = null;
     }
 }
