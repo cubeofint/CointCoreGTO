@@ -41,6 +41,7 @@ public final class ClientHubPower {
     }
 
     static Frame frame() { return current; }
+    static Frame liveFrame(long now) { return clock.liveAt(now); }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         clock = new ClientHubCircuits();

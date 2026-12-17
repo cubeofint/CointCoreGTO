@@ -19,6 +19,7 @@ final class ClientLogisticsBuild {
             GREEN=0xff65ebbf,EDGE=0xff27415e,CARD=0xff101f36;
     private static final int[] IDLE={-1,-1,-1,-1};
     private final ClientLogisticsReactor model=new ClientLogisticsReactor();
+    final ClientLogisticsStation station=new ClientLogisticsStation();
     private HubReactorBuildView view;
     private BitSet installed;
     private final int[] drones=new int[4];
@@ -35,6 +36,7 @@ final class ClientLogisticsBuild {
         canvas=w-wide-8;
         right=x+canvas+8;
         controls=y+h-20;
+        station.layout(x,y,w,h);
     }
 
     void open(long now) {
@@ -45,6 +47,7 @@ final class ClientLogisticsBuild {
 
     void close() {
         model.close();
+        station.clear();
         view=null;
         installed=null;
     }
@@ -62,6 +65,9 @@ final class ClientLogisticsBuild {
     }
 
     private long age(long now) { return ageAtReceipt+Math.max(0,now-received); }
+    void renderStation(ClientHubLogistics ui,GuiGraphics g,int mx,int my,long now) {
+        station.render(ui,g,mx,my,now,view,live(now),connecting(now),age(now));
+    }
     boolean live(long now) { return !unavailable && view!=null && now-received<=4500 && age(now)<14_000; }
     boolean connecting(long now) { return !unavailable && view==null && now-opened<5000; }
     private boolean site() { return view!=null && !view.parts().isEmpty(); }

@@ -1,9 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderType;
-import org.joml.Matrix4f;
 
 import static java.lang.Math.*;
 
@@ -11,15 +8,11 @@ import static java.lang.Math.*;
 final class ClientLogisticsMap {
     private static final int AQUA=0xff52ede4, AMBER=0xffffb24f;
     private final ClientHubReactorAtlas art;
-    private final VertexConsumer out;
-    private final Matrix4f pose;
     private final float time;
 
     private ClientLogisticsMap(GuiGraphics g,float time) {
         this.time=time;
         art=new ClientHubReactorAtlas(g,0,time,false);
-        out=g.bufferSource().getBuffer(RenderType.gui());
-        pose=g.pose().last().pose();
     }
 
     static void draw(GuiGraphics g,int x,int y,int w,int h,long millis,float normal,float expert,int selected) {
@@ -197,11 +190,6 @@ final class ClientLogisticsMap {
     }
 
     private void line(float ax,float ay,float bx,float by,float width,int color) {
-        float scale=width*.5f/(float)max(.0001,hypot(bx-ax,by-ay));
-        float dx=(ay-by)*scale, dy=(bx-ax)*scale;
-        out.vertex(pose,ax-dx,ay-dy,0).color(color).endVertex();
-        out.vertex(pose,ax+dx,ay+dy,0).color(color).endVertex();
-        out.vertex(pose,bx+dx,by+dy,0).color(color).endVertex();
-        out.vertex(pose,bx-dx,by-dy,0).color(color).endVertex();
+        art.line(ax,ay,bx,by,width,color);
     }
 }

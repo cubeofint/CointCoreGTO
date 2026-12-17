@@ -96,6 +96,10 @@ final class ClientHubCircuits {
             int launch = age - (preview == 10 ? STEP*9 : 0);
             return new Frame(launch >= HubReactorLaunch.DURATION ? 9 : 8,8,age,launch);
         }
+        return liveAt(now);
+    }
+
+    Frame liveAt(long now) {
         if (live.circuits()<0) return Frame.OFF;
         int launch = live.ignitionMs() < 0 ? -1 : (int)min(HubReactorLaunch.DURATION,now-ignition);
         return new Frame(live.circuits(),previous,(int)min(TIMEOUT,now-changed),launch);

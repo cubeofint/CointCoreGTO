@@ -1,6 +1,10 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubReactorDispatchNetwork;
+import Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.Cargo;
+import Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.Panel;
+import Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.Phase;
+import Crazer.cubeofinterest.cointcoregto.client.ClientLogisticsTabs.Page;
 import Crazer.cubeofinterest.cointcoregto.HubReactorBuildNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
 import Crazer.cubeofinterest.cointcoregto.HubReactorReplay;
@@ -24,7 +28,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.*;
+import static Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.DROP;
+import static Crazer.cubeofinterest.cointcoregto.client.ClientLogisticsTabs.Page.*;
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactor.box;
 
 /** Read-only child of the current project window. The lobby is the sole source of motion. */
@@ -43,7 +48,9 @@ public final class ClientHubLogistics extends Screen {
     private int ticks,filter=-1,offset;
     private int x,y,w,h,mapW,mapH,table,stride,visible;
     private long selected,received;
-    private boolean build,buildSupported,history,historySupported,zenith,zenithSupported;
+    private boolean buildSupported,historySupported,zenithSupported;
+    private Page page=FREIGHT;
+    private List<ClientLogisticsTabs.Slot> tabs=List.of();
     private final ClientLogisticsBuild construction=new ClientLogisticsBuild();
     private final ClientLogisticsReplay replay;
     private final ClientLogisticsZenith zenithView;
@@ -59,7 +66,7 @@ public final class ClientHubLogistics extends Screen {
 
     public static void receive(Connection from,UUID token,Panel data) {
         var mc=Minecraft.getInstance();
-        if (mc.screen instanceof ClientHubLogistics s && !s.build && from==s.connection && from==ClientHub.connection()
+        if (mc.screen instanceof ClientHubLogistics s && s.page.dispatch() && from==s.connection && from==ClientHub.connection()
                 && from.isConnected() && s.window.equals(token)) {
             if (data==null) s.onClose();
             else s.update(data);
@@ -73,7 +80,7 @@ public final class ClientHubLogistics extends Screen {
     }
 
     public static void receiveBuild(Connection from,UUID token,HubReactorBuildView view,boolean onHub,long ageMs) {
-        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.build && !s.history
+        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.page.construction()
                 && from==s.connection && from==ClientHub.connection() && from.isConnected() && s.window.equals(token))
             s.updateBuild(view,onHub,ageMs);
     }
@@ -87,64 +94,51 @@ public final class ClientHubLogistics extends Screen {
         if (from==ClientHub.connection() && from.isConnected() && HubReactorReplayNetwork.supported(from)
                 && mc.screen instanceof ClientHubReactor parent && parent.acceptsReplay(from,window)) {
             var screen=new ClientHubLogistics(parent,from,window);
-            screen.build=screen.history=true;
+            screen.page=HISTORY;
             mc.setScreen(screen);
-            if (mc.screen==screen && screen.history) screen.replay.open(start);
+            if (mc.screen==screen && screen.page==HISTORY) screen.replay.open(start);
         }
     }
 
     public static void receiveReplay(Connection from,UUID window,int serial,List<HubReactorReplay.Summary> shifts,
                                      HubReactorReplay clip,boolean failed) {
-        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.history && from==s.connection
+        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.page==HISTORY && from==s.connection
                 && from==ClientHub.connection() && from.isConnected() && s.window.equals(window))
             s.replay.receive(serial,shifts,clip,failed);
     }
 
     public static void receiveZenith(Connection from,UUID window,int serial,HubReactorZenith.Panel panel) {
-        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.zenith && s.zenithSupported
+        if (Minecraft.getInstance().screen instanceof ClientHubLogistics s && s.page==ZENITH && s.zenithSupported
                 && from==s.connection && from==ClientHub.connection() && from.isConnected() && s.window.equals(window))
             s.zenithView.receive(serial,panel);
     }
 
-    void showZenith() {
-        if (!zenithSupported || zenith) return;
-        if (history) replay.close();
-        construction.close();
-        history=build=false;
-        zenith=true;
-        request();
-        zenithView.open();
-    }
+    void showZenith() { select(ZENITH); }
+    void showBuild(boolean enabled) { select(enabled ? BUILD : FREIGHT); }
 
-    private void showHistory(long start) {
-        if (!historySupported) return;
-        if (history) {
-            replay.back();
+    private void select(Page next) {
+        if (next==page) {
+            if (page==HISTORY) replay.back();
             return;
         }
-        if (zenith) zenithView.close();
-        zenith=false;
-        construction.close();
-        history=build=true;
+        if (next.construction() && !buildSupported || next==ZENITH && !zenithSupported ||
+                next==HISTORY && !historySupported) return;
+        if (page==HISTORY) replay.close();
+        if (page==ZENITH) zenithView.close();
+        // Both views use the same subscription and keep the player's 3D camera between switches.
+        boolean shared=page.construction() && next.construction();
+        if (page.construction() && !shared) construction.close();
+        page=next;
+        if (shared) return;
+        if (page.construction()) construction.open(Util.getMillis());
         request();
-        replay.open(start);
-    }
-
-    void showBuild(boolean enabled) {
-        if (build==enabled && !history && !zenith || enabled && !buildSupported) return;
-        if (zenith) zenithView.close();
-        zenith=false;
-        if (history) replay.close();
-        history=false;
-        build=enabled;
-        if (build) construction.open(Util.getMillis());
-        else construction.close();
-        request();
+        if (page==HISTORY) replay.open(0);
+        if (page==ZENITH) zenithView.open();
     }
 
     private void request() {
-        if (history) HubReactorReplayNetwork.keep(window);
-        else if (build) HubReactorBuildNetwork.request(window);
+        if (page==HISTORY) HubReactorReplayNetwork.keep(window);
+        else if (page.construction()) HubReactorBuildNetwork.request(window);
         else HubReactorDispatchNetwork.request(window);
     }
 
@@ -169,14 +163,12 @@ public final class ClientHubLogistics extends Screen {
         stride=available/visible;
         scroll(0);
         buildSupported=HubReactorBuildNetwork.supported(connection);
-        if (!buildSupported) build=false;
         historySupported=buildSupported && HubReactorReplayNetwork.supported(connection);
-        if (!historySupported) history=false;
         zenithSupported=buildSupported && HubReactorZenithNetwork.supported(connection);
-        if (!zenithSupported && zenith) {
-            zenithView.close();
-            zenith=false;
-        }
+        if (page==ZENITH && !zenithSupported) { zenithView.close(); page=FREIGHT; }
+        if (page==HISTORY && !historySupported) { replay.close(); page=FREIGHT; }
+        if (page.construction() && !buildSupported) { construction.close(); page=FREIGHT; }
+        tabs=buildSupported?ClientLogisticsTabs.layout(w,historySupported,zenithSupported):List.of();
         construction.layout(x,y,w,h);
         replay.layout(x+10,y+34,w-20,h-44);
         zenithView.layout(x+10,y+34,w-20,h-44);
@@ -186,9 +178,9 @@ public final class ClientHubLogistics extends Screen {
     @Override public boolean isPauseScreen() { return false; }
     @Override public void removed() { construction.close(); replay.close(); zenithView.close(); super.removed(); }
     @Override public void onClose() {
-        if (history) {
+        if (page==HISTORY) {
             if (!replay.back()) showBuild(true);
-        } else if (zenith) {
+        } else if (page==ZENITH) {
             if (!zenithView.back()) showBuild(false);
         } else Minecraft.getInstance().setScreen(parent);
     }
@@ -197,8 +189,8 @@ public final class ClientHubLogistics extends Screen {
             Minecraft.getInstance().setScreen(null);
             return;
         }
-        if (++ticks%(history?100:10)==0) request();
-        if (zenith) zenithView.tick();
+        if (++ticks%(page==HISTORY?100:10)==0) request();
+        if (page==ZENITH) zenithView.tick();
     }
 
     private void scroll(int by) { offset=Math.max(0,Math.min(offset+by,rows.size()-visible)); }
@@ -209,14 +201,6 @@ public final class ClientHubLogistics extends Screen {
         filterRows();
     }
     private boolean compact() { return w<450; }
-    private boolean showTitle() { return w>=(historySupported?560:500); }
-    private int tabs() { return x+(showTitle()?154:35); }
-    private int freightWidth() { return zenithSupported && w<360?42:compact()?54:78; }
-    private int buildWidth() { return compact()?86:105; }
-    private int historyLeft() { return tabs()+freightWidth()+buildWidth()+6; }
-    private int historyWidth() { return zenithSupported && w<360?52:compact()?58:70; }
-    private int zenithLeft() { return historyLeft()+(historySupported?historyWidth()+3:0); }
-    private int zenithWidth() { return w<360?42:compact()?52:65; }
     private int cell() { return compact()?41:53; }
     private int chips() { return x+w-9-3*cell(); }
     private int up() { return chips()-(compact()?38:49); }
@@ -236,15 +220,13 @@ public final class ClientHubLogistics extends Screen {
         if (button!=0) return false;
         if (inside(mx,my,x+8,y+6,21,21)) { onClose(); return true; }
         if (inside(mx,my,x+w-29,y+6,21,21)) { Minecraft.getInstance().setScreen(null); return true; }
-        if (buildSupported) {
-            if (inside(mx,my,tabs(),y+6,freightWidth(),21)) { showBuild(false); return true; }
-            if (inside(mx,my,tabs()+freightWidth()+3,y+6,buildWidth(),21)) { showBuild(true); return true; }
-            if (historySupported && inside(mx,my,historyLeft(),y+6,historyWidth(),21)) { showHistory(0); return true; }
-            if (zenithSupported && inside(mx,my,zenithLeft(),y+6,zenithWidth(),21)) { showZenith(); return true; }
+        if (my>=y+6 && my<y+27) for (var tab:tabs) {
+            if (tab.contains(mx-x)) { select(tab.page()); return true; }
         }
-        if (zenith) return zenithView.click(mx,my);
-        if (history) return replay.click(mx,my);
-        if (build) return construction.click(mx,my,connection);
+        if (page==ZENITH) return zenithView.click(mx,my);
+        if (page==HISTORY) return replay.click(mx,my);
+        if (page==STATION) return construction.station.click(mx,my);
+        if (page==BUILD) return construction.click(mx,my,connection);
         if (inside(mx,my,chips(),table-23,cell()*3,18)) {
             selectFilter((int)(mx-chips())/cell()-1);
             return true;
@@ -264,25 +246,27 @@ public final class ClientHubLogistics extends Screen {
     }
     @Override public boolean mouseScrolled(double mx,double my,double delta) {
         if (delta==0) return false;
-        if (zenith) return zenithView.scroll(mx,my,delta);
-        if (history) return replay.scroll(mx,my,delta);
-        if (build) return construction.scroll(mx,my,delta);
+        if (page==ZENITH) return zenithView.scroll(mx,my,delta);
+        if (page==HISTORY) return replay.scroll(mx,my,delta);
+        if (page==STATION) return construction.station.scroll(mx,my,delta);
+        if (page==BUILD) return construction.scroll(mx,my,delta);
         scroll(delta>0?-1:1);
         return true;
     }
     @Override public boolean mouseDragged(double mx,double my,int button,double dx,double dy) {
-        if (history && button==0) return replay.drag(mx,my,dx,dy);
-        if (build && button==0) return construction.drag(mx,my,dx,dy);
+        if (page==HISTORY && button==0) return replay.drag(mx,my,dx,dy);
+        if (page==BUILD && button==0) return construction.drag(mx,my,dx,dy);
         return super.mouseDragged(mx,my,button,dx,dy);
     }
     @Override public boolean mouseReleased(double mx,double my,int button) {
-        if (history && button==0 && replay.release()) return true;
+        if (page==HISTORY && button==0 && replay.release()) return true;
         return super.mouseReleased(mx,my,button);
     }
     @Override public boolean keyPressed(int key,int scan,int mods) {
-        if (zenith) return zenithView.key(key) || super.keyPressed(key,scan,mods);
-        if (history && replay.key(key)) return true;
-        if (build) return super.keyPressed(key,scan,mods);
+        if (page==ZENITH) return zenithView.key(key) || super.keyPressed(key,scan,mods);
+        if (page==HISTORY && replay.key(key)) return true;
+        if (page==STATION && construction.station.key(key)) return true;
+        if (page!=FREIGHT) return super.keyPressed(key,scan,mods);
         if (key==265 || key==264) {
             int pos=offset;
             for (int i=0;i<rows.size();i++) if (rows.get(i).id()==selected) pos=i+(key==265?-1:1);
@@ -355,28 +339,26 @@ public final class ClientHubLogistics extends Screen {
         button(g,x+8,y+6,21,21,"‹",PAPER,inside(mx,my,x+8,y+6,21,21));
         button(g,x+w-29,y+6,21,21,"×",PAPER,inside(mx,my,x+w-29,y+6,21,21));
         String status=stale?"Нет обновлений":panel==null?"Соединение":live?"Хаб на связи":"Нет связи с хабом";
+        int tabEnd=x;
         if (buildSupported) {
-            if (showTitle()) text(g,"Диспетчерская",x+37,y+12,110,PAPER,0,true);
-            int l=tabs(),r=l+freightWidth()+3;
-            button(g,l,y+6,freightWidth(),21,compact()?"Грузы":"Поставки",build || zenith?MUTED:CYAN,inside(mx,my,l,y+6,freightWidth(),21));
-            button(g,r,y+6,buildWidth(),21,"Строительство",build && !history?CYAN:MUTED,inside(mx,my,r,y+6,buildWidth(),21));
-            if (historySupported) button(g,historyLeft(),y+6,historyWidth(),21,"История",history?CYAN:MUTED,
-                    inside(mx,my,historyLeft(),y+6,historyWidth(),21));
-            if (zenithSupported) button(g,zenithLeft(),y+6,zenithWidth(),21,"Зенит",zenith?CYAN:MUTED,
-                    inside(mx,my,zenithLeft(),y+6,zenithWidth(),21));
-            int start=zenith?zenithLeft():history?historyLeft():build?r:l;
-            g.fill(start+2,y+26,start+(zenith?zenithWidth():history?historyWidth():build?buildWidth():freightWidth())-2,y+27,CYAN);
-            if (history) {
+            if (ClientLogisticsTabs.title(w)) text(g,"Диспетчерская",x+37,y+12,104,PAPER,0,true);
+            for (var tab:tabs) {
+                int left=x+tab.x();
+                tabEnd=left+tab.width();
+                button(g,left,y+6,tab.width(),21,tab.title(),tab.page()==page?CYAN:MUTED,
+                        inside(mx,my,left,y+6,tab.width(),21));
+                if (tab.page()==page) g.fill(left+2,y+26,tabEnd-2,y+27,CYAN);
+            }
+            if (page==HISTORY) {
                 replay.render(this,g,mx,my,now);
                 return;
-            } else if (build) {
+            } else if (page.construction()) {
                 live=construction.live(now);
                 status=live?"Хаб на связи":construction.connecting(now)?"Соединение":"Нет связи с хабом";
             }
-            if (w<360) status=live?"В сети":status.equals("Соединение")?"Поиск":"Нет связи";
+            if (x+w-55-tabEnd<94) status=live?"В сети":status.equals("Соединение")?"Поиск":"Нет связи";
         }
         int number=font.width(Component.literal(status).withStyle(ClientHubTabFonts.body()));
-        int tabEnd=zenithSupported?zenithLeft()+zenithWidth():historySupported?historyLeft()+historyWidth():x;
         if (x+w-55-number<tabEnd) {
             status="";
             number=0;
@@ -389,11 +371,15 @@ public final class ClientHubLogistics extends Screen {
             g.fill(lx-10,y+15,lx-7,y+18,dot);
             label(g,status,lx,y+12,number+1,dot);
         }
-        if (zenith) {
+        if (page==ZENITH) {
             zenithView.render(this,g,mx,my,now,panel,age,live);
             return;
         }
-        if (build) {
+        if (page==STATION) {
+            construction.renderStation(this,g,mx,my,now);
+            return;
+        }
+        if (page==BUILD) {
             construction.render(this,g,mx,my,now);
             return;
         }

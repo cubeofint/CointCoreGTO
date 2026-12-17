@@ -89,13 +89,19 @@ final class ClientHubReactorAtlas {
         stack.popPose();
     }
 
-    private static int mix(int a, int b, float amount) {
+    static int mix(int a, int b, float amount) {
         int f = max(0,min(256,(int)(amount*256)));
         return 0xff000000 | ((((a&0xff00ff)*(256-f)+(b&0xff00ff)*f)>>>8)&0xff00ff)
                 | ((((a&0xff00)*(256-f)+(b&0xff00)*f)>>>8)&0xff00);
     }
 
     private void v(float x,float y,int c) { out.vertex(pose,x,y,0).color(c).endVertex(); }
+    void line(float ax,float ay,float bx,float by,float width,int color) {
+        float scale=width*.5f/(float)max(.0001,hypot(bx-ax,by-ay));
+        float dx=(ay-by)*scale, dy=(bx-ax)*scale;
+        v(ax-dx,ay-dy,color); v(ax+dx,ay+dy,color);
+        v(bx+dx,by+dy,color); v(bx-dx,by-dy,color);
+    }
     void rect(float x,float y,float w,float h,int c) {
         v(x,y,c);v(x,y+h,c);v(x+w,y+h,c);v(x+w,y,c);
     }
