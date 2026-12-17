@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
@@ -194,7 +195,7 @@ public final class ClientOrbitalSky {
         }
     }
 
-    static void glow(BufferBuilder out, Matrix4f frame, int x, int y, int radius, int color) {
+    static void glow(VertexConsumer out, Matrix4f frame, int x, int y, int radius, int color) {
         int transparent = color & 0x00ffffff;
         float px = radius, py = 0;
         for (int i = 1; i <= 16; i++) {

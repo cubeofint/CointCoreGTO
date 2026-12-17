@@ -38,7 +38,13 @@ final class ClientHubFreightModel {
     }
 
     static void draw(PoseStack pose,VertexConsumer mesh,int side,float seconds,float clock,boolean detail) {
-        new ClientHubFreightModel(pose,mesh,side,seconds,clock,detail).draw();
+        new ClientHubFreightModel(pose,mesh,side,seconds,clock,detail).draw(false);
+    }
+
+    static void incoming(PoseStack pose,VertexConsumer mesh,int side,boolean detail) {
+        var model=new ClientHubFreightModel(pose,mesh,side,0,0,detail);
+        model.cradle(0,0);
+        model.container(DECK,PAD);
     }
 
     // Quintic endpoints make the lifting block settle before horizontal movement starts.
@@ -54,7 +60,7 @@ final class ClientHubFreightModel {
 
     static float freightZ(float t) { return PAD+(PIT-PAD)*ease(t,10.5f,14.5f); }
 
-    private void draw() {
+    void draw(boolean detached) {
         float z=freightZ(t);
         float hoist=2.45f*(ease(t,9.1f,10.5f)-ease(t,14.5f,15.95f));
         float drop=ease(t,16.55f,18.55f);
@@ -66,6 +72,7 @@ final class ClientHubFreightModel {
 
         foundation(doors);
         gantry(craneZ,hook,grip);
+        if (detached) return; // The same loaded cradle is still on its orbital approach.
         if (t>=0 && t<8.1f) cradle(frameLift,ease(t,5.0f,5.53f));
         if (t>=0 && t<18.55f) {
             float y=DECK+altitude(t)+hoist-3.65f*drop;

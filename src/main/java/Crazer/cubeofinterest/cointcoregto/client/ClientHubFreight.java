@@ -1,18 +1,25 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Flight;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Frame;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Job;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Port;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -32,6 +39,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import java.util.Locale;
 
@@ -227,8 +235,14 @@ public final class ClientHubFreight {
         boolean active=worker!=null && now-worker.start<ASSEMBLY;
         boolean dock=distance<=144*144 && event.getFrustum().isVisible(new AABB(x-18,y-1,z-18,x+18,y+50,z+18));
         boolean work=active && worker.bounds.distanceToSqr(eye)<=112*112 && event.getFrustum().isVisible(worker.bounds);
-        if ((!dock && !work) || !scene.level.hasChunkAt(pos)) return null;
         float age=pad.port.flight()==null || now-pad.start>=DURATION ? -1 : (now-pad.start)*.001f;
+        boolean incoming=age>=0 && age<ClientHubApproach.LAND && HubOrbitLift.station(scene.level);
+        // The planet or capsule can be in view even with the pad outside the frustum or chunk range.
+        if (incoming) {
+            var delta=new Vector3f((float)(x-eye.x),(float)(y-eye.y),(float)(z-eye.z));
+            approach(event,new ClientHubApproach(side,p.turns(),delta,range(event)),age);
+        }
+        if ((!dock && !work) || !scene.level.hasChunkAt(pos)) return null;
         if (buffers==null) buffers=MultiBufferSource.immediate(new BufferBuilder(262144));
         var pose=event.getPoseStack();
         pose.pushPose();
@@ -236,7 +250,7 @@ public final class ClientHubFreight {
             pose.translate(x-eye.x,y-eye.y,z-eye.z);
             pose.mulPose(Axis.YP.rotationDegrees(-90*p.turns()));
             var mesh=buffers.getBuffer(ClientHubFreightAtlas.steel());
-            if (dock) ClientHubFreightModel.draw(pose,mesh,side,age,(now%600_000)*.001f,distance<66*66);
+            if (dock) new ClientHubFreightModel(pose,mesh,side,age,(now%600_000)*.001f,distance<66*66).draw(incoming);
             if (work) {
                 var job=worker.job;
                 ClientHubBuilder.draw(pose,mesh,side,(now-worker.start)*.001f,job.x(),
@@ -246,9 +260,10 @@ public final class ClientHubFreight {
             if (dock && scene.finale>=0 && now-scene.finale<FINALE)
                 ClientHubBuilder.finale(pose,mesh,side,(now-scene.finale)*.001f);
             buffers.endBatch();
-            if (dock && age>=0 && age<19 && distance<84*84) {
+            if (dock && age>=0 && age<19 && distance<84*84 && (!incoming || age>=ClientHubApproach.VERTICAL)) {
                 float cargoZ=ClientHubFreightModel.freightZ(age);
-                float labelY=Math.max(12.65f,8.35f+ClientHubFreightModel.altitude(age));
+                float lift=incoming?ClientHubApproach.lift(age):ClientHubFreightModel.altitude(age);
+                float labelY=Math.max(12.65f,8.35f+lift);
                 pose.translate(0,labelY,cargoZ+1.82);
                 pose.mulPose(Axis.YP.rotationDegrees(90*p.turns()));
                 pose.mulPose(camera.rotation());
@@ -260,6 +275,46 @@ public final class ClientHubFreight {
             return null;
         } finally {
             pose.popPose();
+        }
+    }
+
+    private static float range(RenderLevelStageEvent event) {
+        float far=event.getProjectionMatrix().perspectiveFar();
+        return far>0?Math.min(640,far*.8f):384;
+    }
+
+    private static void approach(RenderLevelStageEvent event,ClientHubApproach path,float age) {
+        if (buffers==null) buffers=MultiBufferSource.immediate(new BufferBuilder(262144));
+        var pose=event.getPoseStack();
+        float start=RenderSystem.getShaderFogStart(), end=RenderSystem.getShaderFogEnd();
+        // Keep depth testing against the station. Only the distant part is beyond terrain fog.
+        float space=1-ClientHubFreightModel.ease(age,ClientHubApproach.VERTICAL,ClientHubApproach.LAND);
+        try {
+            RenderSystem.setShaderFogStart(start+space*720);
+            RenderSystem.setShaderFogEnd(end+space*720);
+            path.vessel(pose,buffers.getBuffer(ClientHubFreightAtlas.steel()),age);
+            buffers.endBatch();
+        } finally {
+            RenderSystem.setShaderFogStart(start);
+            RenderSystem.setShaderFogEnd(end);
+        }
+        if (age>=ClientHubApproach.ENGINES_OFF) return;
+        var shader=RenderSystem.getShader();
+        try {
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            var out=Tesselator.getInstance().getBuilder();
+            out.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
+            path.wake(out,pose.last().pose(),age);
+            BufferUploader.drawWithShader(out.end());
+        } finally {
+            RenderSystem.disableBlend();
+            RenderSystem.enableCull();
+            RenderSystem.depthMask(true);
+            RenderSystem.setShader(()->shader);
         }
     }
 

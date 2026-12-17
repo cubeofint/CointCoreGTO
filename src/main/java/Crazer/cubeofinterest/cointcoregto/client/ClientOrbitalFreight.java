@@ -25,8 +25,8 @@ enum ClientOrbitalFreight {
         glow(out, lights, x, y, 68, 0x78000000 | tint);
     }
 
-    record Route(Vector3f origin, Vector3f climb, Vector3f approach, Vector3f dock) {
-        Vector3f point(float t, Vector3f dest) {
+    record Route(Vector3f origin, Vector3f climb, Vector3f approach, Vector3f dock) implements ClientFreightTrail.Path {
+        @Override public Vector3f point(float t, Vector3f dest) {
             float u = 1 - t;
             return dest.set(origin).mul(u*u*u).fma(3*u*u*t, climb).fma(3*u*t*t, approach).fma(t*t*t, dock);
         }
@@ -75,7 +75,7 @@ enum ClientOrbitalFreight {
 
         float size = (local(ground) ? .014f - .007f * t : .0065f + .0035f * (float)Math.sin(t * Math.PI))
                 * Math.min(1, .2f + elapsed / 350f) * Math.min(1, .25f - arrival);
-        trail(out, sky, route, t, size);
+        ClientFreightTrail.draw(out, sky, route, t, Math.min(t, .26f), size, tint, 1);
         frame.scale(size);
         glow(out, frame, -2, 0, 5, 0xb0000000 | tint);
         glow(out, frame, -2, 0, 2, 0xffffffff);
@@ -92,54 +92,6 @@ enum ClientOrbitalFreight {
 
     private static int alpha(int rgb, float a) {
         return (int)(255 * a) << 24 | rgb;
-    }
-
-    // Follow the same cubic backwards. Taper both the luminous centre and the diffuse plume.
-    private void trail(BufferBuilder out, Matrix4f sky, Route route, float t, float size) {
-        var a = route.point(t, new Vector3f());
-        var b = new Vector3f();
-        var axis = new Vector3f();
-        var left = new Vector3f();
-        var right = new Vector3f();
-        var nextLeft = new Vector3f();
-        var nextRight = new Vector3f();
-        float length = Math.min(t, .26f);
-        if (length <= 0) return;
-        for (int layer = 0; layer < 3; layer++) {
-            route.point(t, a);
-            float width = size * (layer == 0 ? 2.45f : layer == 1 ? 1.05f : .36f);
-            float strength = layer == 0 ? .40f : layer == 1 ? .96f : 1;
-            int color = layer == 2 ? 0xf3ffff : tint;
-            int prev = alpha(color, strength);
-            for (int i = 1; i <= 24; i++) {
-                float u = i / 24f;
-                route.point(t - u * length, b);
-                a.cross(b, axis).normalize(width);
-                if (i == 1) {
-                    a.add(axis, left);
-                    a.sub(axis, right);
-                }
-                b.fma(1 - u, axis, nextLeft);
-                b.fma(u - 1, axis, nextRight);
-                int next = alpha(color, strength * (1 - u));
-                vertex(out, sky, left, color);
-                vertex(out, sky, a, prev);
-                vertex(out, sky, b, next);
-                vertex(out, sky, nextLeft, color);
-                vertex(out, sky, a, prev);
-                vertex(out, sky, right, color);
-                vertex(out, sky, nextRight, color);
-                vertex(out, sky, b, next);
-                a.set(b);
-                left.set(nextLeft);
-                right.set(nextRight);
-                prev = next;
-            }
-        }
-    }
-
-    private static void vertex(BufferBuilder out, Matrix4f frame, Vector3f p, int color) {
-        out.vertex(frame, p.x, p.y, p.z).color(color).endVertex();
     }
 
     // The local Z axis points at the eye. Emit only the visible half without writing sky depth.
