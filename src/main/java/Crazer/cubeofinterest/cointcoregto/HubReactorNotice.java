@@ -44,16 +44,34 @@ record HubReactorNotice(UUID run, long center, long shift, Phase phase, long exp
     // Keep recipients across short pauses, reconnects and repeated reads of the same heartbeat.
     static final class Audience {
         private final Map<UUID, Phase> seen = new HashMap<>();
+        private final Map<UUID, Long> signalAt = new HashMap<>();
         private HubReactorNotice show;
 
         boolean first(UUID player, HubReactorNotice notice) {
             if (!notice.sameShow(show)) {
                 seen.clear();
+                signalAt.clear();
                 show = notice;
             }
             Phase before = seen.get(player);
             if (before != null && before.compareTo(notice.phase) >= 0) return false;
             seen.put(player, notice.phase);
+            return true;
+        }
+
+        // Start on receipt, so even a delayed remote poll leaves time to read the ending.
+        boolean signal(UUID player, HubReactorNotice notice, long now) {
+            if (notice.phase != Phase.ONLINE || !notice.sameShow(show)
+                    || seen.get(player) != Phase.ONLINE || !notice.live(show.run, now)) return false;
+            long age = now - (notice.expires - RESULT_MS);
+            if (age < 0 || age > 25_000) return false;
+            Long at = signalAt.get(player);
+            if (at == null) {
+                if (age <= 15_000) signalAt.put(player, now + 6_000);
+                return false;
+            }
+            if (now < at) return false;
+            signalAt.put(player, Long.MAX_VALUE);
             return true;
         }
     }

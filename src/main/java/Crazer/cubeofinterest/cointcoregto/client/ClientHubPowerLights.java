@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -86,7 +87,7 @@ final class ClientHubPowerLights {
         Lamp choice=null;
         int n=0;
         for (var column:columns.values()) for (var l:column.lamps) {
-            if (!l.strip || l.sector<=frame.circuits() || !l.pos.closerToCenterThan(eye,17)
+            if (!l.strip || HubStationSystems.lightsAt(l.sector,l.radius)<=frame.circuits() || !l.pos.closerToCenterThan(eye,17)
                     || l.pos.getY()<HubOrbitLift.DECK || level.random.nextInt(++n)!=0) continue;
             choice=l;
         }
@@ -122,7 +123,7 @@ final class ClientHubPowerLights {
                     if (level.hasChunkAt(next) && !level.getBlockState(next).isSolidRender(level,next))
                         faces|=1<<side.ordinal();
                 }
-                if (faces!=0) lamps.add(new Lamp(pos,state,ClientHubCircuits.sector(x,z),(float)hypot(x,z),
+                if (faces!=0) lamps.add(new Lamp(pos,state,ClientHubCircuits.sector(x,z),ClientHubCircuits.waveDistance(x,z),
                         faces,(abs(x)+abs(z)+y)%4==0));
             }
         }
@@ -132,7 +133,7 @@ final class ClientHubPowerLights {
     static void render(ClientLevel level, Vec3 eye, float partial, PoseStack pose, MultiBufferSource.BufferSource buffers) {
         var frame=ClientHubPower.frame();
         float t=(level.getGameTime()%72000+partial)/20;
-        float pulse=(float)(.72+.24*sin(t*2.35))*(1-frame.blackout());
+        float pulse=(float)(.11+.87*pow(.5+.5*cos(t*2.35),2))*(1-frame.blackout());
         pose.pushPose();
         try {
             pose.translate(-eye.x,-eye.y,-eye.z);
@@ -155,7 +156,7 @@ final class ClientHubPowerLights {
                         if ((l.faces & 1<<side.ordinal())==0 || (eye.x-x)*side.getStepX()+
                                 (eye.y-y)*side.getStepY()+(eye.z-z)*side.getStepZ()<=.5) continue;
                         if (dark>.01f) panel(out,matrix,x,y,z,side,.503f,.5f,.5f,
-                                (int)((guide?97:192)*dark)<<24|0x061020);
+                                (int)((guide?97:213)*dark)<<24|0x061020);
                         if (!guide && l.strip && dark*pulse>.03f) {
                             panel(out,matrix,x,y,z,side,.506f,.48f,.19f,(int)(85*dark*pulse)<<24|0xff220d);
                             panel(out,matrix,x,y,z,side,.509f,.35f,.052f,(int)(245*dark*pulse)<<24|0xff5738);

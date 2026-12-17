@@ -3,6 +3,9 @@ package Crazer.cubeofinterest.cointcoregto;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
+import net.minecraft.Util;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -21,7 +24,7 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import static Crazer.cubeofinterest.cointcoregto.HubRailLine.*;
 
 /** One transient vanilla mount per passenger. Empty trains and track exist only on the client. */
-final class HubMonorail {
+public final class HubMonorail {
     private static final String RETURN = "CointHorizonRailReturn";
     private static final Map<ServerPlayer, Ride> RIDES = new HashMap<>();
 
@@ -80,10 +83,39 @@ final class HubMonorail {
                 && !p.isFallFlying() && !ClusterTransferGuard.isLocked(p);
     }
 
+    // A standalone exhibit has no cluster or installation. Its owner can try a trip
+    // during the local preview. There is deliberately no command or packet for this.
+    private record Trial(long from, long until) {}
+    private static final Map<MinecraftServer, Trial> TRIALS = new WeakHashMap<>();
+
+    public static void preview(MinecraftServer server, long from, long until) {
+        if (server.isDedicatedServer()) return;
+        server.execute(() -> {
+            if (from >= until) TRIALS.remove(server);
+            else TRIALS.put(server, new Trial(from, until));
+        });
+    }
+
+    private static boolean powered(ServerPlayer p) {
+        if (!p.server.isDedicatedServer()) {
+            var trial = TRIALS.get(p.server);
+            long now = Util.getMillis();
+            return trial != null && now >= trial.from && now < trial.until && !p.server.isPublished()
+                    && p.server.isSingleplayerOwner(p.getGameProfile());
+        }
+        var reactor = HubReactor.get(p.server);
+        return reactor != null && reactor.installation != null
+                && HubStationSystems.rail(reactor.installation.installedStage());
+    }
+
     private static int select(ServerPlayer p, int dest) {
         if (!eligible(p)) return 0;
         if (RIDES.containsKey(p)) {
             p.sendSystemMessage(link("Отменить поездку", "stop"));
+            return 0;
+        }
+        if (!powered(p)) {
+            p.sendSystemMessage(Component.literal(HubStationSystems.RAIL_LOCKED).withStyle(ChatFormatting.GOLD));
             return 0;
         }
         int from = pad(p.getX(), p.getY(), p.getZ());
@@ -129,7 +161,7 @@ final class HubMonorail {
     static void tick(ServerPlayer p) {
         Ride ride = RIDES.get(p);
         if (ride == null) return;
-        if (!eligible(p)) {
+        if (!eligible(p) || !powered(p)) {
             finish(p, false);
             return;
         }

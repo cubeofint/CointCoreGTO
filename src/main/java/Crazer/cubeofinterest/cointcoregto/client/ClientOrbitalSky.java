@@ -122,7 +122,7 @@ public final class ClientOrbitalSky {
         var out = Tesselator.getInstance().getBuilder();
         RenderSystem.disableCull();
         ClientHubLiftPlanet.bindFiltered(HORIZON);
-        var power=ClientHubPower.frame();
+        var power=ClientHubPower.frame().onStation();
         if (power.steady()) {
             RenderSystem.setShader(GameRenderer::getPositionTexShader);
             out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);

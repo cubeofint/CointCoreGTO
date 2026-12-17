@@ -107,18 +107,19 @@ final class ClientLogisticsStationMap {
             float start=i/56f, mid=start+.5f/56;
             float dx=(float)cos(mid*2*PI), dz=(float)sin(mid*2*PI);
             int id=ClientHubCircuits.sector(round(231*dx),round(231*dz));
-            int lit=light(id,231,id==8?0xffa595ff:0xff7fdfef);
+            int lit=light(id,round(ClientHubCircuits.waveDistance(231*dx,231*dz)),id==8?0xffa595ff:0xff7fdfef);
             ring(245,25,mix(INK,lit,.48f),start,.0166f);
             ring(240,15,INK,start,.0166f);
             ring(236,5,lit,start,.0158f);
             if (focus==id) ring(255,3,CYAN,start,.0166f);
-            if (i%2==0) lamp(x+dx*scale*245,y+dz*scale*245,id,245,lit);
+            if (i%2==0) lamp(x+dx*scale*245,y+dz*scale*245,id,
+                    round(ClientHubCircuits.waveDistance(245*dx,245*dz)),lit);
         }
         module(0,231,28,15,8,0xffaa9bff);
         ring(40,40,INK,0,1);
         ring(39,5,focus==9?WHITE:STEEL,0,1);
         for (int i=0;i<9;i++)
-            ring(32,9,power.circuits()>i?0xff62ecc9:i+1==focus?CYAN:STEEL,i/9f,.096f);
+            ring(32,9,power.circuits()>i?0xff62ecc9:i+1==ClientLogisticsStationData.stage(focus)?CYAN:STEEL,i/9f,.096f);
         art.glow(x,y,23*scale,23*scale,0xcc6ddaff);
         if (power.launch()>=13000 && power.launch()<17000)
             ring((power.launch()-13000)/16f,6,0xa0e3ffff,0,1);

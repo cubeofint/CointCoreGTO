@@ -71,6 +71,30 @@ class HubReactorNoticeTest {
         assertTrue(audience.first(user, ceremony(UUID.randomUUID(), center, start, 0, start)));
     }
 
+    @Test void phasedCompletionAndDelayedSignalAreOncePerAudienceAndNeverReplayedLate() {
+        var audience = new Audience();
+        var user = UUID.randomUUID();
+        var late = UUID.randomUUID();
+        var done = ceremony(run,center,0,24_000,start);
+        var plan = new HubReactorPlan(HubReactorPlan.Site.gui(run, false, false), "normal", "expert",
+                HubReactorRules.defaults(false).aurora(false), null);
+        for (boolean lobby : new boolean[]{true,false})
+            assertTrue(HubReactorAnnouncements.message(done,lobby,plan).getString().contains("АВРОРА"));
+        assertTrue(audience.first(user,done));
+        assertFalse(audience.signal(user,done,start+3000));
+        assertFalse(audience.signal(user,done,start+8999));
+        assertFalse(audience.first(user,done));
+        assertTrue(audience.signal(user,done,start+9000));
+        assertFalse(audience.signal(user,done,start+9500));
+        assertTrue(audience.first(late,done));
+        assertFalse(audience.signal(late,done,start+16_000));
+        assertFalse(audience.signal(late,done,start+22_000));
+        var fresh=ceremony(UUID.randomUUID(),center,0,24000,start+30_000);
+        assertTrue(audience.first(user,fresh));
+        assertFalse(audience.signal(user,fresh,start+30_000));
+        assertTrue(audience.signal(user,fresh,start+36_000));
+    }
+
     @Test void theChatLinkTravelsOnlyFromGameNodesAndReplayIsExplicitlyInTheMenu() {
         var plan = new HubReactorPlan(HubReactorPlan.Site.gui(run, true, false), "normal", "expert");
         var invite = work(run, center, HubReactorShift.at(start-120000), false, true, false, false);

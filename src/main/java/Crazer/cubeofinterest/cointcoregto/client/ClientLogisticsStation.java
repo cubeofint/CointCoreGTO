@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
 import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubRoute.Target;
 import net.minecraft.client.Minecraft;
@@ -43,7 +44,14 @@ final class ClientLogisticsStation {
         if (pinned>0) return pinned;
         var nav=ClientHubNavigation.current();
         if (layout.navigation() && nav!=null) return nav.target.sector;
-        return data==null?1:data.focus();
+        return data==null?1:sector(data.focus());
+    }
+
+    private int sector(int index) { return data==null?index:ClientLogisticsStationData.sector(index); }
+    private int index(int sector) { return data==null?sector:ClientLogisticsStationData.stage(sector); }
+    private int hit(double mx,double my) {
+        int raw=layout.hit(mx,my,px,py);
+        return mx>=layout.right()?sector(raw):raw;
     }
 
     private Target destination() {
@@ -73,7 +81,7 @@ final class ClientLogisticsStation {
                 return true;
             }
         }
-        int target=layout.hit(mx,my,px,py);
+        int target=hit(mx,my);
         pinned=target==pinned && !layout.navigation()?0:target;
         if (layout.navigation() && target>0 && mx<layout.right()) {
             destination();
@@ -91,15 +99,15 @@ final class ClientLogisticsStation {
     boolean scroll(double mx,double my,double delta) {
         if (layout==null || data==null && !layout.navigation() || mx<layout.x() || my<layout.y() || mx>=layout.x()+layout.width()
                 || my>=layout.y()+layout.height() || delta==0) return false;
-        pinned=max(1,min(9,selected()+(delta>0?-1:1)));
+        pinned=sector(max(1,min(9,index(selected())+(delta>0?-1:1))));
         return true;
     }
 
     boolean key(int key) {
         if (layout==null || data==null && !layout.navigation()) return false;
-        if (key>=49 && key<=57) pinned=key-48;
-        else if (key==265 || key==263) pinned=max(1,selected()-1);
-        else if (key==264 || key==262) pinned=min(9,selected()+1);
+        if (key>=49 && key<=57) pinned=sector(key-48);
+        else if (key==265 || key==263) pinned=sector(max(1,index(selected())-1));
+        else if (key==264 || key==262) pinned=sector(min(9,index(selected())+1));
         else if (key==268 || key==48) pinned=0;
         else return false;
         return true;
@@ -128,7 +136,7 @@ final class ClientLogisticsStation {
                 && hypot(player.getX()-.5,player.getZ()-.5)<=253;
         px=here?l.u(player.getX()-.5):-1;
         py=here?l.v(player.getZ()-.5):-1;
-        int hover=l.hit(mx,my,px,py);
+        int hover=hit(mx,my);
         int focus=hover!=0?hover:selected();
         g.flush();
         ClientLogisticsAtlas.sky(g,x,y,width,h);
@@ -141,10 +149,11 @@ final class ClientLogisticsStation {
         g.flush();
         for (int id=1;id<=9;id++) {
             int a=l.markerX(id,px,py),b=l.markerY(id,px,py);
-            int color=id==focus?CYAN:id<=powered?GREEN:data!=null && id==data.focus()?GOLD:MUTED;
+            boolean on=data==null?state.power(id,l.markerRadius(id))>.5:index(id)<=powered;
+            int color=id==focus?CYAN:on?GREEN:data!=null && index(id)==data.focus()?GOLD:MUTED;
             box(g,a-7,b-7,14,14,color);
             if (id!=focus) box(g,a-6,b-6,12,12,DARK);
-            ui.text(g,Integer.toString(id),a-6,b-4,12,id==focus?DARK:color,1,true);
+            ui.text(g,Integer.toString(index(id)),a-6,b-4,12,id==focus?DARK:color,1,true);
         }
         if (here) {
             g.flush();
@@ -152,8 +161,8 @@ final class ClientLogisticsStation {
             g.flush();
         }
         ui.text(g,"Горизонт",x+7,y+7,width-65,PAPER,0,true);
-        String header=powered<0?"Палуба":powered+" / 9"+(live && width>=194?" в сети":"");
-        ui.text(g,header,x+width-79,y+7,72,live?GREEN:MUTED,2,true);
+        String header=powered<0?"Палуба":powered==0?HubStationSystems.system(0):powered+" / 9"+(live && width>=194?" в сети":"");
+        ui.text(g,header,x+width-79,y+7,72,powered==0?GOLD:live?GREEN:MUTED,2,true);
         String subtitle=here?"Вы · "+NAMES[ClientHubCircuits.sector(player.getBlockX(),player.getBlockZ())]:
                 pinned==0?"Текущий этап":"Автовыбор · 0";
         if (here && pinned!=0 && width>=250 && data!=null) subtitle+="   ·   Автовыбор  0";
@@ -161,9 +170,11 @@ final class ClientLogisticsStation {
         details(ui,g,focus,live,age);
         if (l.navigation()) controls(ui,g,mx,my);
         if (data!=null && hover!=0 && (l.side()<200 || my>=l.listTop() && mx>=l.right())) {
-            var c=data.course(hover);
+            int stage=index(hover);
+            var c=data.course(stage);
             g.renderComponentTooltip(mc.font,List.of(Component.literal(NAMES[hover]),
-                    Component.literal(c.phase().label()), Component.literal(data.status(hover,live,age)),
+                    Component.literal(HubStationSystems.system(stage)),
+                    Component.literal(c.phase().label()), Component.literal(data.status(stage,live,age)),
                     Component.literal("Щелчок · закрепить   0 · текущий этап")),mx,my);
         }
     }
@@ -206,8 +217,8 @@ final class ClientLogisticsStation {
         int a=l.right(),y=l.y(),w=l.side(),height=l.listTop()-y-5;
         int pad=w<165?6:9,left=a+pad,span=w-2*pad;
         box(g,a,y,w,height,CARD);
-        ui.text(g,NAMES[id],left,y+8,span,PAPER,0,true);
-        if (data!=null) powerDetails(ui,g,id,live,age,left,y,span,height);
+        ui.text(g,data==null?NAMES[id]:HubStationSystems.system(index(id)),left,y+8,span,PAPER,0,true);
+        if (data!=null) powerDetails(ui,g,index(id),live,age,left,y,span,height);
         else {
             var goal=destination();
             ui.text(g,"Пункт назначения",left,y+26,span,MUTED,0,false);
@@ -222,7 +233,7 @@ final class ClientLogisticsStation {
             ui.text(g,"1–9  Выбор сектора",left,y+90,span,MUTED,0,false);
             ui.text(g,"‹  ›  Выбор цели",left,y+103,span,MUTED,0,false);
         }
-        sectors(ui,g,id,a,w);
+        sectors(ui,g,index(id),a,w);
     }
 
     private void powerDetails(ClientHubLogistics ui,GuiGraphics g,int id,boolean live,long age,
@@ -255,7 +266,7 @@ final class ClientLogisticsStation {
                 g.fill(a,top,a+w,top+l.row(),fill);
                 if (i==id) g.fill(a,top,a+2,top+l.row(),CYAN);
                 ui.text(g,"0"+i,a+7,ty,17,color,0,false);
-                String name=data!=null?NAMES[i]:switch(i) {
+                String name=data!=null?HubStationSystems.system(i):switch(i) {
                     case 1 -> "Зал прибытия и лифты";
                     case 4 -> "Параллакс и западный мост";
                     case 9 -> "Реактор «Аврора»";

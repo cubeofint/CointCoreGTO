@@ -12,19 +12,21 @@ abstract class ClientHubDrones extends ClientHubTransitMesh {
             new Lane(-4,-68,-130,true,30), new Lane(4,-158,-135,false,4)
     };
 
-    final void drones(double now,double px,double py,double pz) {
+    final void drones(double now,double px,double py,double pz,boolean restored,boolean lights) {
         for (Lane lane:LANES) {
             double x=lane.x+.5,z0=lane.from+.5,z1=lane.to+.5;
             if (near(x,112.3,z0,2,56)) {
                 frame(x,112,z0,0,1);
                 box(0,.085,0,1.56,.16,1.56,DARK);
                 box(0,.18,0,1.33,.06,1.33,STEEL);
-                band(0,.22,0,.59,.08,36,CYAN);
+                band(0,.22,0,.59,.08,36,restored && lights?CYAN:FRAME);
                 for (int i=-1;i<=1;i+=2) {
                     box(.71*i,.25,0,.14,.26,1.28,SILVER);
-                    box(.71*i,.39,0,.08,.04,.86,MINT);
+                    box(.71*i,.39,0,.08,.04,.86,restored && lights?MINT:DARK);
                 }
             }
+            // Two battery-powered welders keep working in the hall and on the Normal quay.
+            if (!restored && lane!=LANES[0] && lane!=LANES[4]) continue;
             double t=(now+lane.offset)%36;
             double f=ease((t-4)/9)-ease((t-21)/11);
             double z=z0+(z1-z0)*f;
@@ -41,9 +43,9 @@ abstract class ClientHubDrones extends ClientHubTransitMesh {
             double diff=atan2(z-pz,px-x)-angle;
             angle+=atan2(sin(diff),cos(diff))*scan;
             frame(x,y,z,angle,1);
-            int light=lane.freight?GOLD:CYAN;
+            int light=restored?(lane.freight?GOLD:CYAN):RED;
             body(now,light,dist<30);
-            if (scan>.85 && dist>1.3) {
+            if (restored && scan>.85 && dist>1.3) {
                 double offset=py-y-.22+.65*sin(5*t);
                 v(.48,.08,0,0x7136fdfc); v(dist,offset,-.43,0x1136fdfc);
                 v(dist,offset,.43,0x1136fdfc); v(.48,.08,0,0x7136fdfc);

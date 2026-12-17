@@ -63,8 +63,9 @@ public record HubReactorBuildView(int layout, Phase phase, boolean demo, long no
     public int built() { return owned.cardinality(); }
     /** Same installed-block interlock as the world lights. Legacy hulls have no station circuits. */
     public int poweredCircuits() {
-        return HubOrbitPower.installed(HubReactorShell.saved(layout),owned,
+        int stage = HubOrbitPower.installed(HubReactorShell.saved(layout),owned,
                 phase==Phase.ONLINE ? HubReactorLaunch.DURATION : -1).circuits();
+        return phase==Phase.REMOVING ? Math.min(stage,0) : stage;
     }
     public List<HubReactorBlueprint.Part> parts() {
         var shell=HubReactorShell.saved(layout);

@@ -24,6 +24,7 @@ record ClientLogisticsStationLayout(int x,int y,int width,int height,boolean nav
     }
     int u(double x) { return cx()+(int)round(x*radius()/250); }
     int v(double z) { return cy()+(int)round(z*radius()/250); }
+    float markerRadius(int id) { return (float)hypot(X[id],Z[id]); }
     int markerX(int id) { return u(X[id]); }
     int markerY(int id) { return v(Z[id]); }
     int markerX(int id,int px,int py) {

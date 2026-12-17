@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubOrbitPower;
 import Crazer.cubeofinterest.cointcoregto.HubReactorLaunch;
+import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
 
 import static java.lang.Math.*;
 
@@ -23,12 +24,23 @@ final class ClientHubCircuits {
         return z > 0 ? 3 : 5;
     }
 
+    // The pulse reaches the outer ring at the eight bridge heads, then runs along the rim.
+    // Inside the ring this is just the radial distance. Cache for fixed lamps and sky vertices.
+    static float waveDistance(double x,double z) {
+        double radius=hypot(x,z);
+        if (radius<212) return (float)radius;
+        double arc=abs(IEEEremainder(atan2(z,x),PI/4));
+        return (float)(radius+arc*radius);
+    }
+
     // Lettering is made of the very same lamps as the ceiling. Keep the signs on the emergency bus.
     static boolean safetyLight(int x, int height, int z) {
         int ax=abs(x);
         return z==102 && ax>=13 && ax<=40 && height>=8 && height<=12
+                || z==112 && ax>=13 && ax<=40 && height>=9 && height<=15
+                || height==0 && ax>=5 && ax<=24 && abs(z-(136-min(14,ax-5)))<=2
                 || z==29 && abs(ax-97)<=4 && height>=-6 && height<=-2
-                || abs(ax-24)<=4 && abs(z-116)<=4 && height>=0 && height<=7;
+                || abs(ax-24)<=6 && abs(z-116)<=7 && height>=0 && height<=7;
     }
 
     private static float smooth(float n) {
@@ -38,6 +50,8 @@ final class ClientHubCircuits {
 
     record Frame(int circuits, int previous, int age, int launch) {
         static final Frame OFF = new Frame(-1,-1,0,-1);
+        static final Frame RESERVE = new Frame(0,0,0,-1);
+        Frame onStation() { return active() ? this : RESERVE; }
         boolean active() { return circuits >= 0; }
         boolean steady() { return !active() || launch >= HubReactorLaunch.DURATION; }
 
@@ -55,8 +69,9 @@ final class ClientHubCircuits {
             if (steady()) return 1;
             if (launch >= HubOrbitPower.FLASH)
                 return smooth((launch - HubOrbitPower.FLASH - radius*16 + 150) / 620f);
-            float from = previous >= sector ? 1 : 0;
-            float to = circuits >= sector ? 1 : 0;
+            int threshold = HubStationSystems.lightsAt(sector,radius);
+            float from = previous >= threshold ? 1 : 0;
+            float to = circuits >= threshold ? 1 : 0;
             float fade = smooth((age - radius*4) / 850f);
             return (from + (to-from)*fade) * (1 - blackout());
         }
@@ -81,6 +96,11 @@ final class ClientHubCircuits {
     void preview(int mode, long now) {
         preview = mode;
         previewAt = now;
+    }
+
+    long railFrom() {
+        if (preview == 10) return previewAt + STEP*HubStationSystems.RAIL;
+        return previewAt + (HubStationSystems.rail(preview) ? 0 : TIMEOUT);
     }
 
     boolean previewing(long now) { return preview >= 0 && now-previewAt < TIMEOUT; }

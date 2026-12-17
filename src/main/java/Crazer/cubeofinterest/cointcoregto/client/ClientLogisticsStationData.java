@@ -44,6 +44,16 @@ record ClientLogisticsStationData(HubReactorBuildView view, int powered, List<Co
         return max(0,min(100,(value-from)*100/(to-from)));
     }
 
+    // A pin shows the service restored here. Keep navigation routes keyed to physical sectors.
+    private static final int[] SECTOR = {0,1,6,3,4,2,5,7,8,9};
+
+    static int sector(int stage) { return SECTOR[stage]; }
+
+    static int stage(int sector) {
+        for (int i=1;i<SECTOR.length;i++) if (SECTOR[i]==sector) return i;
+        return 0;
+    }
+
     int focus() { return min(powered+1,9); }
     Course course(int id) { return courses.get(id-1); }
 
@@ -51,8 +61,8 @@ record ClientLogisticsStationData(HubReactorBuildView view, int powered, List<Co
         if (!live) return "Последние данные";
         if (view.phase()==Phase.REMOVING) return "Идёт разборка";
         if (view.phase()==Phase.IGNITION) return "Запуск ядра";
-        if (id<=powered) return "Питание включено";
-        if (id>focus()) return "Сначала сектор "+focus();
+        if (id<=powered) return "Система в сети";
+        if (id>focus()) return "Сначала этап "+focus();
         if (view.phase()==Phase.PAUSED || view.phase()==Phase.OCCUPIED || view.phase()==Phase.BLOCKED)
             return view.phase().title;
         var c=course(id);

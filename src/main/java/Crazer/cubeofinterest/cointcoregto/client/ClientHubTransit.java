@@ -3,6 +3,8 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.HubRailLine;
+import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
+import net.minecraft.network.chat.Component;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -49,7 +51,9 @@ public final class ClientHubTransit extends ClientHubTransitArt {
                 event.getHitVec().getLocation().z)!=stop) return;
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);
-        mc.setScreen(new ClientHubRailScreen(stop));
+        if (ClientHubPower.canBoard())
+            mc.setScreen(new ClientHubRailScreen(stop));
+        else p.displayClientMessage(Component.literal(HubStationSystems.RAIL_LOCKED),true);
     }
 
     @SubscribeEvent public static void render(RenderLevelStageEvent event) {
@@ -81,7 +85,7 @@ public final class ClientHubTransit extends ClientHubTransitArt {
         try {
             hull.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
             glass.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
-            scene(ticks,partial,x,y,z);
+            scene(ticks,partial,x,y,z,ClientHubPower.frame().onStation());
             RenderSystem.setShaderColor(1,1,1,1);
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
             RenderSystem.enableDepthTest();
@@ -117,8 +121,10 @@ public final class ClientHubTransit extends ClientHubTransitArt {
         var font=Minecraft.getInstance().font;
         Matrix4f m=new Matrix4f(view).translate((float)x,(float)y,(float)z).rotate(rotation).scale(-.025f,-.025f,.025f);
         String line="Монорельс  ·  "+HubRailLine.NAMES.get(stop);
-        font.drawInBatch(line,-font.width(line)*.5f,0,0xff76ffcb,false,m,text,Font.DisplayMode.NORMAL,0xbf081320,LightTexture.FULL_BRIGHT);
-        line=(wait==0?"Посадка":"Через "+((wait+19)/20)+" с")+"  ·  ПКМ по кругу пустой рукой";
+        font.drawInBatch(line,-font.width(line)*.5f,0,wait<0?0xffffa066:0xff76ffcb,false,m,text,Font.DisplayMode.NORMAL,0xbf081320,LightTexture.FULL_BRIGHT);
+        line=wait<0?"Нет питания  ·  Этап 4  /  UHV":
+                !ClientHubPower.canBoard()?"Предпросмотр  ·  Посадка отключена":
+                (wait==0?"Посадка":"Через "+((wait+19)/20)+" с")+"  ·  ПКМ по кругу пустой рукой";
         font.drawInBatch(line,-font.width(line)*.5f,12,-1,false,m,text,Font.DisplayMode.NORMAL,0xbf081320,LightTexture.FULL_BRIGHT);
     }
 }

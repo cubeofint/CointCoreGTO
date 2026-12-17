@@ -59,6 +59,23 @@ class ClientHubBoardDataTest {
         }
     }
 
+    @Test void fourPercentNeverBlocksRealFreightOrTheUmbraWindow() {
+        var feed=new Feed(Population.UNKNOWN,Population.UNKNOWN,
+                new HubArrival(MIDNIGHT,5,85,false,HubArrival.Gate.OPEN,4500),300);
+        var arriving=new Cargo("Ферма",100,false);
+        var f=live(feed,500,0,arriving,Cargo.NONE);
+        assertEquals(0,f.installed());
+        assertEquals("Резерв 4%",Crazer.cubeofinterest.cointcoregto.HubStationSystems.system(f.installed()));
+        assertTrue(f.left().moving(500));
+        assertTrue(f.open());
+        assertEquals(85,f.percent());
+        var preview=f.previewPower(9);
+        assertTrue(preview.demo());
+        assertEquals(f.stage(),preview.stage());
+        assertEquals(f.left(),preview.left());
+        assertEquals(0,f.installed());
+    }
+
     @Test void theReactorAwaitsThePhysicalPowerSignal() {
         var feed=new Feed(Population.UNKNOWN,Population.UNKNOWN,
                 new HubArrival(MIDNIGHT,9,100,false,HubArrival.Gate.INACTIVE,0),50);

@@ -102,6 +102,7 @@ public final class ClientHubBoard extends ClientHubBoardArt {
             current=preview>=0?ClientHubBoardData.demo(preview,now):
                     ClientHubBoardData.live(feed,now,ClientHubPower.liveFrame(now).circuits(),
                             ClientHubFreight.cargo(false,now),ClientHubFreight.cargo(true,now));
+            if (preview<0 && ClientHubPower.previewing()) current=current.previewPower(ClientHubPower.frame().circuits());
             refresh=now+100;
         }
         if (art==null) art=new ClientHubBoard();

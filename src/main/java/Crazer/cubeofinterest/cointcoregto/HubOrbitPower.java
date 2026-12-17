@@ -31,6 +31,7 @@ public record HubOrbitPower(int circuits, int ignitionMs) {
     }
 
     static HubOrbitPower orbit(HubReactorBuildView view, HubReactorPlan reactor) {
+        if (view.phase() == HubReactorBuildView.Phase.REMOVING) return OFFLINE;
         int at = switch (view.phase()) {
             case ONLINE -> DURATION;
             case IGNITION -> reactor != null && reactor.launch != null ? Math.max(0, reactor.launch.position()) : 0;

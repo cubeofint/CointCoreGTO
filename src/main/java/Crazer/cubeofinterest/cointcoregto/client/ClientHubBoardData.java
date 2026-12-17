@@ -50,7 +50,12 @@ final class ClientHubBoardData {
 
     record Frame(Population normal,Population expert,String clock,String restartAt,String restart,boolean demo,
                  String stage,int index,int percent,String gate,String timer,boolean open,
-                 Cargo left,Cargo right) {}
+                 Cargo left,Cargo right,int installed) {
+        Frame previewPower(int stageIndex) {
+            return new Frame(normal,expert,clock,restartAt,restart,true,stage,index,percent,gate,timer,open,
+                    left,right,stageIndex);
+        }
+    }
 
     static long untilRestart(long epoch) {
         // Normal and Expert share four daily boundaries. The lobby itself remains running.
@@ -125,7 +130,7 @@ final class ClientHubBoardData {
             case UNKNOWN -> timed?"Сверка":"Нет данных";
         };
         return new Frame(normal,expert,clock,restartAt,restart,demo,stage,index,percent,gate,
-                timed && remaining>0?duration(remaining):"",state==HubArrival.Gate.OPEN,left,right);
+                timed && remaining>0?duration(remaining):"",state==HubArrival.Gate.OPEN,left,right,Math.max(0,circuits));
     }
 
     private ClientHubBoardData() {}

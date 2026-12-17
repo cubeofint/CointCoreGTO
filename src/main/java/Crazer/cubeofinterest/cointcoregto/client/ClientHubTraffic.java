@@ -1,11 +1,17 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import static Crazer.cubeofinterest.cointcoregto.HubStationSystems.*;
 import static java.lang.Math.*;
 
 /** Civilian traffic never emits a project delivery or modifies the real Zenith manifests. */
 abstract class ClientHubTraffic extends ClientHubDrones {
-    final void shipping(double seconds) {
+    final void shipping(double seconds,int stage,int launch) {
+        if (stage<BERTHS) return;
+        // Restore the empty quay first. The heavy transport has its own two-minute cycle.
+        carrier(stage>=HEAVY?seconds%120:100);
+        if (stage<SHUTTLES) return;
         for (int i=0;i<10;i++) {
+            if (stage<TRAFFIC && i!=1 && i!=5 && i!=8) continue;
             double radius=72+41*(i%5);
             double dir=i%2==0?1:-1;
             double a=seconds*TAU*(i%5==0?60:30)/3600*dir+i*2.39;
@@ -16,7 +22,64 @@ abstract class ClientHubTraffic extends ClientHubDrones {
             frame(x,y,z,dir>0?a:a+PI,size);
             shuttle(i%2==0?CYAN:GOLD,i%3==0);
         }
-        carrier(seconds%120);
+        if (stage>=DAWN || launch>=16_300) {
+            double elapsed=(launch-16_300)/1000d;
+            engines(seconds,stage>=DAWN?1:ease(elapsed/1.2));
+            if (stage<DAWN) flyby(elapsed);
+        }
+    }
+
+    // Four nozzle banks on the undersides of the diagonal bridges, at deck - 40.
+    private void engines(double seconds,double ignition) {
+        for (int i=0;i<4;i++) {
+            double x=.5+((i&1)==0?-97:97),z=.5+((i&2)==0?-97:97);
+            if (!near(x,60,z,26,300) || ignition<=0) continue;
+            frame(x,71.94,z,0,1);
+            double length=ignition*(23+1.1*sin(seconds*5+i));
+            band(0,0,0,3.54,.46,40,CYAN);
+            glow(0,-1,0,10*ignition,CYAN);
+            for (int j=0;j<24;j++) {
+                double a=j*TAU/24,b=(j+1)*TAU/24;
+                double u=sin(a),v=cos(a),p=sin(b),q=cos(b);
+                double tip=length*(1+.1*sin(seconds*8+j*4));
+                for (int layer=0;layer<2;layer++) {
+                    double r=layer==0?3.2:1.75,h=tip*(layer==0?1:.63);
+                    int base=layer==0?0xa128cfff:0xedeaffff;
+                    v(u*r,0,v*r,base); v(p*r,0,q*r,base);
+                    v(p*.75,-h,q*.75,0x010b6eff); v(u*.75,-h,v*.75,0x010b6eff);
+                }
+                if (j%3==0) {
+                    double f=(seconds*1.12+j*.357)%1;
+                    strip(2.84*u,-f*length,2.84*v,2.84*u,-(f+.10)*length,2.84*v,.052,0x8841ddff);
+                }
+            }
+        }
+    }
+
+    // The flyby uses the shared ignition clock, not the periodically looping orbital traffic.
+    private void flyby(double time) {
+        for (int i=0;i<9;i++) {
+            int rank=(i+1)/2;
+            double t=time-.32*rank;
+            if (t<=0) continue;
+            int side=(i%2==0?1:-1);
+            double x=.5+side*rank*29,y=212-rank*6;
+            double z=-95+95*ease(t/.68)+16*t+460*ease((t-4)/2.25);
+            if (!near(x,y,z,53,330)) continue;
+            frame(x,y,z,-PI/2,i==0?.86:rank==2?2.1:1.55);
+            if (i==0) freighter(t+20,0,ease((t-4)/2.25),false);
+            else shuttle(side<0?CYAN:GOLD,false);
+            double flash=1-ease(t/1.35);
+            if (flash<=0) continue;
+            double back=i==0?-31:-4,r=(i==0?18:4)*(1.55-.55*flash);
+            glow(back,0,0,r*1.7*flash,CYAN);
+            for (int k=0;k<32;k++) {
+                double a=k*TAU/32,b=(k+1)*TAU/32;
+                double u=r*sin(a),v=r*cos(a);
+                strip(back,u,v,back,r*sin(b),r*cos(b),.025*r*flash,WHITE);
+                if (k%2==0) strip(back,u,v,back-(12+k%7)*flash,u*.66,v*.66,.07*flash,0x833adeff);
+            }
+        }
     }
 
     private void shuttle(int light,boolean cargo) {
@@ -70,7 +133,10 @@ abstract class ClientHubTraffic extends ClientHubDrones {
         double x=-96-147*approach+84*leave,y=129+40*approach+101*leave,z=-44-40*leave;
         if (!near(x,y,z,47,355)) return;
         frame(x,y,z,0,1);
-        boolean detail=hypot(eyeX-x,eyeZ-z)<152;
+        freighter(t,approach,leave,hypot(eyeX-x,eyeZ-z)<152);
+    }
+
+    private void freighter(double t,double approach,double leave,boolean detail) {
         box(0,0,0,57,6,9,FRAME);
         box(-1,-3.3,0,43,2.27,6.52,DARK);
         box(4,3.4,0,42,1.72,7.8,SILVER);

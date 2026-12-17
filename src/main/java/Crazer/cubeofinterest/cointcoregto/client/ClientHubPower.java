@@ -2,7 +2,9 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubMonorail;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitPower;
+import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -41,7 +43,20 @@ public final class ClientHubPower {
     }
 
     static Frame frame() { return current; }
-    static Frame liveFrame(long now) { return clock.liveAt(now); }
+    static boolean previewing() { return demo; }
+
+    static boolean canBoard() {
+        if (!HubStationSystems.rail(current.circuits())) return false;
+        long now = Util.getMillis();
+        var local = Minecraft.getInstance().getSingleplayerServer();
+        return local != null ? !local.isPublished() && clock.previewing(now) && now >= clock.railFrom()
+                : HubStationSystems.rail(liveFrame(now).circuits());
+    }
+
+    static Frame liveFrame(long now) {
+        var frame = clock.liveAt(now);
+        return HubOrbitLift.station(Minecraft.getInstance().level) ? frame.onStation() : frame;
+    }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         clock = new ClientHubCircuits();
@@ -58,6 +73,8 @@ public final class ClientHubPower {
     }
 
     private static void reset() {
+        var local = Minecraft.getInstance().getSingleplayerServer();
+        if (local != null) HubMonorail.preview(local,0,0);
         ClientHubPowerLights.clear();
         light = 1;
         oldSector = -1;
@@ -85,10 +102,12 @@ public final class ClientHubPower {
         long now = Util.getMillis();
         if (mode != -2) {
             clock.preview(mode,now);
+            var local = mc.getSingleplayerServer();
+            if (local != null) HubMonorail.preview(local,clock.railFrom(),now+TIMEOUT);
             ClientHubDeckLight.cancel();
         }
-        var state = clock.at(now);
-        String status = state.active() ? state.circuits()+"/9 · "+NAMES[state.circuits()] : "нет привязанной «Авроры»";
+        var state = clock.at(now).onStation();
+        String status = state.circuits()+"/9 · "+HubStationSystems.system(state.circuits());
         String note = clock.previewing(now) ? "Локальный просмотр · "+status+" · /stationpower live" : "Горизонт · "+status;
         mc.player.displayClientMessage(Component.literal(note), false);
         return 1;
@@ -101,6 +120,7 @@ public final class ClientHubPower {
         current = clock.at(now);
         var mc = Minecraft.getInstance();
         if (!HubOrbitLift.station(mc.level) || mc.player == null) return;
+        current = current.onStation();
         boolean preview = clock.previewing(now);
         boolean sourceChanged = demo != preview;
         if (sourceChanged) {
@@ -108,13 +128,10 @@ public final class ClientHubPower {
             last = Frame.OFF;
         }
         demo = preview;
-        if (!current.active()) {
-            if (last.active() || sourceChanged) reset();
-            return;
-        }
         var eye = mc.gameRenderer.getMainCamera().getPosition();
         int zone = sector((int)Math.round(eye.x-.5),(int)Math.round(eye.z-.5));
-        float watts = current.power(zone,(float)Math.hypot(eye.x,eye.z));
+        float radius = waveDistance(eye.x-.5,eye.z-.5);
+        float watts = current.power(zone,radius);
         light += (watts-light) * .26f;
         boolean switching = current.launch() < 0 && last.active() && current.circuits()>last.circuits();
         boolean flash = last.launch()<HubOrbitPower.FLASH && current.launch()>=HubOrbitPower.FLASH
@@ -124,12 +141,13 @@ public final class ClientHubPower {
             if (current.launch()<HubOrbitPower.FLASH+350)
                 sound(mc.level,eye,SoundEvents.BEACON_ACTIVATE,.6f,.68f);
         } else if (switching) {
-            message("Питание восстановлено · "+NAMES[current.circuits()]+" · "+current.circuits()+"/9");
+            message("В сети · "+HubStationSystems.system(current.circuits())+" · "+current.circuits()+"/9");
             sound(mc.level,eye,SoundEvents.BEACON_POWER_SELECT,.34f,1.12f);
         } else if (current.launch()>=9600 && current.launch()<10000 && last.launch()<9600) {
             sound(mc.level,eye,SoundEvents.BEACON_DEACTIVATE,.46f,.65f);
         } else if (oldSector != zone && current.launch()<0 && now>=reportAt && mc.screen==null && !mc.player.isSpectator()) {
-            message(NAMES[zone]+" · "+(zone<=current.circuits()?"В сети":"Резервное питание"));
+            message(NAMES[zone]+" · "+(HubStationSystems.lightsAt(zone,radius)<=current.circuits()?"В сети":
+                    current.circuits()==0?HubStationSystems.system(0):"Резервное питание"));
             reportAt = now + 2500;
         }
         oldSector = zone;

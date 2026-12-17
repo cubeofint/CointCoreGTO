@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.cards.CardTableRegistry;
 import net.minecraft.core.BlockPos;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -106,9 +107,29 @@ public final class HubProtection {
             player.getPersistentData().remove(EVENT_MODE);
             if (guest(player)) player.setGameMode(GameType.ADVENTURE);
         }
+        if (player.tickCount >= 40 && HubOrbitLift.station(player.level())
+                && (HubService.isLobby(player.server) || !player.server.isDedicatedServer())) welcome(player);
         HubEvents.refreshLabel(player);
         updateComfort(player, hasComfort(player));
         if (guest(player)) player.getFoodData().setFoodLevel(20);
+    }
+
+    private static void welcome(ServerPlayer player) {
+        var tag = player.getPersistentData();
+        String key = net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG;
+        var saved = tag.getCompound(key);
+        if (saved.getBoolean("CointHorizonBriefing")) return;
+        var reactor = HubReactor.get(player.server);
+        if (player.server.isDedicatedServer() && (reactor == null || !reactor.fresh() || reactor.installation == null)) return;
+        saved.putBoolean("CointHorizonBriefing", true);
+        tag.put(key, saved);
+        if (reactor != null && reactor.installation != null && reactor.installation.installedStage() > 0) return;
+        player.sendSystemMessage(Component.literal("ГОРИЗОНТ  //  АВАРИЙНЫЙ ПРОТОКОЛ").withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
+                .append(Component.literal("\nРезерв энергии — " + HubStationSystems.RESERVE_PERCENT + "%"
+                        + "\nОсновной реактор — СВЯЗЬ ПОТЕРЯНА\nВспомогательные системы — ОТКЛЮЧЕНЫ")
+                        .withStyle(s -> s.withColor(ChatFormatting.GOLD).withBold(false)))
+                .append(Component.literal("\nДобро пожаловать, инженер. Мы ждали вас.")
+                        .withStyle(s -> s.withColor(ChatFormatting.WHITE).withBold(false))));
     }
 
     @SubscribeEvent

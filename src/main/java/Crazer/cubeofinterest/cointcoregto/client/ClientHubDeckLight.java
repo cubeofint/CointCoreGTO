@@ -93,7 +93,7 @@ public final class ClientHubDeckLight {
                 if (!level.isEmptyBlock(pos.move(0, 1, 0))) continue;
                 float r = (float)Math.hypot(x, z);
                 if (r > 310) continue;
-                tiles.add(new Tile(x, z, .24f + r / 62, Mth.clamp((RADIUS - Mth.sqrt(d2)) / 12, 0, 1), lamp));
+                tiles.add(new Tile(x, z, .24f + ClientHubCircuits.waveDistance(x,z) / 62, Mth.clamp((RADIUS - Mth.sqrt(d2)) / 12, 0, 1), lamp));
             }
         }
     }

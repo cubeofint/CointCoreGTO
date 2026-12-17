@@ -40,9 +40,16 @@ final class HubReactorAnnouncements {
         if (plan == null || current == null || !current.live(plan.run, now)) return;
         boolean late = current.phase() == ONLINE && current.expires() - now < HubReactorNotice.RESULT_MS - 15_000;
         for (var player : owner.server.getPlayerList().getPlayers()) {
-            if (!audience.first(player.getUUID(), current)) continue;
-            player.sendSystemMessage(message(current, lobby, plan));
-            if (!late) cue(player, current.phase(), lobby);
+            if (audience.first(player.getUUID(), current)) {
+                player.sendSystemMessage(message(current, lobby, plan));
+                if (!late) cue(player, current.phase(), lobby);
+            }
+            if (plan.phased() && audience.signal(player.getUUID(), current, now)) {
+                player.sendSystemMessage(Component.literal("Обнаружен неизвестный сигнал.\nИсточник — за пределами Шва.")
+                        .withStyle(ChatFormatting.GRAY)
+                        .append(Component.literal("\nИдентификатор — HELIOS").withStyle(ChatFormatting.LIGHT_PURPLE)));
+                player.playNotifySound(SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, .45f, .55f);
+            }
         }
     }
 
@@ -71,14 +78,18 @@ final class HubReactorAnnouncements {
     }
 
     static Component message(HubReactorNotice n, boolean lobby, HubReactorPlan plan) {
-        var text = Component.literal("Реактор  ").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD);
+        boolean dawn = n.phase() == ONLINE && plan.phased();
+        var text = Component.literal(dawn ? "ПРОЕКТ «АВРОРА» ЗАВЕРШЁН\n" : "Реактор  ")
+                .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD);
         String note = switch (n.phase()) {
             case INVITE -> "В " + HubReactorShift.time(n.shift()) + " в хабе начнётся смена дронов.";
             case BUILDING -> "Дроны собирают корпус в хабе. Приходите посмотреть!";
             case FINAL -> "Normal и Expert собрали всё! Дроны устанавливают последние секции. Скоро запуск в хабе!";
             case ASSEMBLED -> "Корпус собран. Готовим запуск реактора в хабе.";
             case IGNITION -> "Строительство завершено! В хабе идёт запуск ядра.";
-            case ONLINE -> "Ядро запущено! Спасибо всем, кто строил реактор на Normal и Expert.";
+            case ONLINE -> dawn ? "Энергоснабжение станции восстановлено.\n"
+                    + "Впервые за семнадцать циклов «Горизонт» снова сияет.\nСпасибо, инженеры.\n"
+                    : "Ядро запущено! Спасибо всем, кто строил реактор на Normal и Expert.";
         };
         text.append(Component.literal(note).withStyle(s -> s.withColor(ChatFormatting.WHITE).withBold(false)));
         if (n.phase() == ONLINE) {

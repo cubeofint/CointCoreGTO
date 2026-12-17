@@ -24,6 +24,12 @@ class ClientLogisticsStationTest {
         return mask;
     }
 
+    @Test void serviceMarkersPreserveTheNavigationSectorAndDockLocations() {
+        assertEquals(2,ClientLogisticsStationData.sector(5));
+        assertEquals(4,ClientLogisticsStationData.sector(4));
+        for (int i=0;i<=9;i++) assertEquals(i,ClientLogisticsStationData.stage(ClientLogisticsStationData.sector(i)));
+    }
+
     private static ClientLogisticsStationData report(Phase phase,BitSet mask,int normal,int expert) {
         var parts=HubReactorAurora.preview();
         var supplies=new Supplies(10,0);
@@ -90,7 +96,7 @@ class ClientLogisticsStationTest {
         assertEquals(99,data.course(1).percent());
         assertEquals(100,data.course(8).percent());
         assertTrue(data.status(1,true,0).contains("12:00 МСК"));
-        assertEquals("Сначала сектор 1",data.status(8,true,0));
+        assertEquals("Сначала этап 1",data.status(8,true,0));
         assertEquals("Последние данные",data.status(1,false,0));
     }
 

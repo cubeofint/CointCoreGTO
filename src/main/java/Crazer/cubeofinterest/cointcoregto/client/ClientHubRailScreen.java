@@ -20,7 +20,7 @@ final class ClientHubRailScreen extends Screen {
     @Override public boolean isPauseScreen() { return false; }
     @Override public void tick() {
         var p=minecraft.player;
-        if (p==null || p.isPassenger() || HubRailLine.pad(p.getX(),p.getY(),p.getZ())!=stop) onClose();
+        if (p==null || !ClientHubPower.canBoard() || p.isPassenger() || HubRailLine.pad(p.getX(),p.getY(),p.getZ())!=stop) onClose();
     }
 
     private int sizeX() { return min(width-10,398); }

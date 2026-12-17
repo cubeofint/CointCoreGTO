@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
+
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubBoardData.*;
 import static java.lang.Math.*;
 
@@ -74,6 +76,18 @@ abstract class ClientHubBoardArt {
         arc(23,15,12,3,0,1,1,WHITE);
         point(23,15,2.4f,WHITE);
         point(23+12*(float)cos(t*2),15+3*(float)sin(t*2),1.6f,ICE);
+        if (f.installed()==0) {
+            // A failing segment on the emergency bus. Keep the two departures and gate legible.
+            int pulse=(int)(103+45*cos(t*2.35));
+            rect(136,5,85,19,0x662a090c);
+            rect(136,5,2,19,pulse<<24|0xff4933);
+            rect(142,21,72,1,0xff653037);
+            rect(142,21,72*HubStationSystems.RESERVE_PERCENT/100f,1,0xffff543c);
+            if (now%5600<310) {
+                rect(137,6+(now%310)*.05f,83,1.3f,0x85ff513a);
+                rect(13,27,198,1,0x75ed4547);
+            }
+        }
         signal(315,15,f.demo()?GOLD:f.normal().slots()+f.expert().slots()>0?MINT:MUTED,t%2/2);
         node(10,f.normal(),false,t);
         node(273,f.expert(),true,t);
@@ -130,7 +144,14 @@ abstract class ClientHubBoardArt {
     // Draw the two shared dispatch textures and typography after the glass batch.
     void content(Frame f,long now) {
         label("ГОРИЗОНТ",43,9,95,1.5f,WHITE,true,0);
-        label(f.demo()?"ДЕМО":"Карта  /stationnav",146,10,151,1.1f,f.demo()?GOLD:ICE,false,0);
+        if (f.installed()==0) {
+            label(HubStationSystems.system(0),140,10,78,1.1f,
+                    now%5600<160?0xffbe5551:0xffff8777,true,1);
+        } else {
+            label(f.installed()==9?"Сеть в норме":"Сеть  "+f.installed()+" / 9",134,10,90,1.05f,MINT,true,1);
+        }
+        boolean fault=f.installed()==0 && now%5600<1100;
+        label(f.demo()?"ДЕМО":fault?"СБОЙ СЕТИ":"/stationnav",226,10,79,1.05f,f.demo()?GOLD:fault?0xffff8777:ICE,false,1);
         label(f.clock(),326,10,92,1.14f,WHITE,true,2);
         for (int side=0;side<2;side++) {
             int x=side==0?10:273;

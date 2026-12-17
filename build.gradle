@@ -298,6 +298,7 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                 prefix + 'HubOrbitDecor.class',
                 prefix + 'HubOrbitLift.class',
                 prefix + 'HubOrbitPower.class',
+                prefix + 'HubStationSystems.class',
                 prefix + 'client/ClientHubCircuits.class',
                 prefix + 'client/ClientHubPower.class',
                 prefix + 'client/ClientHubPowerLights.class',

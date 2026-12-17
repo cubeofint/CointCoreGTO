@@ -422,14 +422,16 @@ final class HubReactorWorldSite extends SavedData {
         history.tick(this,service,changing);
     }
 
+    int installedStage() { return Math.max(0, lighting.circuits()); }
+
     private void updatePower(HubReactor service) {
         var level = service.server.overworld();
         if (!HubOrbitLift.station(level)) return;
         var plan = reactor(service.progress(), run);
         var next = HubOrbitPower.OFFLINE;
-        if (plan != null && !incompatible && paletteChecked) {
+        if (plan != null && !incompatible && paletteChecked && !removing) {
             int launch = -1;
-            if (!removing && last.built()) {
+            if (last.built()) {
                 if (localIgnition >= 0)
                     launch = (int)Math.min(HubReactorLaunch.DURATION, (service.clock()-localIgnition)*50);
                 else launch = plan.launch == null ? HubReactorLaunch.DURATION : Math.max(-1, plan.launch.position());
