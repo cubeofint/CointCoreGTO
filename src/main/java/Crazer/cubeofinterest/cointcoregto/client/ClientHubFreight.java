@@ -87,6 +87,7 @@ public final class ClientHubFreight {
         final Port port;
         final long start;
         final String heading, sender, payload;
+        final ClientHubBoardData.Cargo cargo;
         Assembly assembly;
         int previous;
         Pad(Port port,long now) {
@@ -96,11 +97,13 @@ public final class ClientHubFreight {
             start=now-previous;
             if (f==null) {
                 heading=sender=payload="";
+                cargo=ClientHubBoardData.Cargo.IDLE;
             } else {
                 heading=f.preview()?"ПРОБНЫЙ РЕЙС":"ГРУЗОВОЙ РЕЙС №"+f.id();
                 sender=(f.player().isBlank()?"Участник проекта":f.player())+(f.more()==0?"":"  ·  ещё "+f.more());
                 String quantity=String.format(Locale.ROOT,"%,d",f.amount()).replace(',', ' ');
                 payload=quantity+" × "+ClientHubReactorCatalog.entry(f.resource()).name();
+                cargo=new ClientHubBoardData.Cargo(payload,start,f.preview());
             }
         }
 
@@ -149,6 +152,13 @@ public final class ClientHubFreight {
             }
         }
 
+    }
+
+    static ClientHubBoardData.Cargo cargo(boolean expert,long now) {
+        if (scene==null || scene.connection!=ClientHub.connection() || scene.level!=Minecraft.getInstance().level
+                || now-scene.received>12_000) return ClientHubBoardData.Cargo.NONE;
+        Pad pad=expert?scene.expert:scene.normal;
+        return pad==null?ClientHubBoardData.Cargo.NONE:pad.cargo;
     }
 
     public static void receive(Connection connection,Frame frame) {

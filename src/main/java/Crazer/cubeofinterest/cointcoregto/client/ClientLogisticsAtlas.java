@@ -13,7 +13,7 @@ final class ClientLogisticsAtlas {
     private static final int WIDTH=640, SKY=240, WORLD=144, HEIGHT=SKY+WORLD;
     private static ResourceLocation texture;
 
-    static void sky(GuiGraphics g,int x,int y,int w,int h) {
+    static ResourceLocation texture() {
         if (texture==null) {
             var image=new NativeImage(WIDTH,HEIGHT,true);
             for (int j=0;j<SKY;j++) for (int i=0;i<WIDTH;i++)
@@ -28,8 +28,15 @@ final class ClientLogisticsAtlas {
             }
             texture=Minecraft.getInstance().getTextureManager().register("coint_dispatch",new DynamicTexture(image));
         }
-        g.blit(texture,x,y,w,h,0f,0f,WIDTH,SKY,WIDTH,HEIGHT);
+        return texture;
     }
+
+    static void sky(GuiGraphics g,int x,int y,int w,int h) {
+        g.blit(texture(),x,y,w,h,0f,0f,WIDTH,SKY,WIDTH,HEIGHT);
+    }
+
+    static float planetU(int side) { return side*WORLD/(float)WIDTH; }
+    static float planetV() { return SKY/(float)HEIGHT; }
 
     static void planet(GuiGraphics g,int x,int y,int radius,int side) {
         g.blit(texture,x-radius,y-radius,2*radius,2*radius,(float)(side*WORLD),(float)SKY,WORLD,WORLD,WIDTH,HEIGHT);

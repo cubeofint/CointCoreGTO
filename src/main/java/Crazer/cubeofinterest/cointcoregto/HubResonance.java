@@ -75,6 +75,23 @@ final class HubResonance {
         },()->{reading=false;nextRead=r.clock()+160;});
     }
 
+    HubArrival arrival(long epoch,HubReactorPlan plan) {
+        int i=plan.resonanceIndex();
+        long clock=now();
+        var w=window();
+        HubArrival.Gate gate;
+        if (i<0) gate=HubArrival.Gate.INACTIVE;
+        else if (plan.site.paused()) gate=HubArrival.Gate.PAUSED;
+        else if (plan.remaining(0,i)==0) gate=HubArrival.Gate.QUOTA;
+        else if (!fresh()) gate=HubArrival.Gate.UNKNOWN;
+        else if (!enabled(plan,i,clock)) gate=HubArrival.Gate.UNAVAILABLE;
+        else if (w.open(clock)) gate=HubArrival.Gate.OPEN;
+        else if (w.charging(clock)) gate=HubArrival.Gate.CHARGING;
+        else if (w.start()>clock) gate=HubArrival.Gate.NEXT;
+        else gate=HubArrival.Gate.MANUAL;
+        return HubArrival.snapshot(epoch,plan,gate,w.left(clock));
+    }
+
     private boolean enabled(HubReactorPlan p,int index,long clock) {
         return index>=0 && fresh() && options.ready()>clock && (world==null || world.ready())
                 && !p.site.paused() && p.remaining(0,index)>0;

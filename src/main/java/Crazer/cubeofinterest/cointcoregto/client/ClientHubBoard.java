@@ -1,0 +1,178 @@
+package Crazer.cubeofinterest.cointcoregto.client;
+
+import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubRoster;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.AABB;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.joml.Matrix4f;
+
+import static Crazer.cubeofinterest.cointcoregto.client.ClientHubBoardData.*;
+
+/** Suspended above the central aisle. Only the arrival side faces the player. */
+@Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,value=Dist.CLIENT)
+public final class ClientHubBoard extends ClientHubBoardArt {
+    private static final float UNIT=1/32f;
+    private static final double X=.5,Y=HubOrbitLift.DECK+9.125,Z=122.75;
+    private static final AABB BOUNDS=new AABB(X-WIDTH*UNIT/2,Y-HEIGHT*UNIT,Z-.1,X+WIDTH*UNIT/2,Y,Z+.1);
+    private static ClientHubBoard art;
+    private static Feed feed;
+    private static Connection origin;
+    private static long preview=-1,refresh;
+    private static Frame current;
+
+    private final BufferBuilder mesh=new BufferBuilder(131072);
+    private final MultiBufferSource.BufferSource text=MultiBufferSource.immediate(new BufferBuilder(65536));
+    private final Matrix4f plane=new Matrix4f(),glyphs=new Matrix4f();
+
+    private ClientHubBoard() {}
+
+    static void receive(Connection sender,HubRoster roster) {
+        if (!HubOrbitLift.station(Minecraft.getInstance().level)) return;
+        origin=sender;
+        feed=Feed.read(roster,Util.getMillis());
+        refresh=0;
+    }
+
+    private static void clear() {
+        feed=null;
+        current=null;
+        origin=null;
+        preview=-1;
+    }
+
+    @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) { clear(); }
+
+    @SubscribeEvent public static void unload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof net.minecraft.client.multiplayer.ClientLevel) clear();
+    }
+
+    @SubscribeEvent public static void commands(RegisterClientCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("stationboard")
+                .then(Commands.literal("demo").executes(ctx->mode(true)))
+                .then(Commands.literal("live").executes(ctx->mode(false))));
+    }
+
+    private static int mode(boolean demo) {
+        var mc=Minecraft.getInstance();
+        if (mc.player==null) return 0;
+        if (!HubOrbitLift.station(mc.level)) {
+            mc.player.displayClientMessage(Component.literal("Табло доступно на станции «Горизонт»."),true);
+            return 0;
+        }
+        preview=demo?Util.getMillis():-1;
+        refresh=0;
+        mc.player.displayClientMessage(Component.literal(demo?"Табло · Локальное демо на 90 секунд":
+                "Табло · Данные хаба"),true);
+        return 1;
+    }
+
+    @SubscribeEvent public static void render(RenderLevelStageEvent event) {
+        if (event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
+        var mc=Minecraft.getInstance();
+        if (!HubOrbitLift.station(mc.level)) return;
+        var eye=event.getCamera().getPosition();
+        if (eye.z<=Z+.25 || BOUNDS.distanceToSqr(eye)>56*56 || !event.getFrustum().isVisible(BOUNDS)) return;
+        long now=Util.getMillis();
+        if (origin!=null && (origin!=ClientHub.connection() || !origin.isConnected())) clear();
+        if (preview>=0 && now-preview>=DEMO_MS) { preview=-1; refresh=0; }
+        if (current==null || now>=refresh) {
+            current=preview>=0?ClientHubBoardData.demo(preview,now):
+                    ClientHubBoardData.live(feed,now,ClientHubPower.liveFrame(now).circuits(),
+                            ClientHubFreight.cargo(false,now),ClientHubFreight.cargo(true,now));
+            refresh=now+100;
+        }
+        if (art==null) art=new ClientHubBoard();
+        PoseStack pose=event.getPoseStack();
+        pose.pushPose();
+        try {
+            pose.translate(X-WIDTH*UNIT/2-eye.x,Y-eye.y,Z-eye.z);
+            pose.scale(UNIT,-UNIT,UNIT);
+            art.plane.set(pose.last().pose());
+            art.draw(current,now);
+        } finally {
+            pose.popPose();
+        }
+    }
+
+    private void draw(Frame frame,long now) {
+        var shader=RenderSystem.getShader();
+        var color=RenderSystem.getShaderColor();
+        float r=color[0],g=color[1],b=color[2],a=color[3];
+        try {
+            RenderSystem.setShaderColor(1,1,1,1);
+            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            RenderSystem.enableDepthTest();
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.depthMask(false);
+            RenderSystem.disableCull();
+            mesh.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
+            glass(frame,now);
+            BufferUploader.drawWithShader(mesh.end());
+        } finally {
+            RenderSystem.enableCull();
+            RenderSystem.depthMask(true);
+            RenderSystem.disableBlend();
+            RenderSystem.setShaderColor(r,g,b,a);
+            RenderSystem.setShader(()->shader);
+        }
+        content(frame,now);
+        text.endBatch();
+    }
+
+    @Override void quad(float x,float y,float a,float b,float c,float d,float u,float v,int color) {
+        mesh.vertex(plane,x,y,0).color(color).endVertex();
+        mesh.vertex(plane,a,b,0).color(color).endVertex();
+        mesh.vertex(plane,c,d,0).color(color).endVertex();
+        mesh.vertex(plane,u,v,0).color(color).endVertex();
+    }
+
+    @Override void planet(int x,int y,int radius,int side) {
+        var out=text.getBuffer(RenderType.text(ClientLogisticsAtlas.texture()));
+        float u=ClientLogisticsAtlas.planetU(side),r=ClientLogisticsAtlas.planetU(side+1);
+        float v=ClientLogisticsAtlas.planetV();
+        int light=LightTexture.FULL_BRIGHT;
+        out.vertex(plane,x-radius,y-radius,.1f).color(-1).uv(u,v).uv2(light).endVertex();
+        out.vertex(plane,x-radius,y+radius,.1f).color(-1).uv(u,1).uv2(light).endVertex();
+        out.vertex(plane,x+radius,y+radius,.1f).color(-1).uv(r,1).uv2(light).endVertex();
+        out.vertex(plane,x+radius,y-radius,.1f).color(-1).uv(r,v).uv2(light).endVertex();
+    }
+
+    @Override void label(String value,int x,int y,int width,float size,int color,boolean bold,int align) {
+        if (value.isEmpty()) return;
+        Font font=Minecraft.getInstance().font;
+        var style=bold?ClientHubTabFonts.heading():ClientHubTabFonts.body();
+        var line=Component.literal(value).withStyle(style);
+        int limit=(int)(width/size);
+        if (font.width(line)>limit) {
+            var head=font.substrByWidth(line,Math.max(0,limit-font.width(Component.literal("…").withStyle(style))));
+            line=Component.literal(head.getString()+"…").withStyle(style);
+        }
+        float left=x+(width-font.width(line)*size)*align*.5f;
+        glyphs.set(plane).translate(left,y,.15f).scale(size,size,1);
+        font.drawInBatch(line,0,0,color,false,glyphs,text,Font.DisplayMode.NORMAL,0,LightTexture.FULL_BRIGHT);
+    }
+}

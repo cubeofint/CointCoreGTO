@@ -222,7 +222,11 @@ public final class HubService {
             session.submit(() -> session.store.exchangeRoster(local), roster -> {
                 if (session.settings.lobby()) session.menuSnapshot = roster.menuSnapshot(now);
                 if (chat != null) chat.update(roster);
-                for (ServerPlayer viewer : session.server.getPlayerList().getPlayers()) HubNetwork.roster(viewer, roster);
+                // Attach the live lobby clock only after the SQL exchange. Never persist board state.
+                var outgoing = session.settings.lobby() && !session.server.getPlayerList().getPlayers().isEmpty()
+                        && HubOrbitLift.station(session.server.overworld())
+                        ? new HubRoster(roster.nodes(), HubArrival.capture(HubReactor.get(session.server))) : roster;
+                for (ServerPlayer viewer : session.server.getPlayerList().getPlayers()) HubNetwork.roster(viewer, outgoing);
             }, error -> {});
             if (!session.settings.expert().isEmpty()) {
                 session.submit(session.store::expertWhitelist, allowed -> {

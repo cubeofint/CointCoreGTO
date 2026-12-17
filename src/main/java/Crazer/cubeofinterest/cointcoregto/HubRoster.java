@@ -15,7 +15,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /** Immutable snapshots only. No player or permission lookups on the SQL worker. */
-public record HubRoster(List<Node> nodes) {
+public record HubRoster(List<Node> nodes, HubArrival arrival) {
+    public HubRoster(List<Node> nodes) { this(nodes, null); }
     private static final Gson JSON = new Gson();
     private static final List<String> STAFF = List.of("curator", "admin", "headmoderator",
             "moderator", "helper", "trainee", "events", "media");
