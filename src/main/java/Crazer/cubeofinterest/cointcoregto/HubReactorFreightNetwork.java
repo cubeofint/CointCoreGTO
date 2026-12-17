@@ -24,23 +24,28 @@ import java.util.function.Supplier;
 /** A read-only view of the two pads. There are no serverbound freight messages. */
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubReactorFreightNetwork {
-    public static final int DURATION = 20_000;
-    public static final int DISPATCH = 18_000, ASSEMBLY = 12_000, FINALE = 4_000;
+    public static final int DURATION = HubReactorDispatch.END;
+    public static final int DISPATCH = HubReactorDispatch.LAND+13_000, ASSEMBLY = 12_000, FINALE = 4_000;
+    // Optional v1 peers reject elapsed times >= 20 s. Negotiate the new feed separately.
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_freight"),()->"1",
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_freight_v2"),()->"1",
             HubReactorFreightNetwork::compatible,HubReactorFreightNetwork::compatible);
 
     private static boolean compatible(String v) { return "1".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
 
-    public record Flight(long id,int elapsed,String player,String resource,long amount,int more,boolean preview) {
+    public enum Mode { LIVE, PREVIEW, REPLAY }
+
+    public record Flight(long id,int elapsed,String player,String resource,long amount,int more,Mode mode) {
+        public boolean preview() { return mode==Mode.PREVIEW; }
+
         void write(FriendlyByteBuf b) {
             b.writeVarLong(id).writeVarInt(elapsed).writeUtf(player,32).writeUtf(resource,128)
-                    .writeVarLong(amount).writeVarInt(more).writeBoolean(preview);
+                    .writeVarLong(amount).writeVarInt(more).writeEnum(mode);
         }
 
         static Flight read(FriendlyByteBuf b) {
             var f=new Flight(b.readVarLong(),b.readVarInt(),b.readUtf(32),b.readUtf(128),
-                    b.readVarLong(),b.readVarInt(),b.readBoolean());
+                    b.readVarLong(),b.readVarInt(),b.readEnum(Mode.class));
             if (f.id<=0 || f.elapsed<0 || f.elapsed>=DURATION || !HubReactorMaterial.resource(f.resource)
                     || f.amount<=0 || f.more<0) throw new DecoderException("Invalid freight");
             return f;
@@ -96,7 +101,7 @@ public final class HubReactorFreightNetwork {
         void encode(FriendlyByteBuf b) {
             Port.write(b,normal);
             Port.write(b,expert);
-            // Optional tail after both complete v1 ports. The crane clock remains independent.
+            // Optional tail after both ports. The crane clock remains independent.
             if (normalJob!=null || expertJob!=null || finale>=0) {
                 Job.write(b,normalJob);
                 Job.write(b,expertJob);

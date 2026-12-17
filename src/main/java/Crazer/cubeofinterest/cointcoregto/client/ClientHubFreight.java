@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubObservatory;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubReactorDispatch;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Flight;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Frame;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Job;
@@ -100,11 +101,15 @@ public final class ClientHubFreight {
                 heading=sender=payload="";
                 cargo=ClientHubBoardData.Cargo.IDLE;
             } else {
-                heading=f.preview()?"ПРОБНЫЙ РЕЙС":"ГРУЗОВОЙ РЕЙС №"+f.id();
+                heading=switch (f.mode()) {
+                    case LIVE -> "ГРУЗОВОЙ РЕЙС №"+f.id();
+                    case PREVIEW -> "ПРОБНЫЙ РЕЙС";
+                    case REPLAY -> "ПОВТОР РЕЙСА №"+f.id();
+                };
                 sender=(f.player().isBlank()?"Участник проекта":f.player())+(f.more()==0?"":"  ·  ещё "+f.more());
                 String quantity=String.format(Locale.ROOT,"%,d",f.amount()).replace(',', ' ');
                 payload=quantity+" × "+ClientHubReactorCatalog.entry(f.resource()).name();
-                cargo=new ClientHubBoardData.Cargo(payload,start,f.preview());
+                cargo=new ClientHubBoardData.Cargo(payload,start,f.mode());
             }
         }
 
@@ -127,7 +132,7 @@ public final class ClientHubFreight {
                 if (p.equals(port) && port.flight()==null) return old;
                 var a=p.flight();
                 var b=port.flight();
-                if (a!=null && b!=null && a.id()==b.id() && a.preview()==b.preview() && p.center().equals(port.center())
+                if (a!=null && b!=null && a.id()==b.id() && a.mode()==b.mode() && p.center().equals(port.center())
                         && p.turns()==port.turns() && p.project().equals(port.project())
                         && Math.abs(now-old.start-b.elapsed())<450) return old;
             }
@@ -142,14 +147,16 @@ public final class ClientHubFreight {
             if (at-from>500) return;
             var pos=port.center();
             if (!level.hasChunkAt(pos)) return;
-            var sound=from<4930 && at>=4930 ? SoundEvents.PISTON_EXTEND :
-                    from<8970 && at>=8970 ? SoundEvents.IRON_TRAPDOOR_OPEN :
-                    from<10450 && at>=10450 ? SoundEvents.PISTON_CONTRACT :
-                    from<15950 && at>=15950 ? SoundEvents.ANVIL_PLACE : null;
+            from-=HubReactorDispatch.LAND;
+            at-=HubReactorDispatch.LAND;
+            var sound=from< -70 && at>= -70 ? SoundEvents.PISTON_EXTEND :
+                    from<3970 && at>=3970 ? SoundEvents.IRON_TRAPDOOR_OPEN :
+                    from<5450 && at>=5450 ? SoundEvents.PISTON_CONTRACT :
+                    from<10950 && at>=10950 ? SoundEvents.ANVIL_PLACE : null;
             if (sound!=null) {
-                var point=at<15000 ? pos : pos.relative(net.minecraft.core.Direction.from2DDataValue(port.turns()+2),14);
+                var point=at<10000 ? pos : pos.relative(net.minecraft.core.Direction.from2DDataValue(port.turns()+2),14);
                 level.playLocalSound(point.getX()+.5,point.getY()+2,point.getZ()+.5,sound,
-                        SoundSource.BLOCKS,.38f,at<15000?.75f:1.28f,false);
+                        SoundSource.BLOCKS,.38f,at<10000?.75f:1.28f,false);
             }
         }
 
@@ -260,12 +267,13 @@ public final class ClientHubFreight {
         boolean active=worker!=null && now-worker.start<ASSEMBLY;
         boolean dock=distance<=144*144 && event.getFrustum().isVisible(new AABB(x-18,y-1,z-18,x+18,y+50,z+18));
         boolean work=active && worker.bounds.distanceToSqr(eye)<=112*112 && event.getFrustum().isVisible(worker.bounds);
-        float age=pad.port.flight()==null || now-pad.start>=DURATION ? -1 : (now-pad.start)*.001f;
-        boolean incoming=age>=0 && age<ClientHubApproach.LAND && HubOrbitLift.station(scene.level);
+        float elapsed=pad.port.flight()==null || now-pad.start>=DURATION ? -1 : (now-pad.start)/1000f;
+        float age=ClientHubFreightModel.craneTime(elapsed);
+        boolean incoming=elapsed>=0 && elapsed<ClientHubApproach.LAND && HubOrbitLift.station(scene.level);
         // The planet or capsule can be in view even with the pad outside the frustum or chunk range.
         if (incoming) {
             var delta=new Vector3f((float)(x-eye.x),(float)(y-eye.y),(float)(z-eye.z));
-            approach(event,new ClientHubApproach(side,p.turns(),delta,range(event)),age);
+            approach(event,new ClientHubApproach(side,p.turns(),delta,range(event)),elapsed);
         }
         if ((!dock && !work) || !scene.level.hasChunkAt(pos)) return null;
         if (buffers==null) buffers=MultiBufferSource.immediate(new BufferBuilder(262144));
@@ -285,9 +293,9 @@ public final class ClientHubFreight {
             if (dock && scene.finale>=0 && now-scene.finale<FINALE)
                 ClientHubBuilder.finale(pose,mesh,side,(now-scene.finale)*.001f);
             buffers.endBatch();
-            if (dock && age>=0 && age<19 && distance<84*84 && (!incoming || age>=ClientHubApproach.VERTICAL)) {
+            if (dock && age>=0 && age<19 && distance<84*84 && (!incoming || elapsed>=ClientHubApproach.VERTICAL)) {
                 float cargoZ=ClientHubFreightModel.freightZ(age);
-                float lift=incoming?ClientHubApproach.lift(age):ClientHubFreightModel.altitude(age);
+                float lift=incoming?ClientHubApproach.lift(elapsed):ClientHubFreightModel.altitude(age);
                 float labelY=Math.max(12.65f,8.35f+lift);
                 pose.translate(0,labelY,cargoZ+1.82);
                 pose.mulPose(Axis.YP.rotationDegrees(90*p.turns()));

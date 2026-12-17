@@ -20,19 +20,19 @@ class HubReactorFreightTest {
         for (int turns=0;turns<4;turns++) for (int side=0;side<2;side++) {
             var anchor=new HubReactorFreight.Anchor(center,turns);
             var pad=anchor.pad(side);
-            var port=new Port(pad,turns,"Реактор",new Flight(8,18_225,"Игрок","minecraft:iron_ingot",91,0,false));
+            var port=new Port(pad,turns,"Реактор",new Flight(8,43_225,"Игрок","minecraft:iron_ingot",91,0,Mode.LIVE));
             int x=side==0?-12:12;
             var block=HubReactorFreight.Anchor.offset(pad,turns,x,-23).above(9);
-            var job=HubReactorFreight.Dispatch.launch(port,side,18_225,block);
+            var job=HubReactorFreight.Dispatch.launch(port,side,43_225,block);
             var parked=new Port(pad,turns,"Реактор",null);
-            assertEquals(new Job(225,x,9,-23),job.at(port,18_225));
-            assertEquals(new Job(4250,x,9,-23),job.at(parked,22_250));
-            assertNotNull(job.at(parked,29_999));
-            assertNull(job.at(parked,30_000));
-            assertNull(job.at(null,21_000));
-            assertNull(job.at(new Port(pad.north(),turns,"Реактор",null),21_000));
-            assertNull(job.at(new Port(pad,turns,"Врата",null),21_000));
-            assertTrue(HubReactorFreight.Dispatch.launch(port,side,18_225,null).destination().stand());
+            assertEquals(new Job(225,x,9,-23),job.at(port,43_225));
+            assertEquals(new Job(4250,x,9,-23),job.at(parked,47_250));
+            assertNotNull(job.at(parked,54_999));
+            assertNull(job.at(parked,55_000));
+            assertNull(job.at(null,46_000));
+            assertNull(job.at(new Port(pad.north(),turns,"Реактор",null),46_000));
+            assertNull(job.at(new Port(pad,turns,"Врата",null),46_000));
+            assertTrue(HubReactorFreight.Dispatch.launch(port,side,43_225,null).destination().stand());
         }
     }
 
@@ -73,10 +73,10 @@ class HubReactorFreightTest {
         assertEquals(350,c.elapsed(850));
         assertEquals(-1,c.elapsed(4500));
         c.preview(6000);
-        assertEquals(-1,c.elapsed(31_999));
-        assertEquals(0,c.elapsed(32_000));
-        c.observe(UUID.randomUUID(),false,33_000);
-        assertEquals(-1,c.elapsed(33_000));
+        assertEquals(-1,c.elapsed(56_999));
+        assertEquals(0,c.elapsed(57_000));
+        c.observe(UUID.randomUUID(),false,58_000);
+        assertEquals(-1,c.elapsed(58_000));
     }
 
     private static Arrival iron(long id,int side,int n) {
@@ -136,6 +136,41 @@ class HubReactorFreightTest {
         assertNull(q.flight(0,DURATION));
     }
 
+    @Test void restartShowsOnlyConfirmedSidesAndNeverChangesCredit() {
+        var q=new HubReactorFreightQueue();
+        q.accept(List.of(),0);
+        q.replay(List.of(),0);
+        assertNull(q.flight(0,0));
+        assertNull(q.flight(1,0));
+        q.replay(List.of(iron(3,0,0),iron(4,1,71)),100);
+        assertNull(q.flight(0,100));
+        assertEquals(Mode.REPLAY,q.flight(1,30_099).mode());
+        assertEquals(71,q.flight(1,45_099).amount());
+        assertFalse(q.lane(1,true,200).active());
+        assertEquals(HubReactorDispatch.Phase.CREDIT,q.lane(1,true,200).phase(4,0));
+        assertEquals(0,q.cursor());
+        q.accept(List.of(iron(5,1,38),iron(6,0,9)),500);
+        assertEquals(Mode.LIVE,q.flight(0,500).mode());
+        assertEquals(HubReactorDispatch.Phase.QUEUE,q.lane(1,true,500).phase(5,0));
+        q.replay(List.of(iron(1,0,12)),600);
+        assertEquals(6,q.flight(0,600).id());
+        q.advance(45_100);
+        assertEquals(Mode.LIVE,q.flight(1,45_100).mode());
+        assertEquals(5,q.flight(1,45_100).id());
+        assertEquals(38,q.flight(1,45_100).amount());
+    }
+
+    @Test void restartAllowsTimeToReachTheHubAndNeverPlaysOutsideTheWindow() {
+        long start=java.time.Instant.parse("2026-12-16T21:00:00Z").toEpochMilli();
+        for (int i=0;i<4;i++,start+=21_600_000L) {
+            assertFalse(HubReactorShift.at(start+14_999).freightWindow());
+            assertTrue(HubReactorShift.at(start+15_000).freightWindow());
+            assertTrue(HubReactorShift.at(start+59_999).freightWindow());
+            assertFalse(HubReactorShift.at(start+60_000).freightWindow());
+            assertEquals(start-21_600_000L,HubReactorShift.at(start+15_000).previousStart());
+        }
+    }
+
     @Test void padsAndRailsRotateAroundTheProject() {
         var base=new BlockPos(10,65,21);
         var expected=new int[][]{{0,30},{-30,0},{0,-30},{30,0}};
@@ -149,7 +184,7 @@ class HubReactorFreightTest {
     }
 
     @Test void networkRoundTripIncludesRealFluidVolumesAndSupportsRemovingEitherPad() {
-        var flight=new Flight(80,11000,"Crazer","fluid@minecraft:water",3_000_000_000L,10,false);
+        var flight=new Flight(80,44_999,"Crazer","fluid@minecraft:water",3_000_000_000L,10,Mode.REPLAY);
         var pad=new Port(new BlockPos(-2025,-58,1500),3,"Орбитальные врата",flight);
         var empty=new Port(new BlockPos(0,64,-100),1,"Реактор",null);
         var b=new FriendlyByteBuf(Unpooled.buffer());
@@ -159,7 +194,7 @@ class HubReactorFreightTest {
                 assertEquals(frame,Frame.decode(b));
                 assertEquals(0,b.readableBytes());
             }
-            new Flight(80,DURATION,"","minecraft:iron_ingot",4,0,false).write(b);
+            new Flight(80,DURATION,"","minecraft:iron_ingot",4,0,Mode.LIVE).write(b);
             assertThrows(DecoderException.class,()->Flight.read(b));
         } finally {
             b.release();

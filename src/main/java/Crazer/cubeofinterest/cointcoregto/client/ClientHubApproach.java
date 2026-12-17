@@ -11,9 +11,9 @@ import static java.lang.Math.*;
 
 /** From the two limbs in horizon/orbit.png to a world-space landing point. Times in seconds. */
 final class ClientHubApproach implements ClientFreightTrail.Path {
-    static final float LAND = HubReactorDispatch.LAND * .001f;
-    static final float VERTICAL = 3.15f;
-    static final float ENGINES_OFF = 4.86f;
+    static final float LAND = HubReactorDispatch.LAND / 1000f;
+    static final float VERTICAL = LAND * .63f;
+    static final float ENGINES_OFF = LAND * .972f;
     private static final float HALF = (float)(PI / 2);
     private static final float CENTRE = DECK + 2.55f;
     private final int side, turns;
@@ -34,8 +34,9 @@ final class ClientHubApproach implements ClientFreightTrail.Path {
     }
 
     static float lift(float seconds) {
-        float remaining = max(0, LAND - seconds);
-        return 6.35f * remaining * remaining;
+        // Keep the original arc and clearance above Aurora, independent of flight duration.
+        float remaining = max(0, 1 - seconds / LAND);
+        return 158.75f * remaining * remaining;
     }
 
     // Inverse distance starts at zero on the celestial sphere. Both lateral velocity and
@@ -58,8 +59,8 @@ final class ClientHubApproach implements ClientFreightTrail.Path {
     void vessel(PoseStack pose, VertexConsumer mesh, float seconds) {
         var p = new Vector3f();
         float scale = project(seconds, p);
-        float bank = (side == 0 ? 1 : -1) * .32f * (1 - ease(seconds, 1.6f, VERTICAL));
-        float pitch = -.24f * (1 - ease(seconds, 2, VERTICAL));
+        float bank = (side == 0 ? 1 : -1) * .32f * (1 - ease(seconds, LAND*.32f, VERTICAL));
+        float pitch = -.24f * (1 - ease(seconds, LAND*.4f, VERTICAL));
         pose.pushPose();
         try {
             pose.last().pose().translate(p).scale(scale).rotateZ(bank).rotateX(pitch)
@@ -72,12 +73,12 @@ final class ClientHubApproach implements ClientFreightTrail.Path {
 
     void wake(VertexConsumer mesh, Matrix4f frame, float seconds) {
         int tint = side == 0 ? 0x21baff : 0xff9631;
-        float fade = 1 - ease(seconds, 2.55f, VERTICAL + .3f);
+        float fade = 1 - ease(seconds, LAND*.51f, LAND*.69f);
         var p = new Vector3f();
         float size = project(seconds, p);
         if (seconds >= VERTICAL) {
             // Four retro jets on the cradle's corner brakes, clear of the landing bed.
-            float thrust = ease(seconds, VERTICAL, 3.50f) * (1 - ease(seconds, 4.16f, ENGINES_OFF));
+            float thrust = ease(seconds, VERTICAL, LAND*.70f) * (1 - ease(seconds, LAND*.832f, ENGINES_OFF));
             if (thrust > 0) {
                 var nozzle = new Vector3f();
                 float length = min(lift(seconds), 2.7f * thrust) * size;
@@ -89,7 +90,7 @@ final class ClientHubApproach implements ClientFreightTrail.Path {
             }
         }
         if (fade <= 0) return;
-        ClientFreightTrail.draw(mesh, frame, this, seconds, min(seconds, .82f), 1.9f * size, tint, fade);
+        ClientFreightTrail.draw(mesh, frame, this, seconds, min(seconds, LAND*.164f), 1.9f * size, tint, fade);
         float radius = 9 * size + p.length() * .035f * (1 - ease(seconds, 0, .66f));
         glow(mesh, frame, p, radius, tint, fade);
     }

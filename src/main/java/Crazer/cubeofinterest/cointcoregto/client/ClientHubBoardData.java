@@ -1,6 +1,8 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubArrival;
+import Crazer.cubeofinterest.cointcoregto.HubReactorDispatch;
+import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Mode;
 import Crazer.cubeofinterest.cointcoregto.HubReactorPhase;
 import Crazer.cubeofinterest.cointcoregto.HubRoster;
 
@@ -9,6 +11,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
+import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.DISPATCH;
 import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.DURATION;
 
 /** Public data only. Online counts come from the already filtered, de-duplicated TAB roster. */
@@ -33,17 +36,18 @@ final class ClientHubBoardData {
         float fill() { return slots<=0?0:Math.min(1,online/(float)slots); }
     }
 
-    record Cargo(String payload,long start,boolean preview) {
-        static final Cargo NONE=new Cargo("",-1,false), IDLE=new Cargo("",0,false);
+    record Cargo(String payload,long start,Mode mode) {
+        static final Cargo NONE=new Cargo("",-1,Mode.LIVE), IDLE=new Cargo("",0,Mode.LIVE);
         boolean moving(long now) { return !payload.isEmpty() && now>=start && now-start<DURATION; }
-        float position(long now) { return moving(now)?Math.min(1,(now-start)/18000f):0; }
+        float position(long now) { return moving(now)?Math.min(1,(now-start)/(float)DISPATCH):0; }
         String label(long now) {
             if (!moving(now)) return this==NONE?"Нет сигнала":"Док свободен";
-            long elapsed=now-start;
-            if (preview) return "Пробный рейс";
-            if (elapsed<5000) return "Прибытие";
-            if (elapsed<7800) return "Стыковка";
-            if (elapsed<14500) return "Разгрузка";
+            if (mode==Mode.PREVIEW) return "Пробный рейс";
+            if (mode==Mode.REPLAY) return "Повтор рейса";
+            long elapsed=now-start-HubReactorDispatch.LAND;
+            if (elapsed<0) return "Прибытие";
+            if (elapsed<2800) return "Стыковка";
+            if (elapsed<9500) return "Разгрузка";
             return "Приём груза";
         }
     }
@@ -90,10 +94,10 @@ final class ClientHubBoardData {
         boolean open=age>=9000;
         var a=new HubArrival(DEMO_START,4,67,false,
                 open?HubArrival.Gate.OPEN:HubArrival.Gate.CHARGING,open?1_809_000:9000);
-        long loop=start+age/24_000*24_000;
+        long loop=start+age/(DURATION+4000)*(DURATION+4000);
         return frame(new Population(54,75),new Population(31,40),a,age,4,
-                new Cargo("1 024 × Силовая ферма",loop,false),
-                new Cargo("48 × Термоядерная капсула",loop+2000,false),true);
+                new Cargo("1 024 × Силовая ферма",loop,Mode.LIVE),
+                new Cargo("48 × Термоядерная капсула",loop+2000,Mode.LIVE),true);
     }
 
     private static Frame frame(Population normal,Population expert,HubArrival a,long age,

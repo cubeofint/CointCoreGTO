@@ -48,6 +48,36 @@ final class HubReactorZenithStore {
         }
     }
 
+    // The crane feed only retains one hour. Read the original credited Zenith receipts so a
+    // quiet planet or a restarted hub can still show its last shipment from the preceding shift.
+    List<HubReactorFreightStore.Arrival> lastFlights(UUID run,HubReactorChain project,HubReactorShift shift) throws SQLException {
+        var result=new ArrayList<HubReactorFreightStore.Arrival>(2);
+        try (var db=connections.open(); var q=db.prepareStatement("""
+                SELECT z.arrival_id,a.player_name,z.resource_id,d.accepted,
+                       d.recorded_at >= FROM_UNIXTIME(?)
+                FROM coint_gto_zenith_cargo z
+                JOIN coint_gto_reactor_delivery d ON d.operation_id=z.operation_id AND d.player_uuid=z.player_uuid
+                JOIN coint_gto_reactor_authors a ON a.operation_id=z.operation_id
+                WHERE z.run_id=? AND z.stage_key=? AND z.side=? AND d.accepted>0
+                  AND d.recorded_at < FROM_UNIXTIME(?)
+                ORDER BY z.arrival_id DESC LIMIT 1
+                """)) {
+            q.setLong(1,shift.previousStart()/1000);
+            q.setString(2,run.toString());
+            q.setString(3,project.key);
+            q.setLong(5,shift.start()/1000);
+            for (int side=0;side<2;side++) {
+                q.setInt(4,side);
+                try (var row=q.executeQuery()) {
+                    if (row.next() && row.getBoolean(5))
+                        result.add(new HubReactorFreightStore.Arrival(row.getLong(1),project,side,
+                                row.getString(2),row.getString(3),row.getInt(4)));
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
+
     private static ArrayList<Cargo> mine(Connection db,UUID run,UUID player,long before) throws SQLException {
         var list=new ArrayList<Cargo>();
         try (var q=db.prepareStatement("""

@@ -24,7 +24,7 @@ class ClientHubApproachTest {
                     assertEquals(range,p.length(),.001);
                     assertEquals(1,Math.sin(p.angle(centre))/(side==0?.218:.159),.12);
                     for (int i=0;i<=500;i++) {
-                        assertTrue(path.project(i*.01f,p)>0);
+                        assertTrue(path.project(i*.06f,p)>0);
                         assertTrue(p.isFinite() && p.length()<=range+.001);
                     }
                 }
@@ -40,7 +40,7 @@ class ClientHubApproachTest {
             var pose=new PoseStack();
             var mesh=new Probe();
             for (int i=0;i<=500;i++) {
-                float t=i*.01f;
+                float t=i*.06f;
                 path.vessel(pose,mesh,t);
                 assertTrue(pose.last().pose().equals(new Matrix4f(),.00001f));
                 if (t>=ClientHubApproach.VERTICAL) {
@@ -51,7 +51,7 @@ class ClientHubApproachTest {
             }
             assertTrue(mesh.count>0 && mesh.count%4==0);
             mesh.count=0;
-            path.vessel(pose,mesh,5);
+            path.vessel(pose,mesh,30);
             int landed=mesh.count;
             mesh.checkFlight=false;
             var dock=new PoseStack();
@@ -62,8 +62,18 @@ class ClientHubApproachTest {
             mesh.count=0;
             draw(dock,mesh,side,5,0,true);
             assertEquals(empty+landed,mesh.count);
-            assertEquals(0,ClientHubApproach.lift(5));
+            assertEquals(0,ClientHubApproach.lift(30));
         }
+    }
+
+    @Test void onlyTheIncomingFlightIsSlower() {
+        assertEquals(30,ClientHubApproach.LAND);
+        assertEquals(-1,craneTime(-1));
+        assertEquals(2.5f,craneTime(15));
+        assertEquals(5,craneTime(30));
+        assertEquals(9.1f,craneTime(34.1f),.00001);
+        assertEquals(PIT,freightZ(craneTime(39.5f)),.00001);
+        assertEquals(20,craneTime(45));
     }
 
     @Test void axialViewProducesNoInvalidTrailVertices() {
@@ -79,7 +89,7 @@ class ClientHubApproachTest {
         var mesh=new Probe();
         mesh.checkFlight=false;
         var frame=new Matrix4f();
-        path.wake(mesh,frame,3.8f);
+        path.wake(mesh,frame,22.8f);
         assertTrue(mesh.count>0 && mesh.count%4==0);
         mesh.count=0;
         path.wake(mesh,frame,ClientHubApproach.ENGINES_OFF);

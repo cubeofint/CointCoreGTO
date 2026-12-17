@@ -6,7 +6,8 @@ import java.util.Objects;
 /** Projection of the lobby's two presentation lanes onto immutable, already credited receipts. */
 public final class HubReactorDispatch {
     public static final int HISTORY=32, MAX_ROWS=HISTORY+2;
-    public static final int LAND=5000, GRIP=9100, DROP=18550, END=20000;
+    // Milliseconds since departure. The gantry choreography is anchored to touchdown.
+    public static final int LAND=30_000, GRIP=LAND+4100, DROP=LAND+13_550, END=LAND+15_000;
     public static final Lane IDLE=new Lane(false,0,0,0,0,false);
 
     private HubReactorDispatch() {}

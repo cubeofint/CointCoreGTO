@@ -58,6 +58,13 @@ final class ClientHubFreightModel {
         return 34*q*q;
     }
 
+    // The existing crane animation has its touchdown keyframe at 5 s. Stretch only approach.
+    static float craneTime(float elapsed) {
+        if (elapsed<0) return -1;
+        return elapsed<ClientHubApproach.LAND ? 5*elapsed/ClientHubApproach.LAND
+                : 5+(elapsed-ClientHubApproach.LAND);
+    }
+
     static float freightZ(float t) { return PAD+(PIT-PAD)*ease(t,10.5f,14.5f); }
 
     void draw(boolean detached) {

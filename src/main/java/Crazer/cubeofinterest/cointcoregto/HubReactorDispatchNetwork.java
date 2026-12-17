@@ -28,10 +28,10 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.*;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubReactorDispatchNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_dispatch"),()->"1",
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_dispatch_v2"),()->"1",
             HubReactorDispatchNetwork::compatible,HubReactorDispatchNetwork::compatible);
     private static final SimpleChannel SKY=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse(CointCoreGTO.MODID+":orbital_freight"),()->"1",
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":orbital_freight_v2"),()->"1",
             HubReactorDispatchNetwork::compatible,HubReactorDispatchNetwork::compatible);
 
     private static boolean compatible(String v) { return "1".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }

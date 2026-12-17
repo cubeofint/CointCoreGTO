@@ -13,7 +13,7 @@ import java.util.UUID;
 
 import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.*;
 
-/** World-local dock placement. Only the operator's placement preference survives shutdown. */
+/** World-local dock placement and the last restart show. Live queues are never persisted. */
 final class HubReactorFreight extends SavedData {
     private static final String FILE="coint_hub_freight";
     private Anchor manual;
@@ -21,6 +21,8 @@ final class HubReactorFreight extends SavedData {
     private UUID run;
     private HubReactorFreightQueue queue=new HubReactorFreightQueue();
     private boolean reading;
+    private long shownShift=Long.MIN_VALUE, retryShow;
+    private boolean loadingShow;
     private long nextRead, nextFrame;
     private Frame last=new Frame(null,null);
     private final Dispatch[] workers=new Dispatch[2];
@@ -100,6 +102,7 @@ final class HubReactorFreight extends SavedData {
     static HubReactorFreight load(CompoundTag tag) {
         var result=new HubReactorFreight();
         result.disabled=tag.getBoolean("Disabled");
+        if (tag.contains("ShownShift",4)) result.shownShift=tag.getLong("ShownShift");
         if (tag.contains("Center",4) && tag.contains("Turns",3)) {
             int turns=tag.getInt("Turns");
             if (turns>=0 && turns<4) result.manual=new Anchor(BlockPos.of(tag.getLong("Center")),turns);
@@ -109,6 +112,7 @@ final class HubReactorFreight extends SavedData {
 
     @Override public CompoundTag save(CompoundTag tag) {
         tag.putBoolean("Disabled",disabled);
+        if (shownShift!=Long.MIN_VALUE) tag.putLong("ShownShift",shownShift);
         if (manual!=null) {
             tag.putLong("Center",manual.center.asLong());
             tag.putInt("Turns",manual.turns);
@@ -177,11 +181,34 @@ final class HubReactorFreight extends SavedData {
             ceremony.preview(now);
             nextFrame=0;
             if (service.progress()!=null && !service.shift.allows(service.progress()))
-                return "Пробный рейс Normal и Expert · 20 с разгрузки без списаний · дроны по расписанию · "+service.shift.status();
-            return "Пробный рейс Normal и Expert · 20 с разгрузки · дроны вернутся на 30-й секунде · без списаний и вклада.";
+                return "Пробный рейс Normal и Expert · 30 с полёта и 15 с разгрузки без списаний · дроны по расписанию · "+service.shift.status();
+            return "Пробный рейс Normal и Expert · 30 с полёта и 15 с разгрузки · дроны вернутся на 55-й секунде · без списаний и вклада.";
         }
         return "Док · "+(manual==null?"Авто":"Вручную")+" · "+project.title+" · Normal "+position.pad(0).toShortString()
                 +" · Expert "+position.pad(1).toShortString()+" · /project dock preview";
+    }
+
+    private boolean canReplay(HubReactor service,HubReactorShift shift) {
+        var plan=service.progress();
+        return !disabled && plan!=null && !plan.site.demo() && service.fresh() && shift.freightWindow()
+                && shift.start()>shownShift && queue.cursor()>=0 && anchor(service,plan.project)!=null;
+    }
+
+    private void restartShow(HubReactor service,long now) {
+        var shift=service.shift;
+        if (loadingShow || now<retryShow || !canReplay(service,shift)) return;
+        var target=queue;
+        var id=run;
+        var project=current(service);
+        loadingShow=true;
+        service.async(()->service.store.zenith.lastFlights(id,project,shift),rows->{
+            loadingShow=false;
+            if (queue!=target || service.shift.start()!=shift.start() || !canReplay(service,service.shift)
+                    || !id.equals(service.progress().run) || current(service)!=project) return;
+            shownShift=shift.start();
+            setDirty();
+            target.replay(rows,Util.getMillis());
+        },()->{ loadingShow=false; retryShow=Util.getMillis()+5000; });
     }
 
     void tick(HubReactor service) {
@@ -211,6 +238,7 @@ final class HubReactorFreight extends SavedData {
                     && (plan.project!=HubReactorChain.REACTOR || !service.installation.unfinished(plan.run))
                     && !service.architect.library.unfinished(plan.run,plan.project),now);
         queue.advance(now);
+        restartShow(service,now);
         var normal=port(service,0,now);
         var expert=port(service,1,now);
         if (id!=null && service.fresh())
@@ -247,7 +275,8 @@ final class HubReactorFreight extends SavedData {
             if (current!=null) return current;
             workers[side]=null;
         }
-        if (port==null || port.flight()==null || port.flight().elapsed()<DISPATCH) return null;
+        if (port==null || port.flight()==null || port.flight().mode()==Mode.REPLAY
+                || port.flight().elapsed()<DISPATCH) return null;
         var project=queue.project(side,current(service));
         var position=anchor(service,project);
         var target=position==null?null:HubReactorAssembly.target(service,project,side,position);
@@ -259,6 +288,6 @@ final class HubReactorFreight extends SavedData {
         if (a==null || b==null) return a==b;
         if (!a.center().equals(b.center()) || a.turns()!=b.turns() || !a.project().equals(b.project())) return false;
         if (a.flight()==null || b.flight()==null) return a.flight()==b.flight();
-        return a.flight().id()==b.flight().id() && a.flight().preview()==b.flight().preview();
+        return a.flight().id()==b.flight().id() && a.flight().mode()==b.flight().mode();
     }
 }

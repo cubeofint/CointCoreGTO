@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubArrival;
+import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Mode;
 import Crazer.cubeofinterest.cointcoregto.HubRoster;
 import org.junit.jupiter.api.Test;
 
@@ -62,7 +63,7 @@ class ClientHubBoardDataTest {
     @Test void fourPercentNeverBlocksRealFreightOrTheUmbraWindow() {
         var feed=new Feed(Population.UNKNOWN,Population.UNKNOWN,
                 new HubArrival(MIDNIGHT,5,85,false,HubArrival.Gate.OPEN,4500),300);
-        var arriving=new Cargo("Ферма",100,false);
+        var arriving=new Cargo("Ферма",100,Mode.LIVE);
         var f=live(feed,500,0,arriving,Cargo.NONE);
         assertEquals(0,f.installed());
         assertEquals("Резерв 4%",Crazer.cubeofinterest.cointcoregto.HubStationSystems.system(f.installed()));
@@ -84,14 +85,17 @@ class ClientHubBoardDataTest {
     }
 
     @Test void independentFreightLanesAndLocalPreview() {
-        var arrival=new Cargo("1 × Груз",1000,false);
+        var arrival=new Cargo("1 × Груз",1000,Mode.LIVE);
         assertFalse(arrival.moving(999));
         assertEquals("Прибытие",arrival.label(1000));
-        assertEquals("Разгрузка",arrival.label(12000));
-        assertEquals("Приём груза",arrival.label(19000));
-        assertEquals(1,arrival.position(19000));
-        assertFalse(arrival.moving(21000));
-        assertEquals("Док свободен",arrival.label(21000));
+        assertEquals("Прибытие",arrival.label(30999));
+        assertEquals("Стыковка",arrival.label(31000));
+        assertEquals("Разгрузка",arrival.label(36000));
+        assertEquals("Приём груза",arrival.label(44000));
+        assertEquals(1,arrival.position(44000));
+        assertFalse(arrival.moving(46000));
+        assertEquals("Док свободен",arrival.label(46000));
+        assertEquals("Повтор рейса",new Cargo("1 × Груз",1000,Mode.REPLAY).label(45000));
         assertEquals("Нет сигнала",Cargo.NONE.label(21000));
         var f=demo(0,1500);
         assertTrue(f.demo() && f.left().moving(1500));

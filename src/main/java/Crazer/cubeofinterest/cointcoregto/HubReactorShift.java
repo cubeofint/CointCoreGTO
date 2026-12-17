@@ -19,6 +19,10 @@ record HubReactorShift(long start, long now) {
 
     long remaining() { return Math.max(0, start + WINDOW_SECONDS * 1000L - now); }
     long nextStart() { return start + PERIOD_MS; }
+    long previousStart() { return start - PERIOD_MS; }
+
+    // Let players arrive from the restarting nodes before the capsules depart.
+    boolean freightWindow() { return now-start>=15_000 && now-start<60_000; }
     static String time(long ms) { return TIME.format(Instant.ofEpochMilli(ms)) + " МСК"; }
     boolean open() { return remaining() > 0; }
     boolean allows(HubReactorPlan plan) { return plan != null && (plan.site.demo() || open()); }

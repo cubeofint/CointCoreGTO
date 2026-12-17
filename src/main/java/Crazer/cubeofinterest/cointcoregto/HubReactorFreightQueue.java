@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
+import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Mode;
+
 import java.util.ArrayDeque;
 import java.util.List;
 
@@ -11,14 +13,14 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightStore.Arrival;
 final class HubReactorFreightQueue {
     private static final class Shipment {
         final Arrival first;
-        final boolean preview;
+        final Mode mode;
         long amount, last;
         int other;
         long started;
 
-        Shipment(Arrival first,boolean preview) {
+        Shipment(Arrival first,Mode mode) {
             this.first=first;
-            this.preview=preview;
+            this.mode=mode;
             amount=first.amount();
             last=first.sequence();
         }
@@ -40,7 +42,7 @@ final class HubReactorFreightQueue {
         void add(Arrival row) {
             var tail=waiting.peekLast();
             if (tail!=null && tail.first.project()==row.project()) tail.add(row);
-            else if (waiting.size()<HubReactorChain.ALL.size()) waiting.add(new Shipment(row,false));
+            else if (waiting.size()<HubReactorChain.ALL.size()) waiting.add(new Shipment(row,Mode.LIVE));
         }
 
         void advance(long now) {
@@ -64,9 +66,13 @@ final class HubReactorFreightQueue {
         var lane=lanes[side];
         var a=lane.active;
         var next=lane.waiting.peekFirst();
-        long waiting=next!=null?next.first.sequence():cursor<0?0:cursor+1;
+        // After a quiet hour the live feed can be empty, even with archived deliveries.
+        // Never infer that all receipts since ID 1 are queued in that case.
+        long waiting=next!=null?next.first.sequence():cursor<=0?0:cursor+1;
         int elapsed=a==null?0:(int)Math.min(DURATION-1,Math.max(0,now-a.started));
-        if (a==null || a.preview) return new HubReactorDispatch.Lane(true,0,0,elapsed,waiting,a!=null);
+        // A replay is local scenery. It must not move any credited receipt back into flight.
+        if (a==null || a.mode==Mode.REPLAY) return new HubReactorDispatch.Lane(true,0,0,0,waiting,false);
+        if (a.mode==Mode.PREVIEW) return new HubReactorDispatch.Lane(true,0,0,elapsed,waiting,true);
         return new HubReactorDispatch.Lane(true,a.first.sequence(),a.last,elapsed,waiting,false);
     }
 
@@ -95,7 +101,20 @@ final class HubReactorFreightQueue {
         if (active==null || now-active.started>=DURATION) return null;
         var row=active.first;
         return new Flight(row.sequence(),(int)Math.max(0,now-active.started),row.player(),row.resource(),
-                active.amount,active.other,active.preview);
+                active.amount,active.other,active.mode);
+    }
+
+    // At most one actual receipt per planet. Never replace a live flight or append a duplicate
+    // to the waiting queue. Any fresh deliveries during playback will depart in order.
+    void replay(List<Arrival> rows,long now) {
+        advance(now);
+        for (var row:rows) {
+            if (row.sequence()<=0 || row.amount()<=0) continue;
+            var lane=lanes[row.side()];
+            if (lane.active!=null) continue;
+            lane.active=new Shipment(row,Mode.REPLAY);
+            lane.active.started=now;
+        }
     }
 
     boolean preview(HubReactorChain project,long now) {
@@ -104,7 +123,7 @@ final class HubReactorFreightQueue {
         for (int side=0;side<2;side++) {
             var sample=new Arrival(side+1,project,side,"Демо",side==0?"minecraft:iron_ingot":"fluid@minecraft:water",
                     side==0?16384:256000);
-            var active=new Shipment(sample,true);
+            var active=new Shipment(sample,Mode.PREVIEW);
             active.started=now;
             lanes[side].active=active;
         }

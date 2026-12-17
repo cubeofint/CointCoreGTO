@@ -83,16 +83,19 @@ class HubReactorDispatchTest {
         assertEquals(Phase.QUEUE,a.phase(12,0));
         assertEquals(Phase.QUEUE,q.lane(1,true,2000).phase(11,0));
         assertEquals(IDLE,q.lane(1,false,2000));
-        assertEquals(.2f,a.travel(0),.0001);
-        assertEquals(Phase.UNLOAD,a.phase(10,4000));
-        assertEquals(1f,a.travel(4000));
-        assertEquals(Phase.TRANSFER,a.phase(8,8100));
-        assertEquals(Phase.DONE,a.phase(8,17550));
-        assertEquals(-1f,a.travel(17550));
-        q.advance(21000);
-        assertEquals(12,q.lane(0,true,21000).first());
-        assertEquals(11,q.lane(1,true,21000).first());
-        assertEquals(Phase.CREDIT,q.lane(0,true,21000).phase(10,0));
+        assertEquals(30_000,LAND);
+        assertEquals(45_000,END);
+        assertEquals(.5f,a.travel(14_000),.0001);
+        assertEquals(Phase.FLIGHT,a.phase(10,28_999));
+        assertEquals(Phase.UNLOAD,a.phase(10,29_000));
+        assertEquals(1f,a.travel(29_000));
+        assertEquals(Phase.TRANSFER,a.phase(8,33_100));
+        assertEquals(Phase.DONE,a.phase(8,42_550));
+        assertEquals(-1f,a.travel(42_550));
+        q.advance(46_000);
+        assertEquals(12,q.lane(0,true,46_000).first());
+        assertEquals(11,q.lane(1,true,46_000).first());
+        assertEquals(Phase.CREDIT,q.lane(0,true,46_000).phase(10,0));
     }
 
     @Test void previewsCannotClaimRealShipmentsEvenWithMatchingSequenceNumbers() {
