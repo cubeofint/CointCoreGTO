@@ -91,7 +91,9 @@ final class HubCases {
             String name = def.name() == null ? "" : def.name().strip();
             if (name.isBlank() || name.codePointCount(0, name.length()) > 120) name = def.id();
             String grade = def.grade() != null && CASE_ID.matcher(def.grade()).matches() ? def.grade() : "common";
-            String image = def.image() != null && ART.matcher(def.image()).matches() ? def.image() : "basic";
+            String image = def.image() == null ? "" : def.image().strip();
+            if (image.endsWith(".png")) image = image.substring(0, image.length() - 4);
+            if (!ART.matcher(image).matches()) image = "auto";
             boolean empty = def.pool() == null || def.pool().isEmpty();
             cards.put(def.id(), new Card(name, grade, image, def.hidden(), empty));
             if (!empty && def.pool().size() <= 128

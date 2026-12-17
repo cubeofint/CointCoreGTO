@@ -35,7 +35,7 @@ class HubCasesTest {
         assertEquals(new HubCases.Card("Эпохальный Куб", "epic", "elite", false, false), report.definitions().get("epoch"));
         assertTrue(report.definitions().get("extra").empty());
         assertTrue(report.definitions().get("winter-1").hidden());
-        assertEquals("basic", report.definitions().get("winter-1").image());
+        assertEquals("auto", report.definitions().get("winter-1").image());
         assertFalse(report.definitions().containsKey("bad.key"));
         assertFalse(HubCases.JSON.toJson(report).contains("private"));
         assertEquals(report, HubCases.JSON.fromJson(HubCases.JSON.toJson(report), HubCases.Report.class));
