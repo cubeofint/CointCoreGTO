@@ -1,9 +1,11 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubEchoClock;
+
 import static java.lang.Math.*;
 
 /** Local maintenance cycles on the clear sides of the arrival aisle, gallery and quays. */
-abstract class ClientHubDrones extends ClientHubTransitMesh {
+abstract class ClientHubDrones extends ClientHubTelescope {
     float signalAge=-1;
     private record Lane(double x,double from,double to,boolean freight,int offset) {}
     private static final Lane[] LANES={
@@ -50,7 +52,7 @@ abstract class ClientHubDrones extends ClientHubTransitMesh {
             if (signal) angle+=atan2(sin(-PI*.5-angle),cos(-PI*.5-angle))*hold;
             frame(x,y,z,angle,1);
             int light=restored?(lane.freight?GOLD:CYAN):RED;
-            boolean flash=signal && signalAge>=30 && signalAge<110 && ClientHubEchoClock.lit(signalAge-30);
+            boolean flash=signal && signalAge>=30 && signalAge<110 && HubEchoClock.lit(signalAge-30);
             if (signal && hold>.5) light=flash?WHITE:0xb088ff;
             body(now,light,dist<30);
             if (signal && hold>.01) {

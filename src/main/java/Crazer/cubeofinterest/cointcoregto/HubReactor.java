@@ -40,6 +40,7 @@ public final class HubReactor {
     final HubConfig.Settings settings;
     final HubReactorSite builder;
     final HubReactorWorldSite installation;
+    final HubObservatoryNetwork.Station telescope=new HubObservatoryNetwork.Station();
     final HubReactorMenu menu = new HubReactorMenu();
     final HubReactorArchitect architect;
     final HubReactorStore store;
@@ -168,6 +169,7 @@ public final class HubReactor {
         expeditions.tick();
         if (installation != null) {
             installation.tick(this, changing);
+            telescope.tick(this);
             if (tick % 20 == 0 && fresh() && progress != null)
                 menu.publish(progress.run, installation.buildView(progress, shift));
             releaseLaunch();

@@ -218,6 +218,7 @@ public final class ClientHubHorizon {
             if (a>=409 && a<435 && b>=8 && b<30) return 11;
             var v=view();
             if (helios) {
+                if (a>=270 && a<399 && b>=8 && b<30) return 13;
                 int i=(int)((a-13)/47);
                 if (a>=13 && (a-13)%47<44 && b>=208 && b<230 && i<9) return i;
             } else {
@@ -233,7 +234,8 @@ public final class ClientHubHorizon {
         private boolean select(int action) {
             var v=view();
             if (action==11) { onClose(); return true; }
-            if (action==12 && !helios) timeline=!timeline;
+            if (action==13 && helios) ClientHubObservatory.archive(this);
+            else if (action==12 && !helios) timeline=!timeline;
             else if (!helios && (action==9 || action==10) && v!=null && v.seasons().size()>1) {
                 index=Math.floorMod(index+(action==10?1:-1),v.seasons().size());
                 selected=v.seasons().get(index).run();

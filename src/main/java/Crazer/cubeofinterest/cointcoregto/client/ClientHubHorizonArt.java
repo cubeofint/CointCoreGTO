@@ -98,6 +98,7 @@ final class ClientHubHorizonArt implements ClientHubPanel {
         }
         if (detail) {
             rect(409,8,26,22,hover==11?HOVER:LINE);
+            if (helios) rect(270,8,129,22,hover==13?HOVER:LINE);
             if (!helios) {
                 if (data!=null && data.seasons().size()>1) {
                     rect(267,8,22,22,hover==9?HOVER:LINE);
@@ -225,9 +226,10 @@ final class ClientHubHorizonArt implements ClientHubPanel {
         title(helios?"Чёрный ящик «Гелиоса»":"Стена инженеров",14,12,249,1.55f,WHITE);
         if (detail) center("×",409,13,26,1.45f,WHITE);
         if (helios) {
-            boolean locked=detail && hover>=unlocked && hover<9;
-            right(locked?HubReactorPhase.ALL.get(hover).label():
-                    (local?"Просмотр   /   ":"Сигнал   /   ")+unlocked+" из 9",256,14,detail?141:178,locked?.87f:1.04f,PURPLE);
+            if (detail && hover>=unlocked && hover<9)
+                center(HubReactorPhase.ALL.get(hover).label(),270,14,129,.87f,PURPLE);
+            else if (detail) center("Расследование",270,14,129,1.04f,PURPLE);
+            else right((local?"Просмотр   /   ":"Сигнал   /   ")+unlocked+" из 9",256,14,178,1.04f,PURPLE);
             if (tape==null) {
                 center("HELIOS",18,177,154,1,ICE);
                 title(data==null?"Поиск связи":unlocked==0?"Питание от резерва":"Сигнал восстановлен",188,59,245,1.36f,WHITE);

@@ -7,7 +7,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
 
-import static Crazer.cubeofinterest.cointcoregto.client.ClientHubEchoClock.*;
+import static Crazer.cubeofinterest.cointcoregto.HubEchoClock.*;
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubArrivalArt.*;
 import static org.junit.jupiter.api.Assertions.*;
 

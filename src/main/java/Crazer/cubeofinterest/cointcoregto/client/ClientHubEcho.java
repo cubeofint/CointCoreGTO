@@ -19,7 +19,7 @@ import org.joml.Matrix4f;
 
 import java.util.Locale;
 
-import static Crazer.cubeofinterest.cointcoregto.client.ClientHubEchoClock.*;
+import static Crazer.cubeofinterest.cointcoregto.HubEchoClock.*;
 
 /** Visual and ambient channel only. Nothing here enters the dispatch or resonance ledgers. */
 final class ClientHubEcho {

@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubEchoClock;
+
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.HubRoster;
@@ -112,7 +114,7 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
             pose.translate(X-WIDTH*UNIT/2-eye.x,Y-eye.y,Z-eye.z);
             pose.scale(UNIT,-UNIT,UNIT);
             art.plane.set(pose.last().pose());
-            art.interference=preview<0 ? ClientHubEcho.age(ClientHubEchoClock.Event.BOARD,event.getPartialTick()) : -1;
+            art.interference=preview<0 ? ClientHubEcho.age(HubEchoClock.Event.BOARD,event.getPartialTick()) : -1;
             art.coordinates=ClientHubArrival.stage()>=5;
             art.draw(current,now,null);
         } finally {

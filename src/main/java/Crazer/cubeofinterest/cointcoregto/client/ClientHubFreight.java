@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubObservatory;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Flight;
 import Crazer.cubeofinterest.cointcoregto.HubReactorFreightNetwork.Frame;
@@ -152,6 +153,20 @@ public final class ClientHubFreight {
             }
         }
 
+    }
+
+    // Same live arrival path as the outside sky, from the optical axis of the observatory.
+    static Vector3f sighting(int side,long now) {
+        if (scene==null || scene.connection!=ClientHub.connection() || scene.level!=Minecraft.getInstance().level
+                || now-scene.received>12_000) return null;
+        Pad pad=side==0?scene.normal:scene.expert;
+        if (pad==null || pad.port.flight()==null) return null;
+        float age=(now-pad.start)*.001f;
+        if (age<0 || age>=ClientHubApproach.LAND) return null;
+        var pos=pad.port.center();
+        var delta=new Vector3f((float)(pos.getX()+.5-HubObservatory.X),(float)(pos.getY()-HubObservatory.PIVOT),
+                (float)(pos.getZ()+.5-HubObservatory.Z));
+        return new ClientHubApproach(side,pad.port.turns(),delta,512).point(age,new Vector3f());
     }
 
     static ClientHubBoardData.Cargo cargo(boolean expert,long now) {

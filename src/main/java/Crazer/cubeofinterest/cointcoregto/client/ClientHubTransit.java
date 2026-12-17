@@ -1,5 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubEchoClock;
+
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.HubRailLine;
@@ -75,7 +77,7 @@ public final class ClientHubTransit extends ClientHubTransitArt {
         if (p.getVehicle() instanceof ArmorStand seat && seat.isMarker() && seat.isInvisible()
                 && Math.abs(pos.y-HubRailLine.FLOOR)<4)
             art.riderAngle=Math.atan2(pos.x-.5,pos.z-.5);
-        art.signalAge=ClientHubEcho.age(ClientHubEchoClock.Event.DRONE,partial);
+        art.signalAge=ClientHubEcho.age(HubEchoClock.Event.DRONE,partial);
         art.draw(mc.level.getGameTime(),partial,pos.x,pos.y,pos.z);
     }
 
@@ -87,6 +89,7 @@ public final class ClientHubTransit extends ClientHubTransitArt {
             hull.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
             glass.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
             scene(ticks,partial,x,y,z,ClientHubPower.frame().onStation());
+            ClientHubObservatory.drive(this,ticks+(double)partial);
             RenderSystem.setShaderColor(1,1,1,1);
             RenderSystem.setShader(GameRenderer::getPositionColorShader);
             RenderSystem.enableDepthTest();
