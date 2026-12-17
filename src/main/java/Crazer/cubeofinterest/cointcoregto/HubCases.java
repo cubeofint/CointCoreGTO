@@ -30,7 +30,9 @@ final class HubCases {
     static final Gson JSON = new Gson();
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
     private static final Logger LOG = LogManager.getLogger("CointCoreGTO:Cases");
-    private static final Set<String> TYPES = Set.of("scrap", "industrial", "advanced", "elite", "legendary");
+    // Same alphabet as Coint_UI import, and the 32-character delivery column on the site.
+    private static final Pattern CASE_ID = Pattern.compile("[a-z0-9_-]{2,32}");
+    private static final Pattern ART = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
     private static final Pattern ITEM = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
     private static final String ROOT = "coint_ui_cases";
     private static final String RECEIPTS = "site_receipts";
@@ -43,14 +45,16 @@ final class HubCases {
         }
     }
 
-    private record Definition(String id, List<Drop> pool) {}
+    private record Definition(String id, String name, String grade, String image, boolean hidden, List<Drop> pool) {}
     private record Catalog(List<Definition> cases) {}
-    record Report(Map<String, List<Drop>> catalog, List<UUID> players, List<UUID> saved) {}
+    record Card(String name, String grade, String image, boolean hidden, boolean empty) {}
+    record Report(Map<String, List<Drop>> catalog, List<UUID> players, List<UUID> saved,
+                  Map<String, Card> definitions) {}
     record Exchange(Map<String, Report> modes, Reply reply) {}
     record Order(UUID ticket, UUID player, String mode, String type, int quantity) {
         Order {
             if (ticket == null || player == null || !("normal".equals(mode) || "expert".equals(mode))
-                    || !TYPES.contains(type) || quantity < 1 || quantity > 64) {
+                    || type == null || !CASE_ID.matcher(type).matches() || quantity < 1 || quantity > 64) {
                 throw new IllegalArgumentException("Invalid case delivery");
             }
         }
@@ -76,15 +80,26 @@ final class HubCases {
         this.mode = mode;
     }
 
-    static Map<String, List<Drop>> pools(String source) {
+    // Rebuild from the complete live Coint_UI catalog, including cards created before installation.
+    // Do not export arbitrary NBT or accept a texture path from the server.
+    static Report snapshot(String source, List<UUID> players, List<UUID> saved) {
         Map<String, List<Drop>> result = new LinkedHashMap<>();
+        Map<String, Card> cards = new LinkedHashMap<>();
         for (Definition def : JSON.fromJson(source, Catalog.class).cases()) {
-            if (def == null || def.id() == null || !TYPES.contains(def.id()) || def.pool() == null
-                    || def.pool().isEmpty() || def.pool().size() > 128
-                    || !def.pool().stream().allMatch(drop -> drop != null && drop.valid())) continue;
-            result.put(def.id(), List.copyOf(def.pool()));
+            if (def == null || def.id() == null || !CASE_ID.matcher(def.id()).matches()
+                    || cards.containsKey(def.id())) continue;
+            String name = def.name() == null ? "" : def.name().strip();
+            if (name.isBlank() || name.codePointCount(0, name.length()) > 120) name = def.id();
+            String grade = def.grade() != null && CASE_ID.matcher(def.grade()).matches() ? def.grade() : "common";
+            String image = def.image() != null && ART.matcher(def.image()).matches() ? def.image() : "basic";
+            boolean empty = def.pool() == null || def.pool().isEmpty();
+            cards.put(def.id(), new Card(name, grade, image, def.hidden(), empty));
+            if (!empty && def.pool().size() <= 128
+                    && def.pool().stream().allMatch(drop -> drop != null && drop.valid())) {
+                result.put(def.id(), List.copyOf(def.pool()));
+            }
         }
-        return Map.copyOf(result);
+        return new Report(result, players, saved, cards);
     }
 
     Report report(MinecraftServer server) throws ReflectiveOperationException {
@@ -95,9 +110,10 @@ final class HubCases {
             sync = Class.forName("com.coint.ui.network.CaseNetwork").getMethod("sync", ServerPlayer.class);
             catalog = Class.forName("com.coint.ui.cases.CaseCatalog").getMethod("toJson");
         }
-        current = pools((String) catalog.invoke(null));
-        return new Report(current, server.getPlayerList().getPlayers().stream()
+        Report report = snapshot((String) catalog.invoke(null), server.getPlayerList().getPlayers().stream()
                 .map(Player::getUUID).limit(512).toList(), saved.stream().limit(LIMIT).toList());
+        current = report.catalog();
+        return report;
     }
 
     static CompletableFuture<Reply> request(HubAzLinkSite site, Map<String, Report> modes) {
@@ -117,6 +133,7 @@ final class HubCases {
     void receive(MinecraftServer server, Reply reply) {
         if (reply == null) return;
         saved.removeAll(reply.confirmed());
+        // A syntactically valid ticket is still accepted only for a local case with a valid pool.
         for (Order order : reply.orders()) {
             if (!mode.equals(order.mode()) || !current.containsKey(order.type()) || saved.contains(order.ticket())) continue;
             ServerPlayer player = server.getPlayerList().getPlayer(order.player());

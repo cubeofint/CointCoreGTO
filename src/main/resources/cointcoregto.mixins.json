@@ -36,6 +36,8 @@
     "BotaniaForceLensBlockedItemMixin"
   ],
   "client": [
+    "AuroraEmiStacksMixin",
+    "AuroraEmiRecipesMixin",
     "CointCoreGTOChatComponentMixin",
     "CointHideForgeServerListStatusMixin",
     "HubClientLoginMixin",

@@ -30,6 +30,7 @@ class ProjectPartsTest {
         var tiers = List.of("press", "laser", "field", "loom", "forge", "centrifuge", "collider",
                 "heliosphere", "architect").stream().map(k -> "cointcoregto:project_" + k).toList();
         int max = 0;
+        int lastControllerDuration = 0;
         var combinations = new HashSet<String>();
         var available = new HashSet<String>();
         var used = new HashSet<String>();
@@ -66,6 +67,8 @@ class ProjectPartsTest {
             var inputs = recipe.getAsJsonArray("item_inputs");
             assertTrue(inputs.size() > 0 && inputs.size() <= 8);
             for (var input : inputs) {
+                int count = input.getAsJsonObject().get("count").getAsInt();
+                assertTrue(count > 0 && count <= 64, id);
                 String ingredient = input.getAsJsonObject().get("item").getAsString();
                 assertTrue(keys.add(ingredient));
                 assertNotEquals(CRYSTAL, ingredient, id);
@@ -75,6 +78,16 @@ class ProjectPartsTest {
                     assertTrue(firstAvailable.get(ingredient) <= tier, id);
                     used.add(ingredient);
                 }
+            }
+            if (!registered.containsKey(id)) {
+                assertEquals(8, keys.size(), id);
+                assertEquals(1, output.get("count").getAsInt(), id);
+                int duration = recipe.get("duration").getAsInt();
+                assertTrue(duration > lastControllerDuration, id);
+                lastControllerDuration = duration;
+                // The compactor itself must be buildable before the first dense plate.
+                assertEquals(!id.equals(COMPACTOR), keys.stream().anyMatch(DENSE_PLATES::containsKey), id);
+                if (!id.equals(COMPACTOR)) assertTrue(keys.contains(HubReactorPhase.ALL.get(tier).component), id);
             }
             assertTrue(combinations.add(machine + keys), id);
             assertTrue(available.add(id));

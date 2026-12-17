@@ -18,15 +18,29 @@ import static org.junit.jupiter.api.Assertions.*;
 class HubCasesTest {
     private static final String CASES = """
             {"cases":[{"id":"scrap","pool":[{"item":"minecraft:iron_ingot","min":1,"max":8,"weight":9}]},
-             {"id":"industrial","pool":[]},{"id":"extra","pool":[]},
+             {"id":"industrial","pool":[]},{"id":"extra","name":"Empty","pool":[]},
+             {"id":"epoch","name":"Эпохальный Куб","image":"elite","grade":"epic",
+              "pool":[{"item":"minecraft:diamond","min":1,"max":2,"weight":42,"nbt":"private"}]},
+             {"id":"winter-1","image":"../bad","hidden":true,"pool":[]},
+             {"id":"bad.key","pool":[{"item":"minecraft:stone","min":1,"max":1,"weight":1}]},
              {"id":"advanced","pool":[{"item":"unknown","min":5,"max":2,"weight":1}]}]}
             """;
 
     @Test
-    void onlySupportedCasesWithValidPoolsCanBeSold() {
-        var pools = HubCases.pools(CASES);
-        assertEquals(Set.of("scrap"), pools.keySet());
+    void discoversExistingCaseCardsButOnlyPublishesValidPools() {
+        var report = HubCases.snapshot(CASES, List.of(), List.of());
+        var pools = report.catalog();
+        assertEquals(Set.of("scrap", "epoch"), pools.keySet());
         assertEquals(new HubCases.Drop("minecraft:iron_ingot", 1, 8, 9), pools.get("scrap").get(0));
+        assertEquals(new HubCases.Card("Эпохальный Куб", "epic", "elite", false, false), report.definitions().get("epoch"));
+        assertTrue(report.definitions().get("extra").empty());
+        assertTrue(report.definitions().get("winter-1").hidden());
+        assertEquals("basic", report.definitions().get("winter-1").image());
+        assertFalse(report.definitions().containsKey("bad.key"));
+        assertFalse(HubCases.JSON.toJson(report).contains("private"));
+        assertEquals(report, HubCases.JSON.fromJson(HubCases.JSON.toJson(report), HubCases.Report.class));
+        var previous = HubCases.JSON.fromJson("{\"catalog\":{},\"players\":[],\"saved\":[]}", HubCases.Report.class);
+        assertNull(previous.definitions());
     }
 
     @Test
@@ -36,15 +50,18 @@ class HubCasesTest {
             assertThrows(IllegalArgumentException.class, () -> new HubCases.Order(id, id, "normal", "elite", count));
         }
         assertThrows(IllegalArgumentException.class, () -> new HubCases.Order(id, id, "hub", "scrap", 1));
-        assertThrows(IllegalArgumentException.class, () -> new HubCases.Order(id, id, "expert", "other", 1));
+        assertDoesNotThrow(() -> new HubCases.Order(id, id, "expert", "epoch", 1));
+        for (String bad : List.of("bad.key", "../secret", "x".repeat(33), "EPOCH", "")) {
+            assertThrows(IllegalArgumentException.class, () -> new HubCases.Order(id, id, "expert", bad, 1));
+        }
     }
 
     @Test
     void relaysOnlyThroughTheAuthenticatedAzLinkEndpoint() throws Exception {
         UUID player = UUID.randomUUID();
         UUID saved = UUID.randomUUID();
-        var report = new HubCases.Report(HubCases.pools(CASES), List.of(player), List.of(saved));
-        var answer = new HubCases.Reply(List.of(new HubCases.Order(UUID.randomUUID(), player, "expert", "scrap", 3)),
+        var report = HubCases.snapshot(CASES, List.of(player), List.of(saved));
+        var answer = new HubCases.Reply(List.of(new HubCases.Order(UUID.randomUUID(), player, "expert", "epoch", 3)),
                 List.of(saved));
         AtomicBoolean valid = new AtomicBoolean();
         HttpServer stub = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

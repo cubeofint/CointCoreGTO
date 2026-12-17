@@ -138,9 +138,18 @@
     {
       "type": "cointcoregto:project_press",
       "id": "cointcoregto:project_compactor",
-      "duration": 400,
+      "duration": 600,
       "eut": 30720,
-      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 4}, {"item": "cointcoregto:project/microbus", "count": 2}, {"item": "cointcoregto:project/seal", "count": 2}, {"item": "gtceu:luv_machine_hull", "count": 1}, {"item": "gtceu:luv_electric_piston", "count": 4}, {"item": "gtceu:luv_field_generator", "count": 1}],
+      "item_inputs": [
+        {"item": "cointcoregto:project/truss", "count": 16},
+        {"item": "cointcoregto:project/microbus", "count": 8},
+        {"item": "cointcoregto:project/seal", "count": 8},
+        {"item": "cointcoregto:project/damper", "count": 4},
+        {"item": "gtceu:luv_machine_hull", "count": 1},
+        {"item": "gtceu:luv_electric_piston", "count": 8},
+        {"item": "gtceu:luv_field_generator", "count": 2},
+        {"item": "gtceu:luv_sensor", "count": 2}
+      ],
       "item_outputs": [{"item": "cointcoregto:project_compactor", "count": 1}]
     },
     {
@@ -173,9 +182,18 @@
     {
       "type": "cointcoregto:project_press",
       "id": "cointcoregto:project_laser",
-      "duration": 400,
+      "duration": 800,
       "eut": 30720,
-      "item_inputs": [{"item": "cointcoregto:project/truss", "count": 4}, {"item": "cointcoregto:project/microbus", "count": 2}, {"item": "cointcoregto:project/igniter", "count": 1}, {"item": "gtceu:zpm_machine_hull", "count": 1}, {"item": "gtceu:zpm_emitter", "count": 2}],
+      "item_inputs": [
+        {"item": "cointcoregto:project/truss", "count": 16},
+        {"item": "cointcoregto:project/microbus", "count": 8},
+        {"item": "cointcoregto:project/igniter", "count": 4},
+        {"item": "cointcoregto:project/reactor_nucleus", "count": 1},
+        {"item": "cointcoregto:project/dense_copper", "count": 8},
+        {"item": "gtceu:zpm_machine_hull", "count": 1},
+        {"item": "gtceu:zpm_emitter", "count": 4},
+        {"item": "gtceu:zpm_sensor", "count": 2}
+      ],
       "item_outputs": [{"item": "cointcoregto:project_laser", "count": 1}]
     },
     {
@@ -424,9 +442,18 @@
     {
       "type": "cointcoregto:project_laser",
       "id": "cointcoregto:project_field",
-      "duration": 440,
+      "duration": 1000,
       "eut": 122880,
-      "item_inputs": [{"item": "cointcoregto:project/prism", "count": 4}, {"item": "cointcoregto:project/gyroscope", "count": 2}, {"item": "cointcoregto:project/beacon", "count": 1}, {"item": "gtceu:uv_machine_hull", "count": 1}, {"item": "gtceu:uv_field_generator", "count": 2}],
+      "item_inputs": [
+        {"item": "cointcoregto:project/prism", "count": 16},
+        {"item": "cointcoregto:project/gyroscope", "count": 8},
+        {"item": "cointcoregto:project/beacon", "count": 2},
+        {"item": "cointcoregto:project/radiator", "count": 8},
+        {"item": "cointcoregto:project/dense_steel", "count": 12},
+        {"item": "gtceu:uv_machine_hull", "count": 1},
+        {"item": "gtceu:uv_field_generator", "count": 4},
+        {"item": "gtceu:uv_robot_arm", "count": 2}
+      ],
       "item_outputs": [{"item": "cointcoregto:project_field", "count": 1}]
     },
     {
@@ -648,9 +675,18 @@
     {
       "type": "cointcoregto:project_field",
       "id": "cointcoregto:project_loom",
-      "duration": 480,
+      "duration": 1200,
       "eut": 491520,
-      "item_inputs": [{"item": "cointcoregto:project/array", "count": 4}, {"item": "cointcoregto:project/airlock", "count": 2}, {"item": "cointcoregto:project/scrubber", "count": 1}, {"item": "gtceu:uhv_machine_hull", "count": 1}, {"item": "gtceu:uhv_conveyor_module", "count": 2}],
+      "item_inputs": [
+        {"item": "cointcoregto:project/array", "count": 16},
+        {"item": "cointcoregto:project/airlock", "count": 8},
+        {"item": "cointcoregto:project/scrubber", "count": 4},
+        {"item": "cointcoregto:project/boreas_halo", "count": 2},
+        {"item": "cointcoregto:project/dense_iron", "count": 16},
+        {"item": "gtceu:uhv_machine_hull", "count": 1},
+        {"item": "gtceu:uhv_conveyor_module", "count": 6},
+        {"item": "gtceu:uhv_robot_arm", "count": 4}
+      ],
       "item_outputs": [{"item": "cointcoregto:project_loom", "count": 1}]
     },
     {
@@ -710,9 +746,18 @@
     {
       "type": "cointcoregto:project_loom",
       "id": "cointcoregto:project_forge",
-      "duration": 520,
+      "duration": 1500,
       "eut": 1966080,
-      "item_inputs": [{"item": "cointcoregto:project/station_emitter", "count": 4}, {"item": "cointcoregto:project/station_scanner", "count": 2}, {"item": "cointcoregto:project/habitat", "count": 1}, {"item": "gtceu:uev_machine_hull", "count": 1}, {"item": "gtceu:uev_electric_piston", "count": 2}],
+      "item_inputs": [
+        {"item": "cointcoregto:project/station_emitter", "count": 8},
+        {"item": "cointcoregto:project/station_scanner", "count": 4},
+        {"item": "cointcoregto:project/habitat", "count": 2},
+        {"item": "cointcoregto:project/station_chamber", "count": 2},
+        {"item": "cointcoregto:project/dense_steel", "count": 24},
+        {"item": "gtceu:uev_machine_hull", "count": 2},
+        {"item": "gtceu:uev_electric_piston", "count": 8},
+        {"item": "gtceu:uev_robot_arm", "count": 4}
+      ],
       "item_outputs": [{"item": "cointcoregto:project_forge", "count": 1}]
     },
     {
@@ -772,9 +817,18 @@
     {
       "type": "cointcoregto:project_forge",
       "id": "cointcoregto:project_centrifuge",
-      "duration": 560,
+      "duration": 1800,
       "eut": 7864320,
-      "item_inputs": [{"item": "cointcoregto:project/clamp", "count": 4}, {"item": "cointcoregto:project/welder", "count": 2}, {"item": "cointcoregto:project/shipyard_rail", "count": 1}, {"item": "gtceu:uiv_machine_hull", "count": 1}, {"item": "gtceu:uiv_electric_motor", "count": 2}],
+      "item_inputs": [
+        {"item": "cointcoregto:project/clamp", "count": 16},
+        {"item": "cointcoregto:project/welder", "count": 8},
+        {"item": "cointcoregto:project/shipyard_rail", "count": 4},
+        {"item": "cointcoregto:project/shipyard_rotor", "count": 4},
+        {"item": "cointcoregto:project/dense_iron", "count": 32},
+        {"item": "gtceu:uiv_machine_hull", "count": 2},
+        {"item": "gtceu:uiv_electric_motor", "count": 8},
+        {"item": "gtceu:uiv_field_generator", "count": 4}
+      ],
       "item_outputs": [{"item": "cointcoregto:project_centrifuge", "count": 1}]
     },
     {
@@ -834,9 +888,18 @@
     {
       "type": "cointcoregto:project_centrifuge",
       "id": "cointcoregto:project_collider",
-      "duration": 600,
+      "duration": 2100,
       "eut": 31457280,
-      "item_inputs": [{"item": "cointcoregto:project/shipyard_scanner", "count": 4}, {"item": "cointcoregto:project/drive", "count": 2}, {"item": "cointcoregto:project/shipyard_chamber", "count": 1}, {"item": "gtceu:uxv_machine_hull", "count": 1}, {"item": "gtceu:uxv_emitter", "count": 2}],
+      "item_inputs": [
+        {"item": "cointcoregto:project/shipyard_scanner", "count": 8},
+        {"item": "cointcoregto:project/drive", "count": 4},
+        {"item": "cointcoregto:project/shipyard_chamber", "count": 2},
+        {"item": "cointcoregto:project/shipyard_halo", "count": 2},
+        {"item": "cointcoregto:project/dense_copper", "count": 40},
+        {"item": "gtceu:uxv_machine_hull", "count": 2},
+        {"item": "gtceu:uxv_emitter", "count": 8},
+        {"item": "gtceu:uxv_sensor", "count": 4}
+      ],
       "item_outputs": [{"item": "cointcoregto:project_collider", "count": 1}]
     },
     {
@@ -896,9 +959,18 @@
     {
       "type": "cointcoregto:project_collider",
       "id": "cointcoregto:project_heliosphere",
-      "duration": 640,
+      "duration": 2400,
       "eut": 125829120,
-      "item_inputs": [{"item": "cointcoregto:project/lens", "count": 4}, {"item": "cointcoregto:project/sail", "count": 2}, {"item": "cointcoregto:project/dyson_rail", "count": 1}, {"item": "gtceu:opv_machine_hull", "count": 1}, {"item": "gtceu:opv_field_generator", "count": 2}],
+      "item_inputs": [
+        {"item": "cointcoregto:project/lens", "count": 16},
+        {"item": "cointcoregto:project/sail", "count": 8},
+        {"item": "cointcoregto:project/dyson_rail", "count": 4},
+        {"item": "cointcoregto:project/dyson_rotor", "count": 4},
+        {"item": "cointcoregto:project/dense_steel", "count": 48},
+        {"item": "gtceu:opv_machine_hull", "count": 2},
+        {"item": "gtceu:opv_field_generator", "count": 8},
+        {"item": "gtceu:opv_emitter", "count": 4}
+      ],
       "item_outputs": [{"item": "cointcoregto:project_heliosphere", "count": 1}]
     },
     {
@@ -958,9 +1030,18 @@
     {
       "type": "cointcoregto:project_heliosphere",
       "id": "cointcoregto:project_architect",
-      "duration": 680,
+      "duration": 3000,
       "eut": 503316480,
-      "item_inputs": [{"item": "cointcoregto:project/dyson_scanner", "count": 4}, {"item": "cointcoregto:project/harvester", "count": 2}, {"item": "cointcoregto:project/dyson_chamber", "count": 1}, {"item": "gtceu:max_machine_hull", "count": 1}, {"item": "gtocore:max_robot_arm", "count": 2}],
+      "item_inputs": [
+        {"item": "cointcoregto:project/dyson_scanner", "count": 12},
+        {"item": "cointcoregto:project/harvester", "count": 6},
+        {"item": "cointcoregto:project/dyson_chamber", "count": 4},
+        {"item": "cointcoregto:project/dyson_emitter", "count": 8},
+        {"item": "cointcoregto:project/dense_steel", "count": 64},
+        {"item": "gtceu:max_machine_hull", "count": 4},
+        {"item": "gtocore:max_robot_arm", "count": 8},
+        {"item": "gtocore:max_field_generator", "count": 4}
+      ],
       "item_outputs": [{"item": "cointcoregto:project_architect", "count": 1}]
     },
     {

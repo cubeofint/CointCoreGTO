@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto.compat.emi;
 
 import Crazer.cubeofinterest.cointcoregto.recipe.CraftingRecipeLoader;
+import Crazer.cubeofinterest.cointcoregto.AuroraEmi;
 import Crazer.cubeofinterest.cointcoregto.recipe.GtoCustomRecipeLoader;
 import Crazer.cubeofinterest.cointcoregto.recipe.editor.CraftingRecipeEditorMenu;
 import Crazer.cubeofinterest.cointcoregto.recipe.editor.CraftingRecipeEditorScreen;
@@ -635,6 +636,8 @@ public final class CointEmiPlugin implements EmiPlugin {
                 return 0;
             }
             ResourceLocation id = requiredResourceLocation(recipe, "id");
+            // Direct server sync can run after EMI has already applied its filters.
+            if (AuroraEmi.hidden(id.toString())) return 0;
             requiredResourceLocation(recipe, "type");
             recipes.put(id, recipe);
             return 0;
