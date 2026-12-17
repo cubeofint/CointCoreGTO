@@ -107,14 +107,14 @@ public final class HubProtection {
             player.getPersistentData().remove(EVENT_MODE);
             if (guest(player)) player.setGameMode(GameType.ADVENTURE);
         }
-        if (player.tickCount >= 40 && HubOrbitLift.station(player.level())
-                && (HubService.isLobby(player.server) || !player.server.isDedicatedServer())) welcome(player);
+        if (player.tickCount >= 40 && (HubService.isLobby(player.server) || !player.server.isDedicatedServer()))
+            HubHorizonStory.pulse(player);
         HubEvents.refreshLabel(player);
         updateComfort(player, hasComfort(player));
         if (guest(player)) player.getFoodData().setFoodLevel(20);
     }
 
-    private static void welcome(ServerPlayer player) {
+    static void welcome(ServerPlayer player) {
         var tag = player.getPersistentData();
         String key = net.minecraft.world.entity.player.Player.PERSISTED_NBT_TAG;
         var saved = tag.getCompound(key);
@@ -153,6 +153,7 @@ public final class HubProtection {
         HubEvents.forget(player);
         HubMonorail.finish(player, false);
         HubOrbitLift.forget(player);
+        HubHorizonStory.forget(player);
         updateComfort(player, false);
         player.getPersistentData().remove(DISABLED_COMFORT);
     }

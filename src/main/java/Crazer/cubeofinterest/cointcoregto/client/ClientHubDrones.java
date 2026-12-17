@@ -4,6 +4,7 @@ import static java.lang.Math.*;
 
 /** Local maintenance cycles on the clear sides of the arrival aisle, gallery and quays. */
 abstract class ClientHubDrones extends ClientHubTransitMesh {
+    float signalAge=-1;
     private record Lane(double x,double from,double to,boolean freight,int offset) {}
     private static final Lane[] LANES={
             new Lane(-4.6,138,126,false,0), new Lane(4.6,131,109,true,14),
@@ -27,6 +28,8 @@ abstract class ClientHubDrones extends ClientHubTransitMesh {
             }
             // Two battery-powered welders keep working in the hall and on the Normal quay.
             if (!restored && lane!=LANES[0] && lane!=LANES[4]) continue;
+            boolean signal=lane==LANES[0] && signalAge>=0;
+            double hold=signal?ease(signalAge/30)*ease((180-signalAge)/40):0;
             double t=(now+lane.offset)%36;
             double f=ease((t-4)/9)-ease((t-21)/11);
             double z=z0+(z1-z0)*f;
@@ -34,6 +37,8 @@ abstract class ClientHubDrones extends ClientHubTransitMesh {
             double work=ease((t-13)/1.5)-ease((t-19.5)/1.5);
             double y=112.68+lift*(2.04+.10*sin(now*3+lane.offset))-1.55*work;
             if (abs(x)>90) y+=1.2*ease((4-abs(z+7.5))/2);
+            z+=(132-z)*hold;
+            y+=(114.6-y)*hold;
             if (!near(x,y,z,2.4,64)) continue;
             boolean carry=lane.freight && t<15;
             double face=copySign(PI*.5,z0-z1);
@@ -41,10 +46,21 @@ abstract class ClientHubDrones extends ClientHubTransitMesh {
             double dist=hypot(px-x,pz-z);
             double scan=lift*(1-work)*ease((5.5-dist)/2)*ease(dist/.8)*ease((4-abs(py-y))/2);
             double diff=atan2(z-pz,px-x)-angle;
-            angle+=atan2(sin(diff),cos(diff))*scan;
+            angle+=atan2(sin(diff),cos(diff))*scan*(1-hold);
+            if (signal) angle+=atan2(sin(-PI*.5-angle),cos(-PI*.5-angle))*hold;
             frame(x,y,z,angle,1);
             int light=restored?(lane.freight?GOLD:CYAN):RED;
+            boolean flash=signal && signalAge>=30 && signalAge<110 && ClientHubEchoClock.lit(signalAge-30);
+            if (signal && hold>.5) light=flash?WHITE:0xb088ff;
             body(now,light,dist<30);
+            if (signal && hold>.01) {
+                for (int j=0;j<3;j++) {
+                    double p=(signalAge*.017+j/3d)%1;
+                    band(0,.37+.9*p,0,.26+p*.69,.037,28,((int)(155*(1-p)*hold)+1)<<24|0xbc92ff);
+                }
+                if (flash) glow(.53,.08,0,.55,0xd990ff);
+                continue;
+            }
             if (restored && scan>.85 && dist>1.3) {
                 double offset=py-y-.22+.65*sin(5*t);
                 v(.48,.08,0,0x7136fdfc); v(dist,offset,-.43,0x1136fdfc);

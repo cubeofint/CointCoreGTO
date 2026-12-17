@@ -422,6 +422,9 @@ final class HubReactorWorldSite extends SavedData {
         history.tick(this,service,changing);
     }
 
+    private int storyStage;
+    int storyStage() { return storyStage; }
+
     int installedStage() { return Math.max(0, lighting.circuits()); }
 
     private void updatePower(HubReactor service) {
@@ -438,6 +441,7 @@ final class HubReactorWorldSite extends SavedData {
             }
             next = HubOrbitPower.installed(shell, owned, launch);
         }
+        storyStage=plan!=null && plan.phased() ? Math.max(0,next.circuits()) : 0;
         HubHorizonArchive.get(level).tick(service,level,plan,next,center,turns,shell.layout,owned);
         // A small heartbeat also covers logins, respawns and returns from Umbra.
         if (next.equals(lighting) && (next.circuits()<0 || service.clock()%40!=0)) return;

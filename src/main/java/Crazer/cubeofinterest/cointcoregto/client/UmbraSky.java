@@ -61,6 +61,7 @@ public final class UmbraSky extends DimensionSpecialEffects {
                 skyVertex(vertices,matrix,i+1,j);
             }
             BufferUploader.drawWithShader(vertices.end());
+            ClientHubEcho.sky(level,matrix,projection,partial);
         } finally {
             RenderSystem.enableCull();
             RenderSystem.depthMask(true);

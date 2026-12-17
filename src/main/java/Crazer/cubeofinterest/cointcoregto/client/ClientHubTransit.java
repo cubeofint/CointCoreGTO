@@ -75,6 +75,7 @@ public final class ClientHubTransit extends ClientHubTransitArt {
         if (p.getVehicle() instanceof ArmorStand seat && seat.isMarker() && seat.isInvisible()
                 && Math.abs(pos.y-HubRailLine.FLOOR)<4)
             art.riderAngle=Math.atan2(pos.x-.5,pos.z-.5);
+        art.signalAge=ClientHubEcho.age(ClientHubEchoClock.Event.DRONE,partial);
         art.draw(mc.level.getGameTime(),partial,pos.x,pos.y,pos.z);
     }
 

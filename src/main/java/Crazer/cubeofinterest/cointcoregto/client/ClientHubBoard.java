@@ -112,19 +112,21 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
             pose.translate(X-WIDTH*UNIT/2-eye.x,Y-eye.y,Z-eye.z);
             pose.scale(UNIT,-UNIT,UNIT);
             art.plane.set(pose.last().pose());
+            art.interference=preview<0 ? ClientHubEcho.age(ClientHubEchoClock.Event.BOARD,event.getPartialTick()) : -1;
+            art.coordinates=ClientHubArrival.stage()>=5;
             art.draw(current,now,null);
         } finally {
             pose.popPose();
         }
     }
 
-    static void panel(Matrix4f plane,ClientHubHorizonArt panel) {
+    static void panel(Matrix4f plane,ClientHubPanel panel) {
         if (art==null) art=new ClientHubBoard();
         art.plane.set(plane);
         art.draw(null,0,panel);
     }
 
-    private void draw(Frame frame,long now,ClientHubHorizonArt panel) {
+    private void draw(Frame frame,long now,ClientHubPanel panel) {
         var shader=RenderSystem.getShader();
         var color=RenderSystem.getShaderColor();
         float r=color[0],g=color[1],b=color[2],a=color[3];

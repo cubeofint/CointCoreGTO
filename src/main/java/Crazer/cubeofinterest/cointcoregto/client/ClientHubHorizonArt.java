@@ -13,13 +13,13 @@ import java.util.UUID;
 import static java.lang.Math.*;
 
 /** Same vector artwork on the two world planes and on the close-up inspection screen. */
-final class ClientHubHorizonArt {
+final class ClientHubHorizonArt implements ClientHubPanel {
     static final int W=448,H=238;
     static final int WHITE=0xffeff8ff, ICE=0xff5fe6ff, GOLD=0xffffbb62, PURPLE=0xffc7a6ff,
             MINT=0xff72f1c1, TEXT=0xffa4bbd6, LINE=0xff274764, DARK=0xff0a1626, HOVER=0xff21405d;
     private static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("dd.MM.yy   HH:mm",Locale.ROOT)
             .withZone(ZoneId.of("Europe/Moscow"));
-    interface Canvas {
+    interface Canvas extends ClientHubSilhouette.Plot {
         void quad(float x,float y,float a,float b,float c,float d,float u,float v,int color);
         void label(String text,int x,int y,int width,float size,int color,boolean bold,int align);
         void face(UUID player,int x,int y,int size);
@@ -86,7 +86,7 @@ final class ClientHubHorizonArt {
     }
     private static String date(long at) { return at<=0?"—":DATE.format(Instant.ofEpochMilli(at)); }
 
-    void glass(Canvas canvas) {
+    @Override public void glass(Canvas canvas) {
         g=canvas;
         rect(0,0,W,H,0xf506101f);
         rect(0,0,W,1.3f,LINE);
@@ -220,7 +220,7 @@ final class ClientHubHorizonArt {
         }
     }
 
-    void ink(Canvas canvas) {
+    @Override public void ink(Canvas canvas) {
         g=canvas;
         title(helios?"Чёрный ящик «Гелиоса»":"Стена инженеров",14,12,249,1.55f,WHITE);
         if (detail) center("×",409,13,26,1.45f,WHITE);

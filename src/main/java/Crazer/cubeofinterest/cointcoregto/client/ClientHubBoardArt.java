@@ -8,6 +8,8 @@ import static java.lang.Math.*;
 /** The board is a fixed plane in the arrival hall. Units below are local to the glass. */
 abstract class ClientHubBoardArt {
     static final int WIDTH=432, HEIGHT=192;
+    float interference=-1;
+    boolean coordinates;
     private static final int WHITE=0xffeefaff, MUTED=0xffa6c1d9, ICE=0xff51e6ff, GOLD=0xffffb452,
             MINT=0xff63ffcb, VIOLET=0xffc7a2ff, LINE=0xff274765;
 
@@ -113,6 +115,18 @@ abstract class ClientHubBoardArt {
         signal(286,106,color,t%2/2);
         lane(136,f.left(),ICE,now);
         lane(161,f.right(),GOLD,now);
+        if (interference>=0) {
+            // Restrict the ghost channel to the title strip. Preserve restart and delivery data.
+            for (int j=0;j<7;j++) {
+                float v=(interference*.047f+j*.347f)%1;
+                float y=4+(j*17+interference*1.6f)%21;
+                rect(18+v*310,y,36,1.1f,j%2==0?0x81b884f3:0x6889f2ff);
+            }
+            rect(41,5,92,19,0xe11b1733);
+            rect(214,6,104,17,0xe1281b3c);
+            float pulse=interference%40;
+            rect(216+pulse*2.35f,22,6,1,VIOLET);
+        }
     }
 
     private void node(int x,Population pop,boolean expert,float t) {
@@ -143,7 +157,8 @@ abstract class ClientHubBoardArt {
 
     // Draw the two shared dispatch textures and typography after the glass batch.
     void content(Frame f,long now) {
-        label("ГОРИЗОНТ",43,9,95,1.5f,WHITE,true,0);
+        boolean echo=interference>=0;
+        label(echo?"ГЕЛИОС":"ГОРИЗОНТ",43,9,95,1.5f,echo?VIOLET:WHITE,true,0);
         if (f.installed()==0) {
             label(HubStationSystems.system(0),140,10,78,1.1f,
                     now%5600<160?0xffbe5551:0xffff8777,true,1);
@@ -151,7 +166,8 @@ abstract class ClientHubBoardArt {
             label(f.installed()==9?"Сеть в норме":"Сеть  "+f.installed()+" / 9",134,10,90,1.05f,MINT,true,1);
         }
         boolean fault=f.installed()==0 && now%5600<1100;
-        label(f.demo()?"ДЕМО":fault?"СБОЙ СЕТИ":"/stationnav",226,10,79,1.05f,f.demo()?GOLD:fault?0xffff8777:ICE,false,1);
+        if (echo) label(coordinates?"X 0   Z 0   Δ 17":"КАНАЛ ЗАКРЫТ",215,10,102,1.05f,VIOLET,true,1);
+        else label(f.demo()?"ДЕМО":fault?"СБОЙ СЕТИ":"/stationnav",226,10,79,1.05f,f.demo()?GOLD:fault?0xffff8777:ICE,false,1);
         label(f.clock(),326,10,92,1.14f,WHITE,true,2);
         for (int side=0;side<2;side++) {
             int x=side==0?10:273;

@@ -37,7 +37,7 @@ import java.util.Set;
 /** Lobby-only transport. Admission belongs to this connection and opening, never to a saved player tag. */
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID)
 public final class HubResonanceWorld {
-    private static final ResourceKey<Level> UMBRA = ResourceKey.create(Registries.DIMENSION,
+    static final ResourceKey<Level> UMBRA = ResourceKey.create(Registries.DIMENSION,
             ResourceLocation.fromNamespaceAndPath(CointCoreGTO.MODID, "umbra"));
     private static final BlockPos LANDING = pos(UmbraIsland.LANDING);
     private static final BlockPos EXIT = pos(UmbraIsland.RETURN);

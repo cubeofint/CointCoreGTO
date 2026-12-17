@@ -42,6 +42,8 @@ public final class ClientHubOrbitLift {
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) { flight = null; cancelledUntil = 0; }
 
+    static boolean departing(Minecraft mc) { return progress(mc,0)>0 || flight!=null; }
+
     private static float progress(Minecraft mc, float partial) {
         if (flight == null) return 0;
         if (mc.level != flight.level || mc.player == null || mc.player.isSpectator()
