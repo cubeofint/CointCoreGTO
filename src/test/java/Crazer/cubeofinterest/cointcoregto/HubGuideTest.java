@@ -11,14 +11,17 @@ class HubGuideTest {
         var ids = new HashSet<Long>();
         ids.add(CHAPTER);
         for (var page : ALL) {
-            assertEquals(page.ordinal(),page.slot);
+            assertEquals(page==REPAIR?10:page.ordinal()-(page.ordinal()>3?1:0),page.slot);
             assertTrue(ids.add(page.questId()));
             assertTrue(page.icon.contains(":"));
             assertFalse(page.objective.isBlank());
             for(int i=0;i<page.tasks();i++) assertTrue(ids.add(page.taskId(i)));
         }
-        assertEquals(10,ALL.size());
-        assertEquals(29,ids.size());
+        assertEquals(11,ALL.size());
+        assertEquals(31,ids.size());
+        assertEquals(REPAIR,ALL.get(3));
+        assertEquals(3,UMBRA.slot);
+        assertEquals(11,progress(255|REPAIR.bit(),9,true,false).count());
     }
 
     @Test void noEarlyLaunchOrCreditFromStaleClientFlags() {
@@ -32,7 +35,7 @@ class HubGuideTest {
         assertEquals(10,progress(255,9,true,false).count());
         assertEquals(Progress.EMPTY,progress(0,0,false,false));
         assertTrue(progress(1,2,false,true).demo());
-        assertThrows(IllegalArgumentException.class,()->new Progress(1024,0,false));
+        assertThrows(IllegalArgumentException.class,()->new Progress(2048,0,false));
         assertThrows(IllegalArgumentException.class,()->new Progress(1,10,false));
     }
 }

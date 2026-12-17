@@ -52,7 +52,9 @@ final class HubResonanceStore {
     record Board(long start,Map<UUID,Miner> players) {
         int total() { return players.values().stream().mapToInt(Miner::total).sum(); }
     }
-    record Snapshot(UUID run,Options options,Board board) {}
+    record Snapshot(UUID run,Options options,Board board,HubGateStore.Board gate) {}
+    private UUID gateRun;
+    private HubGateStore.Board cached;
     record Hit(HubReactorPlan plan,Miner miner,int amount,String message,Profile profile) {
         Hit(String error) { this(null,null,0,error,null); }
     }
@@ -70,8 +72,10 @@ final class HubResonanceStore {
             try (var r=q.executeQuery()) {
                 if (r.next()) {
                     boolean same=run!=null && run.toString().equals(r.getString("control_run"));
-                    return new Options(r.getLong("revision"),
-                            parse(r.getString("times_msk"),r.getString("minutes_open"),r.getString("factors")),
+                    var rules=parse(r.getString("times_msk"),r.getString("minutes_open"),r.getString("factors"));
+                    if(r.getLong("revision")==0 && rules.starts().equals(java.util.List.of(840,1200)) && rules.minutes()==30)
+                        rules=new HubResonanceRules(DEFAULT.starts(),DEFAULT.minutes(),rules.tenths());
+                    return new Options(r.getLong("revision"),rules,
                             now(db),same?r.getLong("forced_start"):0,same?r.getLong("forced_end"):0,
                             same?r.getLong("skip_until"):0,r.getLong("ready_until"));
                 }
@@ -94,7 +98,9 @@ final class HubResonanceStore {
         return store.transaction(db -> {
             if (ready!=null) heartbeat(db,ready);
             var options=options(db,run,false);
-            return new Snapshot(run,options,run==null || !stats?null:board(db,run));
+            cached=HubGateStore.read(db,run,java.util.Objects.equals(gateRun,run)?cached:null);
+            gateRun=run;
+            return new Snapshot(run,options,run==null || !stats?null:board(db,run),cached);
         });
     }
 
@@ -199,6 +205,21 @@ final class HubResonanceStore {
         });
     }
 
+    Profile sphere(UUID run,int phase,long event,UUID id) throws SQLException {
+        return store.transaction(db->{
+            var plan=store.read(db,true);
+            if(plan==null || !plan.run.equals(run) || plan.site.paused() || plan.phase()!=phase) return null;
+            var options=options(db,run,true);
+            var window=options.window(plan.site.demo(),options.now());
+            if(window.start()!=event || !window.open(options.now()) || options.ready()<=options.now())return null;
+            var tool=profile(db,run,id,true);
+            if(!tool.forged() || tool.nextXp()<0)return null;
+            var result=new Profile(tool.xp()+1,tool.shards(),true);
+            writeProfile(db,run,id,result);
+            return result;
+        });
+    }
+
     Hit mine(UUID run,int expectedPhase,long event,UUID id,String name,int active,Score score) throws SQLException {
         if (!score.success()) return new Hit("Слишком мало попаданий");
         return store.transaction(db -> {
@@ -207,6 +228,7 @@ final class HubResonanceStore {
                 return new Hit("Этап изменился или приостановлен");
             int index=plan.resonanceIndex();
             if (index<0 || plan.remaining(0,index)<=0) return new Hit("Цель этапа уже собрана");
+            if (!plan.site.demo() && HubGateStore.total(db,run)<HubGateStore.GOAL) return new Hit("Врата ремонтируются");
             var o=options(db,run,true);
             var w=o.window(plan.site.demo(),o.now());
             if (w.start()!=event || !w.open(o.now()) || o.ready()<=o.now()) return new Hit("Врата закрыты");

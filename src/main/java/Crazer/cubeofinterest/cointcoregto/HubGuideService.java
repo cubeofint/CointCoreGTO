@@ -18,6 +18,7 @@ final class HubGuideService {
         int flags, pending;
         long refresh, quests;
         HubGuide.Progress last;
+        HubGateStore.Board board;
         ServerPlayer recipient;
         void visit(HubGuide page) { pending |= page.bit() & ~flags; }
     }
@@ -52,6 +53,10 @@ final class HubGuideService {
                     HubGuideNetwork.send(p, null);
                     entry.last = null;
                 }
+                if (entry!=null && entry.board!=null) {
+                    HubGuideNetwork.repair(p,null);
+                    entry.board=null;
+                }
             }
             return;
         }
@@ -61,12 +66,20 @@ final class HubGuideService {
         boolean live = phase == 9 && plan.complete() && plan.launch != null && !plan.launching();
         for (var p : online.getPlayers()) {
             var e = players.computeIfAbsent(p.getUUID(), id -> new Entry());
+            if (service.settings.lobby()) {
+                var board=plan.site.demo()?null:service.gate.board();
+                if (p!=e.recipient || e.board!=board) {
+                    HubGuideNetwork.repair(p,board);
+                    e.board=board;
+                }
+            }
             if (p != e.recipient) {
                 e.recipient = p;
                 e.last = null;
                 e.refresh = 0;
             }
             if (!p.isSpectator()) {
+                if (!plan.site.demo() && service.gate.repaired(plan)) e.visit(HubGuide.REPAIR);
                 if (!service.settings.lobby()) e.visit(HubGuide.PLANET);
                 else if (HubOrbitLift.station(p.level())) {
                     e.visit(HubGuide.ARRIVAL);

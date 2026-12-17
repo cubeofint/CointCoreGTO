@@ -9,7 +9,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HubResonanceRulesTest {
-    private static final long FIRST_EVENT = Instant.parse("2026-12-16T11:00:00Z").toEpochMilli();
+    private static final long FIRST_EVENT = Instant.parse("2026-12-16T09:30:00Z").toEpochMilli();
 
     @Test void scheduledOnlyInFullAndEndIsExclusive() {
         long t=FIRST_EVENT;

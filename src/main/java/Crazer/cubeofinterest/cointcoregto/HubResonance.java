@@ -63,6 +63,7 @@ final class HubResonance {
             reading=false;
             if (!java.util.Objects.equals(run,snapshot.run())) return;
             options=snapshot.options();
+            r.gate.update(run,snapshot.gate());
             synced=System.nanoTime();
             if (snapshot.board()!=null) {
                 board=snapshot.board();
@@ -93,7 +94,7 @@ final class HubResonance {
     }
 
     private boolean enabled(HubReactorPlan p,int index,long clock) {
-        return index>=0 && fresh() && options.ready()>clock && (world==null || world.ready())
+        return index>=0 && fresh() && r.gate.repaired(p) && options.ready()>clock && (world==null || world.ready())
                 && !p.site.paused() && p.remaining(0,index)>0;
     }
 
@@ -253,6 +254,7 @@ final class HubResonance {
         info+="\n"+p.rows.get(i).phase().label()+" · Кристаллы "+p.total(0,i)+"/"+p.rows.get(i).normal();
         if (p.remaining(0,i)==0) return info+" · Ждём поставок обеих нод";
         if (p.site.paused()) return info+" · Пауза";
+        if (!r.gate.repaired(p)) return info+"\n"+r.gate.status();
         if (options.ready()<=now()) return info+" · Врата не готовы";
         var w=window();
         if (w.open(now())) return info+"\nВрата открыты · Осталось "+(w.left(now())/1000)+" с · ЛКМ киркой в такт · Кузница в хабе /resonance forge";
@@ -278,6 +280,9 @@ final class HubResonance {
         var root=Commands.literal("resonance").requires(s->HubReactor.get(s.getServer())!=null)
                 .executes(c->reply(c.getSource(),service(c.getSource()).status()))
                 .then(Commands.literal("status").executes(c->reply(c.getSource(),service(c.getSource()).status())))
+                .then(Commands.literal("repair").executes(c->reply(c.getSource(),service(c.getSource()).r.gate.status())))
+                .then(Commands.literal("warp").requires(s->s.getEntity() instanceof ServerPlayer && service(s).world!=null)
+                        .executes(c->reply(c.getSource(),service(c.getSource()).world.warp(c.getSource().getPlayerOrException()))))
                 .then(Commands.literal("music").requires(s->HubReactorCommands.admin(s) && service(s).world!=null)
                         .executes(c->reply(c.getSource(),service(c.getSource()).world.mining.music.status()))
                         .then(Commands.literal("reload").executes(c->{

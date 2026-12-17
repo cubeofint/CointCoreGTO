@@ -183,13 +183,19 @@ public final class ClientHubFreight {
         return pad==null?ClientHubBoardData.Cargo.NONE:pad.cargo;
     }
 
+    private static void clear() {
+        scene=null;
+        Crazer.cubeofinterest.cointcoregto.HubDockCollision.receive(null,null);
+    }
+
     public static void receive(Connection connection,Frame frame) {
         if (connection==null || connection!=ClientHub.connection()) return;
         var level=Minecraft.getInstance().level;
         if (level==null || level.dimension()!=Level.OVERWORLD || frame.normal()==null && frame.expert()==null) {
-            scene=null;
+            clear();
             return;
         }
+        Crazer.cubeofinterest.cointcoregto.HubDockCollision.receive(level,frame);
         long now=Util.getMillis();
         boolean same=scene!=null && scene.connection==connection && scene.level==level;
         long start=frame.finale()<0?-1:now-frame.finale();
@@ -206,12 +212,12 @@ public final class ClientHubFreight {
 
     @SubscribeEvent
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
-        if (scene!=null && (event.getConnection()==null || scene.connection==event.getConnection())) scene=null;
+        if (scene!=null && (event.getConnection()==null || scene.connection==event.getConnection())) clear();
     }
 
     @SubscribeEvent
     public static void unload(LevelEvent.Unload event) {
-        if (scene!=null && scene.level==event.getLevel()) scene=null;
+        if (scene!=null && scene.level==event.getLevel()) clear();
     }
 
     @SubscribeEvent
@@ -220,7 +226,7 @@ public final class ClientHubFreight {
         long now=Util.getMillis();
         if (scene.level!=Minecraft.getInstance().level || scene.connection!=ClientHub.connection()
                 || !scene.connection.isConnected() || now-scene.received>12_000) {
-            scene=null;
+            clear();
             return;
         }
         if (scene.normal!=null) scene.normal.sound(scene.level,now);

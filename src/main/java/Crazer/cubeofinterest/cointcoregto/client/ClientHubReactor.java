@@ -579,7 +579,8 @@ public final class ClientHubReactor extends Screen {
     }
     private String description(HubReactorMaterial row) {
         if (row.resonance()) return "Резонанс Умбры · Общая цель "+num(row.normal())
-                +"\nВ хабе пройди через врата. ЛКМ киркой в такт, 3 из 5."
+                +"\nРемонт врат у Игоря · /resonance repair"
+                +"\nНа станции /resonance warp · ЛКМ в такт, 3 из 5."
                 +"\nКузница Умбры · /resonance forge"
                 +"\nНачисление автоматическое · /resonance top";
         return scopedName(row)+"\n"+HubReactorMaterial.registryId(row.id())+(row.tag().isEmpty()?"":"\n#"+row.tag())
@@ -1539,7 +1540,20 @@ public final class ClientHubReactor extends Screen {
         private void refreshQuota() {
             shownQuota=view.rows().get(row).quota();
             String extra=shownQuota==null?"":"\n"+shownQuota.hint();
-            setTooltip(Tooltip.create(Component.literal(description(materials().get(row))+extra)));
+            var material=materials().get(row);
+            setTooltip(Tooltip.create(Component.literal(description(material)+extra
+                    +ClientHubReactorCatalog.ingredients(material.id())
+                    +(canShowRecipe(material)?"\n§bПКМ · Открыть рецепт в EMI":""))));
+        }
+        private boolean canShowRecipe(HubReactorMaterial mat) {
+            return !mat.resonance() && !icon(mat).isEmpty() && net.minecraftforge.fml.ModList.get().isLoaded("emi");
+        }
+        @Override public boolean mouseClicked(double mx,double my,int key) {
+            if(key==1 && row>=0 && !expedition && !energy && visible && isMouseOver(mx,my)) {
+                var mat=materials().get(row);
+                if(canShowRecipe(mat))return ClientHubReactorCatalog.openRecipe(mat.id(),icon(mat));
+            }
+            return super.mouseClicked(mx,my,key);
         }
         Control(int x,int y,int width,int height,String label,Runnable click,int row) {
             super(x,y,width,height,Component.literal(label));

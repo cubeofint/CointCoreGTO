@@ -101,7 +101,27 @@ public final class ClientHubRhythm {
     private static void label(GuiGraphics g,String line,int y,int tint) {
         g.drawCenteredString(Minecraft.getInstance().font,Component.literal(line).withStyle(ClientHubTabFonts.body()),0,y,tint);
     }
-    // Draw independently from the side panel, in the gap between the crosshair and the hotbar.
+    static int bottom(int height,boolean survival) { return height-(survival?65:35); }
+    static float scale(int width,int height,boolean survival) {
+        return Math.max(0,Math.min(1f,Math.min((width-12)/272f,(bottom(height,survival)-height/2f-6)/48f)));
+    }
+
+    private static void spark(GuiGraphics g,int x,int side,int tint,long now) {
+        for(int i=1;i<=5;i++) {
+            int tail=x+side*(4+i*3);
+            int y=23+(int)Math.round(Math.sin(now*.022+i*2.7)*i*.67);
+            if(Math.abs(tail)<=116) g.fill(tail-1,y-1,tail+1,y+1,(208-i*30)<<24 | tint&0xffffff);
+        }
+        g.fill(x-6,20,x+7,27,0x45886fff);
+        g.fill(x-3,17,x+4,30,0x6570ceff);
+        for(int dy=-4;dy<=4;dy++) {
+            int r=4-Math.abs(dy);
+            g.fill(x-r,23+dy,x+r+1,24+dy,tint);
+        }
+        g.fill(x-6,23,x+7,24,0xfffcfaff);
+        g.fill(x,17,x+1,30,0xfffcfaff);
+    }
+
     static void render(GuiGraphics g,long now) {
         var b=current();
         if (b==null) return;
@@ -109,17 +129,24 @@ public final class ClientHubRhythm {
         var pose=g.pose();
         pose.pushPose();
         try {
-            float scale=Math.min(1f,Math.min((g.guiWidth()-12)/452f,(g.guiHeight()/2f-87)/48f));
+            boolean survival=mc.gameMode!=null && mc.gameMode.canHurtPlayer();
+            float scale=scale(g.guiWidth(),g.guiHeight(),survival);
             if (scale<=0) return;
-            float panelRight=6+Math.min(184,g.guiWidth()/2f-22);
-            float centerX=Math.max(g.guiWidth()/2f,panelRight+5+128*scale);
-            pose.translate(centerX,g.guiHeight()/2f+9,460);
+            pose.translate(g.guiWidth()/2f,bottom(g.guiHeight(),survival)-45*scale,460);
             pose.scale(scale,scale,1);
-            ClientHubReactor.box(g,-128,0,256,45,0xf8071226);
+            ClientHubReactor.box(g,-136,0,272,45,0xeb071226);
+            g.fillGradient(-136,1,-134,44,SKY,PURPLE);
+            g.fillGradient(134,1,136,44,PURPLE,SKY);
             if (!holding()) {
                 label(g,"Возьми кирку Умбры в основную руку",18,GOLD);
             } else if (b.pattern()==Beat.SAVING) {
                 label(g,"Передача кристаллов в реактор",18,SKY);
+            } else if (b.pattern()==Beat.SPHERE) {
+                label(g,"Искра Шва  ·  ЛКМ по золотой сфере",7,GOLD);
+                label(g,"+1 опыта  ·  Можно идти дальше",22,TEXT);
+                int left=(int)Math.max(0,Math.min(216,216*(start+Beat.TARGET_MS-now)/Beat.TARGET_MS));
+                g.fill(-108,37,108,39,0xff293c55);
+                g.fill(-108,37,left-108,39,GOLD);
             } else if (b.pattern()==Beat.IDLE) {
                 var delta=b.target().getCenter().subtract(mc.player.position());
                 double angle=Math.atan2(-delta.x,delta.z)-Math.toRadians(mc.player.getYRot());
@@ -136,24 +163,41 @@ public final class ClientHubRhythm {
                 }
             } else {
                 long t=now-start;
-                label(g,b.notes().isEmpty()?"ЛКМ, когда огни встретятся":"ЛКМ в бит, когда огни встретятся",4,TEXT);
-                g.fill(-114,22,115,24,0xff3d527b);
-                g.fill(-28,19,29,27,0xff195567);
-                g.fill(-13,18,14,28,0xff85633f);
-                g.fill(-1,16,2,30,flash(now)>.52?0xffffffff:GOLD);
+                label(g,"ЛКМ, когда огни встретятся на кристалле",4,TEXT);
+                g.fill(-116,20,117,27,0xff112746);
+                g.fill(-116,23,117,24,0xff6997c4);
+                for(int x=-110;x<=110;x+=5) {
+                    int dy=x%20==0?4:2;
+                    g.fill(x,23-dy,x+1,24+dy,0xff52799c);
+                }
+                int active=0;
+                while(active<NOTES-1 && t>b.at(active)+WINDOW) active++;
+                int interval=b.at(active)-(active==0?0:b.at(active-1));
+                int travel=approach(b.serial(),active,interval);
+                int hit=Math.min(112,Math.round(112f*WINDOW/travel));
+                int exact=Math.min(hit,Math.round(112f*PERFECT/travel));
+                g.fill(-hit,20,hit+1,27,0xca185467);
+                g.fill(-exact,19,exact+1,28,0xe7835937);
+                for(int x:new int[]{-hit,-exact,exact,hit})
+                    g.fill(x,18,x+1,29,Math.abs(x)==hit?SKY:GOLD);
+                for(int y=-7;y<=7;y++) {
+                    int w=(7-Math.abs(y))*2/3;
+                    g.fill(-w,23+y,w+1,24+y,flash(now)>.52f?0xffffffff:y<0?SKY:PURPLE);
+                }
+                g.fill(0,17,1,30,0xffffffff);
                 for (int i=0;i<NOTES;i++) {
                     int mark=mark(b.marks(),i);
                     int x=(i-2)*18;
                     int tint=mark==EXACT?GOLD:mark==HIT?SKY:mark==MISS?0xffff7787:0xff435778;
                     g.fill(x-6,34,x+7,39,tint);
-                    long left=b.at(i)-t;
-                    if (left< -WINDOW || left>980 || i>0 && t<b.at(i-1)+WINDOW) continue;
-                    int distance=Math.round(Math.abs(left)*.116f);
-                    for (int side:new int[]{-1,1}) {
-                        int c=side*distance;
-                        g.fill(c-4,17,c+5,29,0x68ba96ff);
-                        g.fill(c-2,19,c+3,27,Math.abs(left)<=PERFECT?GOLD:Math.abs(left)<=WINDOW?SKY:PURPLE);
-                    }
+                    g.fill(x-6,34,x+7,35,0x70ffffff);
+                }
+                long left=b.at(active)-t;
+                if(left>=-WINDOW && left<=travel) {
+                    int distance=Math.round(Math.abs(left)*112f/travel);
+                    int tint=Math.abs(left)<=PERFECT?GOLD:Math.abs(left)<=WINDOW?SKY:PURPLE;
+                    spark(g,-distance,-1,tint,now);
+                    spark(g,distance,1,tint,now);
                 }
             }
         } finally { pose.popPose(); }

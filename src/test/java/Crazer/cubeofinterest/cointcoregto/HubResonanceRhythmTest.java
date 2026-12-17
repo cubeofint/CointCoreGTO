@@ -50,7 +50,11 @@ class HubResonanceRhythmTest {
         assertEquals(40,p.earn(9,best).bonus());
         var max=p.earn(190,best);
         assertEquals(100,max.bonus());
-        assertEquals(-1,max.nextXp());
+        assertEquals(260,max.nextXp());
+        var master=max.earn(1300,best);
+        assertEquals(10,master.level());
+        assertEquals(150,master.bonus());
+        assertEquals(-1,master.nextXp());
         assertEquals(0,max.shards());
         var rules=HubResonanceRules.DEFAULT;
         assertEquals(new HubResonanceRules.Yield(5,0),rules.yieldFor(20,0,100,max.bonus()+best.bonus()));

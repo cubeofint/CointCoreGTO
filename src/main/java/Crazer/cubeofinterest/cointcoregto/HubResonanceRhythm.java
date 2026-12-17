@@ -5,7 +5,7 @@ import java.util.random.RandomGenerator;
 
 /** Shared musical score. Only the server scores strikes and rolls a new pattern. */
 public final class HubResonanceRhythm {
-    public static final List<Integer> LEVELS=List.of(0,12,35,80,160);
+    public static final List<Integer> LEVELS=List.of(0,12,35,80,160,260,400,600,900,1300);
     public static final int COST=6, NOTES=5, REQUIRED=3, WINDOW=245, PERFECT=110;
     private static final int FIRST=1550;
     private HubResonanceRhythm() {}
@@ -18,7 +18,7 @@ public final class HubResonanceRhythm {
             while (n<LEVELS.size() && xp>=LEVELS.get(n)) n++;
             return n;
         }
-        public int bonus() { return level()*20; }
+        public int bonus() { int n=level(); return Math.min(5,n)*20+Math.max(0,n-5)*10; }
         public int nextXp() { return level()==LEVELS.size()?-1:LEVELS.get(level()); }
         public boolean canForge() { return !forged && shards>=COST; }
         public Profile forge() { return canForge()?new Profile(xp,shards-COST,true):this; }
@@ -43,6 +43,12 @@ public final class HubResonanceRhythm {
         int ms=FIRST;
         for (int i=0;i<note;i++) ms+=900+((pattern>>>(2*i))&3)*180;
         return ms;
+    }
+    // Vary the approach, never the scored instant. A music track keeps its original beat grid.
+    public static int approach(int serial,int note,int interval) {
+        int mixer=Integer.rotateLeft(serial*0x9e3779b9+note*0x7f4a7c15,13);
+        int ms=580+Math.floorMod(mixer^(mixer>>>16),221);
+        return Math.max(1,Math.min(ms,interval-WINDOW));
     }
     public static int mark(int marks,int note) { return (marks>>>(2*note))&3; }
     public static final int MISS=1, HIT=2, EXACT=3;

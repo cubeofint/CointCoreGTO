@@ -26,10 +26,13 @@ public final class HubRailCabin {
     public static boolean clientParked() { return !clientMoving; }
 
     public static List<VoxelShape> collide(List<VoxelShape> original,Player p,Vec3 delta,AABB box,Level level) {
+        if(!HubOrbitLift.station(level))return original;
+        var area=box.expandTowards(delta).inflate(1e-6);
+        original=HubDockCollision.collide(original,level,area);
         if (box.minY+min(delta.y,0)>FLOOR+3.6 || box.maxY+max(delta.y,0)<FLOOR-.44
-                || !HubOrbitLift.station(level) || !nearTrack(p.getX(),p.getZ())) return original;
+                || !nearTrack(p.getX(),p.getZ())) return original;
         boolean powered=level.isClientSide ? clientMoving : p instanceof ServerPlayer sp && HubMonorail.running(sp);
-        return shapes(original,box.expandTowards(delta).inflate(1e-6),level.getGameTime(),powered);
+        return shapes(original,area,level.getGameTime(),powered);
     }
 
     static boolean nearTrack(double x,double z) {

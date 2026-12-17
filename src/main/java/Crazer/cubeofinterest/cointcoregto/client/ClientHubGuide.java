@@ -85,7 +85,7 @@ public final class ClientHubGuide extends Screen {
 
     private int tint() {
         return switch (page) {
-            case ARCHIVE, UMBRA, SMITH -> 0xffc7a2ff;
+            case ARCHIVE, REPAIR, UMBRA, SMITH -> 0xffc7a2ff;
             case PRESS, ZENITH, CARGO -> 0xffffb557;
             default -> ICE;
         };
@@ -123,6 +123,8 @@ public final class ClientHubGuide extends Screen {
     }
     private Action action(boolean second) {
         boolean station=HubOrbitLift.station(minecraft.level);
+        if (page==HubGuide.REPAIR && !second) return command("Ход ремонта","resonance repair");
+        if (station && page==HubGuide.UMBRA && second) return command("К вратам","resonance warp");
         if (station && (page==HubGuide.PLANET || page==HubGuide.PRESS || page==HubGuide.ZENITH))
             return route(second ? Target.EXPERT : Target.NORMAL);
         if (station && page==HubGuide.CARGO) return route(second ? Target.DOCK_E : Target.DOCK_N);
@@ -141,11 +143,11 @@ public final class ClientHubGuide extends Screen {
     }
     private int hit(double mx,double my) {
         double x=(mx-left)/scale,y=(my-top)/scale;
-        if (x>=493 && x<517 && y>=8 && y<32) return 10;
-        if (x>=12 && x<159 && y>=45 && y<295) return (int)((y-45)/25);
+        if (x>=493 && x<517 && y>=8 && y<32) return 11;
+        if (x>=12 && x<159 && y>=45 && y<287) return (int)((y-45)/22);
         if (y>=267 && y<292) {
-            if (x>=170 && x<336 && action(false)!=null) return 11;
-            if (x>=342 && x<516) return 12;
+            if (x>=170 && x<336 && action(false)!=null) return 12;
+            if (x>=342 && x<516) return 13;
         }
         return -1;
     }
@@ -158,9 +160,9 @@ public final class ClientHubGuide extends Screen {
         int hit=hit(x,y);
         if (button!=0 || hit<0) return super.mouseClicked(x,y,button);
         if (minecraft.player!=null) minecraft.player.playSound(SoundEvents.UI_BUTTON_CLICK.get(),.38f,1.18f);
-        if (hit<10) select(hit);
-        else if (hit==10) onClose();
-        else action(hit==12).run.run();
+        if (hit<11) select(hit);
+        else if (hit==11) onClose();
+        else action(hit==13).run.run();
         return true;
     }
     @Override public boolean keyPressed(int key,int scan,int mods) {
@@ -189,17 +191,17 @@ public final class ClientHubGuide extends Screen {
         g.fill(12,38,516,39,0xff243c55);
         label(g,"Бортовой терминал",15,20,187,1.42f,INK,false);
         label(g,state==null?"Справочник  /  без связи с проектом":
-                (state.demo()?"Демо":"Горизонт")+"    /    Личный прогресс   "+state.count()+" из 10",211,19,262,1,MUTED,true);
-        if (state!=null) for(int i=0;i<10;i++)
+                (state.demo()?"Демо":"Горизонт")+"    /    Личный прогресс   "+state.count()+" из "+HubGuide.ALL.size(),211,19,262,1,MUTED,true);
+        if (state!=null) for(int i=0;i<HubGuide.ALL.size();i++)
             g.fill(256+i*18,29,272+i*18,31,i<state.count()?MINT:0xff2c435d);
-        g.fill(493,8,517,32,hover==10?0xff345779:0xff172d46);
+        g.fill(493,8,517,32,hover==11?0xff345779:0xff172d46);
         label(g,"×",493,20,24,1.3f,INK,true);
         for (var entry:HubGuide.ALL) {
-            int i=entry.ordinal(), y=45+i*25;
+            int i=entry.ordinal(), y=45+i*22;
             boolean active=entry==page, checked=state!=null && state.done(entry);
-            g.fill(12,y,159,y+23,active?0xff1a3857:hover==i?0xff162d49:0xff0f2036);
-            if (active) g.fill(12,y,14,y+23,tint);
-            label(g,i==9?"10":"0"+(i+1),17,y+11,15,.9f,active?tint:MUTED,true);
+            g.fill(12,y,159,y+20,active?0xff1a3857:hover==i?0xff162d49:0xff0f2036);
+            if (active) g.fill(12,y,14,y+20,tint);
+            label(g,(i<9?"0":"")+(i+1),17,y+11,15,.9f,active?tint:MUTED,true);
             label(g,entry.label,37,y+11,105,1,active?INK:0xffb5cbe4,false);
             g.fill(147,y+9,152,y+14,checked?MINT:0xff354b65);
         }
@@ -218,7 +220,7 @@ public final class ClientHubGuide extends Screen {
                 label(g,"Навигация доступна в хабе",x,279,w,.91f,MUTED,true);
                 continue;
             }
-            g.fill(x,267,x+w,292,hover==11+i?0xff2f5574:i==0?0xff16435a:0xff1a304a);
+            g.fill(x,267,x+w,292,hover==12+i?0xff2f5574:i==0?0xff16435a:0xff1a304a);
             label(g,a.label,x+5,279,w-10,1,i==0?ICE:INK,true);
         }
         pose.popPose();
@@ -233,8 +235,8 @@ public final class ClientHubGuide extends Screen {
             else ClientLogisticsMap.draw(g,x,y,w,h,ms,flight,(flight+.45f)%1,-1);
             label(g,"NORMAL",179,81,73,.78f,ICE,true);
             label(g,"EXPERT",433,81,73,.78f,0xffffbf63,true);
-        } else if (page==HubGuide.BUILD || page==HubGuide.LAUNCH || page==HubGuide.UMBRA) {
-            boolean gate=page==HubGuide.UMBRA;
+        } else if (page==HubGuide.BUILD || page==HubGuide.LAUNCH || page==HubGuide.UMBRA || page==HubGuide.REPAIR) {
+            boolean gate=page==HubGuide.UMBRA || page==HubGuide.REPAIR;
             int parts=state==null ? 0 : state.stages();
             int completion=page==HubGuide.BUILD ? parts*10000/9 : 10000;
             ClientHubReactorAtlas.scene(g,gate?HubReactorChain.GATE:HubReactorChain.REACTOR,

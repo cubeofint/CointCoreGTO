@@ -30,9 +30,9 @@ import java.util.function.Supplier;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,bus=Mod.EventBusSubscriber.Bus.MOD)
 public final class HubResonanceNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
-            ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"4",
+            ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"5",
             HubResonanceNetwork::compatible,HubResonanceNetwork::compatible);
-    private static boolean compatible(String v) { return "4".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
+    private static boolean compatible(String v) { return "5".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
     public static boolean supported(Connection c) { return c!=null && CHANNEL.isRemotePresent(c); }
     private HubResonanceNetwork() {}
 
@@ -66,7 +66,11 @@ public final class HubResonanceNetwork {
         b.writeVarInt(p.xp());b.writeVarInt(p.shards());b.writeBoolean(p.forged());
     }
     public record Beat(int serial,BlockPos target,int pattern,int marks,Profile tool,java.util.List<Integer> notes) {
-        public static final int IDLE=-1, SAVING=-2;
+        public static final int IDLE=-1, SAVING=-2, SPHERE=-3, TARGET_MS=4000;
+        public static net.minecraft.world.phys.Vec3 sphere(BlockPos target,int serial) {
+            double a=serial*2.39996323;
+            return target.getCenter().add(Math.cos(a)*1.12,2.1+(serial&3)*.17,Math.sin(a)*1.12);
+        }
         public int at(int note) { return notes.isEmpty()?HubResonanceRhythm.time(pattern,note):notes.get(note); }
         void write(FriendlyByteBuf b) {
             b.writeInt(serial);b.writeBlockPos(target);b.writeVarInt(pattern);b.writeVarInt(marks);writeProfile(b,tool);

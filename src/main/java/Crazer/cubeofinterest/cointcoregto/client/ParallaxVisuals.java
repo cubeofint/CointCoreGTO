@@ -119,6 +119,14 @@ public final class ParallaxVisuals {
             pose.pushPose();
             try {
                 pose.translate(seam.getX()+.5-eye.x,seam.getY()+1.04-eye.y,seam.getZ()+.5-eye.z);
+                if(beat!=null && beat.pattern()==Crazer.cubeofinterest.cointcoregto.HubResonanceNetwork.Beat.SPHERE) {
+                    var orb=Crazer.cubeofinterest.cointcoregto.HubResonanceNetwork.Beat.sphere(seam,beat.serial());
+                    pose.pushPose();
+                    pose.translate(orb.x-seam.getX()-.5,orb.y-seam.getY()-1.04,orb.z-seam.getZ()-.5);
+                    pose.mulPose(event.getCamera().rotation());
+                    sparkTarget(pose.last().pose(),time);
+                    pose.popPose();
+                }
                 float energy=resonance==null?0:ease((resonance.factor()-10)/30f);
                 float pulse=ClientHubRhythm.flash(now);
                 float size=1+.22f*energy+.2f*pulse;
@@ -253,7 +261,9 @@ public final class ParallaxVisuals {
     }
 
     private static void aperture(Matrix4f m,float open,float time) {
-        var surface=buffers.getBuffer(RenderType.entityTranslucentEmissive(SURFACE));
+        // The entire lens texture is opaque. Write depth on both faces before the glow,
+        // otherwise later world renderers (notably the train) draw over the gate.
+        var surface=buffers.getBuffer(RenderType.entityCutoutNoCull(SURFACE));
         // A radial mesh, so waves refract the rim while the central lens stays sharp.
         for(int j=0;j<8;j++)for(int i=0;i<96;i++){
             wave(surface,m,i,j,open,time);
@@ -283,6 +293,24 @@ public final class ParallaxVisuals {
         }
     }
 
+    private static void sparkTarget(Matrix4f m,float time) {
+        var b=buffers.getBuffer(RenderType.entityCutoutNoCull(WHITE));
+        for(int i=0;i<32;i++) {
+            double a=TAU*i/32, end=TAU*(i+1)/32;
+            float c=(float)Math.cos(a),s=(float)Math.sin(a),d=(float)Math.cos(end),t=(float)Math.sin(end);
+            vertex(b,m,0,0,.2f,0,0,0xffffed,255);
+            vertex(b,m,c*.205f,s*.205f,0,0,0,0xff8826,255);
+            vertex(b,m,d*.205f,t*.205f,0,0,0,0xffbd36,255);
+            vertex(b,m,0,0,.2f,0,0,0xffffed,255);
+        }
+        var glow=buffers.getBuffer(RenderType.entityTranslucentEmissive(GLOW));
+        flare(glow,m,0,0,.21f,.66f,0xffaa26,212);
+        for(int i=0;i<32;i++) {
+            float a=TAU*i/32+time*2;
+            flare(glow,m,.29f*(float)Math.cos(a),.29f*(float)Math.sin(a),0,.06f,0xffed86,235);
+        }
+    }
+
     private static void shard(VertexConsumer b,Matrix4f m,float x,float y,float z,float angle,float size){
         for(int i=0;i<6;i++) {
             double a=angle+i*TAU/6, end=angle+(i+1)*TAU/6;
@@ -290,10 +318,21 @@ public final class ParallaxVisuals {
             float x0=x+r*(float)Math.cos(a),z0=z+r*(float)Math.sin(a);
             float x1=x+r*(float)Math.cos(end),z1=z+r*(float)Math.sin(end);
             int color=FACETS[i];
-            vertex(b,m,x0,y-h,z0,0,0,0x443699,255);
-            vertex(b,m,x1,y-h,z1,0,0,0x694DCC,255);
-            vertex(b,m,x1,y+h,z1,0,0,color,255);
+            // Split each face into a narrow polished edge and two offset facets.
+            float ex=x0+.07f*(x1-x0),ez=z0+.07f*(z1-z0);
+            float low=y-h+size*(.14f+.05f*(i%3)), high=y+size*(.03f+.06f*(i%3));
+            vertex(b,m,x0,y-h,z0,0,0,0x734ccc,255);
+            vertex(b,m,ex,y-h,ez,0,0,0xbd79ff,255);
+            vertex(b,m,ex,y+h,ez,0,0,0xeaffff,255);
             vertex(b,m,x0,y+h,z0,0,0,color,255);
+            vertex(b,m,ex,y-h,ez,0,0,0x352466,255);
+            vertex(b,m,x1,y-h,z1,0,0,0x29185a,255);
+            vertex(b,m,x1,high,z1,0,0,color,255);
+            vertex(b,m,ex,low,ez,0,0,0xd990ff,255);
+            vertex(b,m,ex,low,ez,0,0,0x683dde,255);
+            vertex(b,m,x1,high,z1,0,0,0x432586,255);
+            vertex(b,m,x1,y+h,z1,0,0,color,255);
+            vertex(b,m,ex,y+h,ez,0,0,(i&1)==0?0xabfcff:0x9589ff,255);
             for(int sign=-1;sign<=1;sign+=2){
                 int shade=sign<0?0x372066:((i&1)==0?0xACF7FF:0xF5F5FF);
                 vertex(b,m,x0,y+sign*h,z0,0,0,shade,255);

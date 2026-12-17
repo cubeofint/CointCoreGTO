@@ -24,6 +24,16 @@ public final class ClientHubResonance {
     private static final ResourceLocation ICON = ResourceLocation.fromNamespaceAndPath("cointcoregto","textures/item/umbra_crystal.png");
     private static final int CYAN=0xff87ecff, LILAC=0xffc7afff, MUTED=0xff9cb2d0, TEXT=0xffedf5ff, GOLD=0xffffc875;
     private static Connection origin;
+    private static Connection repairSource;
+    private static int points=-1;
+    private static String[] engineers={}, teams={};
+    public static void repair(Connection connection,int score,String players,String groups) {
+        if (connection==null || connection!=ClientHub.connection()) return;
+        repairSource=connection;
+        points=score;
+        engineers=players.split("\n",3);
+        teams=groups.split("\n",3);
+    }
     private static State state;
     private static long received, opened, closed, pulse;
     private static float from;
@@ -59,6 +69,11 @@ public final class ClientHubResonance {
     }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        if (event.getConnection()==null || event.getConnection()==repairSource) {
+            repairSource=null;
+            points=-1;
+            engineers=teams=new String[0];
+        }
         if (event.getConnection()==null || event.getConnection()==origin) {
             state=null;
             origin=null;
@@ -93,24 +108,51 @@ public final class ClientHubResonance {
         var s=current(now);
         if (s==null || s.center()==null) return;
         boolean inside=mc.level.dimension()==UmbraTransit.UMBRA;
-        if (!inside && (mc.level.dimension()!=Level.OVERWORLD || !s.charging() && !s.open()
+        boolean repair=!inside && !s.charging() && !s.open() && repairSource==origin && points>=0
+                && s.center().distToCenterSqr(mc.player.position())<24*24;
+        if (!inside && (mc.level.dimension()!=Level.OVERWORLD || !repair && !s.charging() && !s.open()
                 || s.center().distToCenterSqr(mc.player.position())>48*48)) return;
 
         var g=event.getGuiGraphics();
         var pose=g.pose();
         // Keep the crosshair, map, TAB and hotbar clear at the largest GUI scale.
         if (inside && s.open()) ClientHubRhythm.render(g,now);
-        int width=184, height=inside ? 104 : 40;
+        int width=184, height=repair ? 149 : inside ? 104 : 40;
         float scale=Math.min(1f,Math.min((g.guiWidth()/2f-22)/width,(g.guiHeight()-82f)/height));
         if (scale<=0) return;
         pose.pushPose();
         try {
-            pose.translate(6, Math.round((g.guiHeight()-height*scale)*.5f), 0);
+            float y=(g.guiHeight()-height*scale)*.5f;
+            if (inside && s.open() && ClientHubRhythm.current()!=null) {
+                boolean survival=mc.gameMode!=null && mc.gameMode.canHurtPlayer();
+                float top=ClientHubRhythm.bottom(g.guiHeight(),survival)
+                        -45*ClientHubRhythm.scale(g.guiWidth(),g.guiHeight(),survival);
+                y=Math.min(y,top-height*scale-5);
+            }
+            pose.translate(6, Math.max(5,Math.round(y)), 0);
             pose.scale(scale,scale,1);
             ClientHubReactor.box(g,0,0,width,height,0xdc071226);
             g.fillGradient(0,3,2,height-3,LILAC,CYAN);
             g.fill(7,21,width-7,22,0xff293c55);
             g.blit(ICON,6,3,0,0,15,15,15,15);
+            if (repair) {
+                row(g,mc.font,23,7,width-8,"Параллакс",TEXT,points+" / 10 000",CYAN,true);
+                g.fill(8,25,width-8,28,0xff293c55);
+                if(points>0)g.fill(8,25,8+Math.min(points,10000)*(width-16)/10000,28,LILAC);
+                for(int i=0;i<2;i++) {
+                    int top=34+i*49;
+                    row(g,mc.font,8,top,width-8,i==0?"Инженеры":"Команды",LILAC,"",TEXT,true);
+                    var lines=i==0?engineers:teams;
+                    for(int j=0;j<3;j++) {
+                        String line=j<lines.length?lines[j]:"";
+                        int split=line.lastIndexOf(" · ");
+                        row(g,mc.font,8,top+12+j*11,width-8,(j+1)+"   "+(split<0?"—":line.substring(0,split)),
+                                j==0?GOLD:TEXT,split<0?"":line.substring(split+3),CYAN,false);
+                    }
+                }
+                row(g,mc.font,8,134,width-8,points<10000?"Сдать детали у Игоря · от HV":"Врата восстановлены",CYAN,"",TEXT,false);
+                return;
+            }
             int seconds=(int)((remaining(now)+999)/1000);
             String timer=seconds/60+":"+(seconds%60<10?"0":"")+seconds%60;
             row(g,mc.font,23,7,width-8,"Резонанс Умбры",TEXT,timer,

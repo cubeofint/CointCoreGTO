@@ -35,6 +35,8 @@ final class HubResonanceMining {
         final HubUmbraMusic.Stream stream;
         final UUID run;
         BlockPos target;
+        BlockPos next;
+        long until;
         Profile tool;
         int serial,phase;
         long event,lastInput;
@@ -43,7 +45,7 @@ final class HubResonanceMining {
 
         Visit(UUID run,ServerPlayer p) { this.run=run;stream=new HubUmbraMusic.Stream(p); }
         void send(ServerPlayer p) {
-            HubResonanceNetwork.send(p,new Beat(serial,target,saving?Beat.SAVING:round==null?Beat.IDLE:round.pattern,
+            HubResonanceNetwork.send(p,new Beat(serial,target,saving?Beat.SAVING:next!=null?Beat.SPHERE:round==null?Beat.IDLE:round.pattern,
                     round==null?0:round.marks,tool,round==null||saving?List.of():round.music));
         }
     }
@@ -133,6 +135,10 @@ final class HubResonanceMining {
         return choices.isEmpty()?null:choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
     }
     private void idle(ServerPlayer p,Visit v) {
+        if(v.next!=null) {
+            v.target=v.next;
+            v.next=null;
+        }
         v.serial=++sequence;
         v.saving=false;
         v.round=null;
@@ -144,12 +150,41 @@ final class HubResonanceMining {
                 && p.canReach(v.target,0) && p.level().getBlockState(v.target).is(Blocks.AMETHYST_BLOCK);
     }
 
+    // One optional precision shot after a credited series. No client-supplied hit or XP value.
+    private void shoot(ServerPlayer p,Visit v,long now) {
+        if(now>v.until || !world.inside(p) || !HubResonanceTool.equipped(p,v.tool)
+                || !reactor.resonance.available() || v.event!=reactor.resonance.session())return;
+        var orb=Beat.sphere(v.target,v.serial);
+        var eye=p.getEyePosition();
+        var hit=new net.minecraft.world.phys.AABB(orb,orb).inflate(.29).clip(eye,eye.add(p.getLookAngle().scale(7)));
+        if(hit.isEmpty() || p.pick(7,1,false).getLocation().distanceToSqr(eye)<hit.get().distanceToSqr(eye))return;
+        v.saving=true;
+        var id=p.getUUID();
+        p.playNotifySound(SoundEvents.AMETHYST_BLOCK_CHIME,SoundSource.PLAYERS,.9f,1.9f);
+        p.serverLevel().sendParticles(p,net.minecraft.core.particles.ParticleTypes.END_ROD,false,
+                orb.x,orb.y,orb.z,18,.13,.13,.13,.06);
+        reactor.async(()->reactor.store.resonance.sphere(v.run,v.phase,v.event,id),result->{
+            if(visits.get(p)!=v || !world.inside(p))return;
+            if(result!=null) {
+                boolean level=result.level()>v.tool.level();
+                v.tool=result;
+                if(level)HubResonanceTool.refresh(p,result);
+                p.displayClientMessage(Component.literal("Искра Шва · +1 опыта"+(level?" · Уровень "+result.level():"")),true);
+            }
+            idle(p,v);
+        },()->{if(visits.get(p)==v)idle(p,v);});
+    }
+
     void strike(ServerPlayer p,int serial) {
         var v=visits.get(p);
         if (v==null || v.tool==null || v.saving || v.serial!=serial) return;
         long now=Util.getMillis();
         if (now-v.lastInput<110) return;
         v.lastInput=now;
+        if(v.next!=null) {
+            shoot(p,v,now);
+            return;
+        }
         if (!near(p,v)) return;
         if (v.round==null) {
             var plan=reactor.progress();
@@ -185,6 +220,9 @@ final class HubResonanceMining {
             }
             if (trackChanged) music.reset(v.stream);
             else if (reactor.clock()%200==0 && v.round==null) music.sync(p,now);
+            if(v.next!=null && !v.saving && (now>=v.until || v.target.distToCenterSqr(p.position())>36
+                    || v.phase!=plan.phase() || v.event!=reactor.resonance.session() || !reactor.resonance.available()))
+                idle(p,v);
             if (v.round==null || v.saving) continue;
             if (!near(p,v) || plan.phase()!=v.phase || v.event!=reactor.resonance.session() || !reactor.resonance.available()) {
                 idle(p,v);
@@ -222,6 +260,15 @@ final class HubResonanceMining {
                     if (next==null) {
                         p.sendSystemMessage(Component.literal("Умбра · Доступные жилы закончились"));
                         world.leave(p);
+                        return;
+                    }
+                    if(v.tool.forged() && v.tool.nextXp()>=0 && reactor.resonance.available()) {
+                        v.next=next;
+                        v.until=Util.getMillis()+Beat.TARGET_MS+latency(p.latency);
+                        v.round=null;
+                        v.saving=false;
+                        v.serial=++sequence;
+                        v.send(p);
                         return;
                     }
                     v.target=next;

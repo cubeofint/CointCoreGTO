@@ -24,7 +24,7 @@ import org.joml.Matrix4f;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A single pulse along the existing deck, captured from loaded client chunks only. */
+/** All viewers use the same station game clock. Only loaded floor tiles are sampled. */
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, value = Dist.CLIENT)
 public final class ClientHubDeckLight {
     private static final int RADIUS = 48;
@@ -98,7 +98,17 @@ public final class ClientHubDeckLight {
         }
     }
 
-    static boolean active() { return start >= 0; }
+    static long pulseAge(long gameTime) { return Math.floorMod(gameTime,300L); }
+
+    static boolean active(ClientLevel level, boolean ceremony) {
+        long now=level.getGameTime();
+        if (start>=0 && (now<start || now-start>=160)) clear();
+        if (start<0 && !ceremony) {
+            long age=pulseAge(now);
+            if (age<160) start=now-age;
+        }
+        return start>=0;
+    }
 
     static void render(ClientLevel level, Vec3 eye, float partial, PoseStack pose, MultiBufferSource.BufferSource buffers) {
         float t = (level.getGameTime() - start + partial) / 20f;

@@ -45,6 +45,45 @@ final class ClientHubReactorCatalog {
             item=ForgeRegistries.ITEMS.getValue(ResourceLocation.tryParse(HubReactorMaterial.OTHER_STEEL));
         return item==null?ItemStack.EMPTY:new ItemStack(item);
     }
+    // Share the recipe source with the GT loader. No fixed goals or prices in the screen.
+    private static final class Batches {
+        static final java.util.Map<String,com.google.gson.JsonObject> BY_OUTPUT=new java.util.HashMap<>();
+        static {
+            var source=Crazer.cubeofinterest.cointcoregto.ProjectParts.RECIPES;
+            for(var entry:com.google.gson.JsonParser.parseString(source).getAsJsonObject().getAsJsonArray("recipes")) {
+                var recipe=entry.getAsJsonObject();
+                if(recipe.has("part")) BY_OUTPUT.put(recipe.getAsJsonArray("item_outputs").get(0)
+                        .getAsJsonObject().get("item").getAsString(),recipe);
+            }
+        }
+    }
+
+    static String ingredients(String id) {
+        if(!id.startsWith("cointcoregto:project/"))return "";
+        var recipe=Batches.BY_OUTPUT.get(id);
+        if(recipe==null)return "";
+        String machine=recipe.get("type").getAsString();
+        int batch=recipe.getAsJsonArray("item_outputs").get(0).getAsJsonObject().get("count").getAsInt();
+        var text=new StringBuilder("\n§6").append(display(icon(machine),machine)).append("  ·  выход ×").append(batch).append("§r");
+        for(var element:recipe.getAsJsonArray("item_inputs")) {
+            var ingredient=element.getAsJsonObject();
+            String item=ingredient.get("item").getAsString();
+            var stack=icon(item);
+            text.append("\n  ").append(ingredient.get("count").getAsInt()).append(" × ")
+                    .append(stack.isEmpty()?item:display(stack,item));
+        }
+        return text.toString();
+    }
+
+    static boolean openRecipe(String id,ItemStack stack) {
+        if(HubReactorMaterial.liquid(id)) {
+            var input=fluid(id);
+            if(input.isEmpty())return false;
+            dev.emi.emi.api.EmiApi.displayRecipes(dev.emi.emi.api.stack.EmiStack.of(input.getFluid(),1000L));
+        } else dev.emi.emi.api.EmiApi.displayRecipes(dev.emi.emi.api.stack.EmiStack.of(stack));
+        return true;
+    }
+
     static String name(HubReactorMaterial mat,ItemStack icon) {
         if (mat.liquid()) return fluidName(mat.id())+" · мБ";
         String known=mat.label();

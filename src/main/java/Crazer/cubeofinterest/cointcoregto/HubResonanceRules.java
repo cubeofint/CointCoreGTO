@@ -11,7 +11,7 @@ import java.util.Locale;
 public record HubResonanceRules(List<Integer> starts, int minutes, List<Integer> tenths) {
     public static final List<Integer> GOALS=List.of(250,500,750,1000,1250,1500,2000,3000,5500);
     public static final List<Integer> STEPS=List.of(1,5,10,20,30,40,50);
-    public static final HubResonanceRules DEFAULT=new HubResonanceRules(List.of(840,1200),30,List.of(10,12,15,20,25,30,40));
+    public static final HubResonanceRules DEFAULT=new HubResonanceRules(List.of(30,390,750,1110),30,List.of(10,12,15,20,25,30,40));
     public static final ZoneId MSK=ZoneId.of("Europe/Moscow");
     // Shorter than the fastest five-note phrase. Only guards against replayed receipts.
     public static final long MIN_INTERVAL=4_000L, ACTIVE=90_000L;

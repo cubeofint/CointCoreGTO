@@ -140,6 +140,23 @@ public final class HubResonanceWorld {
         }
     }
 
+    String warp(ServerPlayer player) {
+        var hub=reactor.server.overworld();
+        if (center()==null) return "Врата ещё не установлены.";
+        if (player.serverLevel()!=hub || !player.isAlive() || player.isPassenger() || player.isVehicle()
+                || player.isSleeping() || player.isSpectator() || player.isOnPortalCooldown())
+            return "Переход доступен с палубы станции. Дождитесь окончания перемещения.";
+        for (int offset:new int[]{4,5,6}) for (int lane:new int[]{0,-1,1}) {
+            var feet=center().relative(facing(),offset).relative(facing().getClockWise(),lane).above(5);
+            if (safe(hub,feet) && hub.noCollision(player,player.getBoundingBox().move(Vec3.atBottomCenterOf(feet).subtract(player.position())))
+                    && transfer(player,hub,feet,facing().getOpposite().toYRot())) {
+                player.setPortalCooldown(15);
+                return "Параллакс · Портальный зал";
+            }
+        }
+        return "Перед вратами нет свободного места.";
+    }
+
     void leave(ServerPlayer player) {
         visitors.remove(player);
         mining.leave(player);

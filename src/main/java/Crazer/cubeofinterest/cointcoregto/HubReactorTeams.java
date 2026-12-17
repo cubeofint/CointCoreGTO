@@ -9,6 +9,14 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorPlan.Author;
 final class HubReactorTeams {
     private HubReactorTeams() {}
 
+    static String leader(ServerPlayer player,Author author) {
+        if(author.team()==null)return "solo";
+        var team=FTBTeamsAPI.api().getManager().getTeamForPlayer(player).orElseThrow();
+        if(!author.team().equals(team.getId()) || team.getOwner()==null || new java.util.UUID(0,0).equals(team.getOwner()))
+            throw new IllegalStateException("Missing FTB team leader");
+        return team.getOwner().toString();
+    }
+
     static Author capture(ServerPlayer player) {
         var api = FTBTeamsAPI.api();
         if (!api.isManagerLoaded() || api.getManager().getServer() != player.server)

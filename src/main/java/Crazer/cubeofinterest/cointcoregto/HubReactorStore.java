@@ -102,6 +102,7 @@ final class HubReactorStore {
         HubReactorRulesStore.initialize(db);
         HubReactorQuotaStore.initialize(db);
         HubResonanceStore.initialize(db);
+        HubGateStore.initialize(db);
         ready = true;
     }
 
@@ -461,6 +462,7 @@ final class HubReactorStore {
         return transaction(db -> {
             HubReactorPlan plan = read(db, true);
             if (plan == null) throw new SQLException("No project");
+            if (HubGateStore.repair(op)) return HubGateStore.submit(db,plan,op);
             boolean current = plan.site.id().equals(op.project());
             boolean expedition = !current && plan.find(op.project()) == null && !archivedDemo(db, op.project());
             if (expedition && !HubReactorExpeditionStore.known(db,hub,op.project()))

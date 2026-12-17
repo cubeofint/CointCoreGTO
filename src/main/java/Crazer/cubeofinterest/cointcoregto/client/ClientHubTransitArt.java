@@ -163,6 +163,16 @@ abstract class ClientHubTransitArt extends ClientHubTraffic {
                     box(s*3.01,.625,j*1.27,2.50,.12,.67,SEA);
                     box(s*3.01,.97,j*1.57,2.48,.59,.14,FRAME);
                     box(s*3.01,1.26,j*1.57,2.5,.04,.16,lights?CYAN:STEEL);
+                    for(int i=-1;i<=1;i++) {
+                        double column=s*(3.01+i*.81);
+                        box(column,.975,j*1.477,.755,.49,.06,SEA);
+                        box(column,.62,j*.92,.714,.086,.055,FRAME);
+                        box(column,2.64,j*1.08,.038,.49,.038,SILVER);
+                        box(column,2.36,j*1.08,.29,.066,.059,lights?GOLD:STEEL);
+                        for(int edge=-1;edge<=1;edge+=2)
+                            box(column+.133*edge,2.27,j*1.08,.035,.16,.042,SILVER);
+                        box(column,2.182,j*1.08,.295,.042,.044,FRAME);
+                    }
                     box(s*3.12,3,j*1.18,2.84,.08,.10,lights?WHITE:STEEL);
                     for (int k=0;k<6;k++) box(s*(2.08+k*.34),3.51,j*1.12,.19,.1,.79,STEEL);
                 }

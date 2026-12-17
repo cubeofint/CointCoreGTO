@@ -71,7 +71,7 @@ final class ClientHubFreightModel {
         float z=freightZ(t);
         float hoist=2.45f*(ease(t,9.1f,10.5f)-ease(t,14.5f,15.95f));
         float drop=ease(t,16.55f,18.55f);
-        float craneZ=PARK+(PAD-PARK)*ease(t,6.1f,7.8f)+(z-PAD)+(PARK-PIT)*ease(t,17.1f,20);
+        float craneZ=Crazer.cubeofinterest.cointcoregto.HubDockCollision.craneZ(t);
         float grip=ease(t,8.72f,9.10f)-ease(t,15.95f,16.35f);
         float hook=DECK+3.2f+hoist+2.88f*(1-ease(t,7.8f,8.72f)+ease(t,16.35f,17.5f));
         float frameLift=altitude(t)+35*ease(t,5.55f,8.1f);
@@ -108,6 +108,12 @@ final class ClientHubFreightModel {
             box(2.84f*s,.9f,PAD+2.47f,1.15f,.89f,.45f,STEEL,PLATE);
             lamp(2.84f*s,1.05f,PAD+2.715f,.68f,.12f,.06f,WORK);
             box(s*2.91f,1.29f,PAD,.51f,.20f,4.05f,TITANIUM,BEAM);
+            if(detail)for(int n=-2;n<=2;n++) {
+                float z=PAD+n*.78f;
+                box(s*2.91f,1.415f,z,.41f,.065f,.56f,GRAPHITE,GRILLE);
+                box(s*2.78f,1.453f,z,.04f,.025f,.44f,BRASS);
+                lamp(s*3.04f,1.454f,z,.05f,.025f,.28f,marker);
+            }
         }
         // Rail chairs, inset cable trays, guide lights and heavy end stops.
         for (int s:BOTH) {
@@ -133,6 +139,10 @@ final class ClientHubFreightModel {
                 box(x,1.1f,stop,1.54f,1.03f,1.12f,STEEL,PLATE);
                 box(x,1.66f,stop,1.35f,.18f,1.02f,GRAPHITE);
                 box(x,1.19f,stop+.57f,1.25f,.45f,.05f,WHITE,STRIPE);
+                if(detail)for(int side:BOTH) {
+                    box(x+.46f*side,1.76f,stop,.24f,.06f,.4f,STEEL,TREAD);
+                    lamp(x+.46f*side,1.804f,stop,.13f,.04f,.22f,WORK);
+                }
             }
         }
         // Intake below the sliding covers, with a back bulkhead at the project face.

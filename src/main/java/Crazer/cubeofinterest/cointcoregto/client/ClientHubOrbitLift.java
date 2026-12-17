@@ -111,7 +111,8 @@ public final class ClientHubOrbitLift {
             if (buffers == null) buffers = MultiBufferSource.immediate(new BufferBuilder(131072));
             ClientHubPowerLights.render(mc.level, eye, event.getPartialTick(), pose, buffers);
         }
-        if (ClientHubDeckLight.active()) {
+        var power=ClientHubPower.frame();
+        if (ClientHubDeckLight.active(mc.level,power.launch()>=0 && !power.steady())) {
             if (buffers == null) buffers = MultiBufferSource.immediate(new BufferBuilder(131072));
             ClientHubDeckLight.render(mc.level, eye, event.getPartialTick(), pose, buffers);
         }

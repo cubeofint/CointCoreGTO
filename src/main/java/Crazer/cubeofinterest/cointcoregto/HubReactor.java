@@ -43,6 +43,7 @@ public final class HubReactor {
     final HubObservatoryNetwork.Station telescope=new HubObservatoryNetwork.Station();
     final HubReactorMenu menu = new HubReactorMenu();
     final HubGuideService guide = new HubGuideService();
+    final HubGateRepair gate = new HubGateRepair(this);
     final HubReactorArchitect architect;
     final HubReactorStore store;
     final HubReactorAdmin admin = new HubReactorAdmin();
@@ -608,6 +609,11 @@ public final class HubReactor {
             int refund = ticket.delivery().amount() - result.accepted();
             var resource=ticket.delivery().item();
             String unit=HubReactorMaterial.liquid(resource)?" мБ":" шт.";
+            if (HubGateStore.repair(ticket.delivery())) {
+                current.sendSystemMessage(Component.literal("Ремонт врат · Принято "+result.accepted()+" шт."
+                        +(refund>0?" · Возвращено "+refund+" шт.":"")).withStyle(ChatFormatting.AQUA));
+                return;
+            }
             String notice = "Принято " + result.accepted() + unit + " · " + HubReactorMaterial.registryId(resource)
                     + (refund > 0 ? (ticket.delivery().network()?" · Забери в МЭ-приёмнике ":" · возвращено ") + refund + unit : "");
             if (result.expedition() && HubReactorExpedition.enabled()) {

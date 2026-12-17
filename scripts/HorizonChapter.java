@@ -11,8 +11,8 @@ class HorizonChapter {
     public static void main(String[] args) throws Exception {
         var tiers = new String[]{"LuV","ZPM","UV","UHV","UEV","UIV","UXV","OpV","MAX"};
         // All branches can be started independently, including visits made before joining a team.
-        var x = new int[]{-4,-2,0,-1,1,-2,0,2,3,5};
-        var y = new int[]{0,0,0,-2,-2,2,2,2,0,0};
+        var x = new int[]{-4,-2,0,-1,1,-2,0,2,3,5,-3};
+        var y = new int[]{0,0,0,-2,-2,2,2,2,0,0,-2};
         var text = new StringBuilder("""
                 {
                     filename: "coint_horizon"
@@ -33,11 +33,11 @@ class HorizonChapter {
                         y: %dd
                         icon: "%s"
                         title: %s
-                        subtitle: "Горизонт · %02d / 10"
+                        subtitle: "Горизонт · %02d / %d"
                         description: [%s, "", %s, "", "§7Зачёт команды в полном сезоне. Личный маршрут — /stationguide"]
                         tasks: [
                     """.formatted(page.questId(),x[page.slot],y[page.slot],page.icon,quote(page.title),
-                    page.slot+1,quote(page.description),quote(page.objective)));
+                    page.ordinal()+1,HubGuide.ALL.size(),quote(page.description),quote(page.objective)));
             for (int i=0;i<page.tasks();i++) {
                 var name=page==HubGuide.BUILD ? "Смета · "+tiers[i] : page.label;
                 text.append("          { id: \"%016X\", type: \"custom\", title: %s, icon: \"%s\" }\n"

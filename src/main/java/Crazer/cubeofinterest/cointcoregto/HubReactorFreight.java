@@ -25,6 +25,8 @@ final class HubReactorFreight extends SavedData {
     private boolean loadingShow;
     private long nextRead, nextFrame;
     private Frame last=new Frame(null,null);
+    Frame collision;
+    long collisionAt;
     private final Dispatch[] workers=new Dispatch[2];
     private Ceremony ceremony=new Ceremony();
 
@@ -244,6 +246,8 @@ final class HubReactorFreight extends SavedData {
         if (id!=null && service.fresh())
             service.dispatch.publish(id,queue.lane(0,normal!=null,now),queue.lane(1,expert!=null,now),now);
         var frame=new Frame(normal,expert,job(service,normal,0,now),job(service,expert,1,now),ceremony.elapsed(now));
+        collision=frame;
+        collisionAt=now;
         if (tick<nextFrame && same(last.normal(),normal) && same(last.expert(),expert)
                 && (last.normalJob()==null)==(frame.normalJob()==null)
                 && (last.expertJob()==null)==(frame.expertJob()==null)
