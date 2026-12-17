@@ -145,9 +145,8 @@ public final class ClientHubArrival extends Screen {
         long ms=Util.getMillis()-start;
         if (previous<0) minecraft.player.playSound(SoundEvents.BEACON_AMBIENT,.31f,.68f);
         if (previous<4200 && ms>=4200) minecraft.player.playSound(SoundEvents.NOTE_BLOCK_CHIME.get(),.22f,1.3f);
-        if (previous<DOCK && ms>=DOCK) minecraft.player.playSound(SoundEvents.PISTON_EXTEND,.42f,.58f);
-        if (previous<SEALED && ms>=SEALED) minecraft.player.playSound(SoundEvents.IRON_DOOR_CLOSE,.46f,.64f);
-        if (previous<OPEN && ms>=OPEN) minecraft.player.playSound(SoundEvents.IRON_DOOR_OPEN,.37f,.8f);
+        if (previous<DOCK && ms>=DOCK && ms<SEALED) minecraft.player.playSound(ClientHubDoorSounds.SEAL,.45f,1);
+        if (previous<OPEN && ms>=OPEN && ms<FINISH) minecraft.player.playSound(ClientHubDoorSounds.RELEASE,.37f,1);
         previous=ms;
         if (ms>=FINISH) finish();
     }

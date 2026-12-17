@@ -9,7 +9,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -27,13 +26,14 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubBoardData.*;
 
-/** Suspended above the central aisle. Only the arrival side faces the player. */
+/** Suspended above the central aisle. The world displays share the same depth-tested renderer. */
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,value=Dist.CLIENT)
 public final class ClientHubBoard extends ClientHubBoardArt implements ClientHubHorizonArt.Canvas {
     private static final float UNIT=1/32f;
@@ -91,12 +91,13 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
         return 1;
     }
 
-    @SubscribeEvent public static void render(RenderLevelStageEvent event) {
+    @SubscribeEvent(priority=EventPriority.LOWEST) public static void render(RenderLevelStageEvent event) {
         if (event.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
         var mc=Minecraft.getInstance();
         if (!HubOrbitLift.station(mc.level)) return;
         var eye=event.getCamera().getPosition();
-        if (eye.z<=Z+.25 || BOUNDS.distanceToSqr(eye)>56*56 || !event.getFrustum().isVisible(BOUNDS)) return;
+        ClientHubDestination.render(event,mc.level,eye);
+        if (BOUNDS.distanceToSqr(eye)>56*56 || !event.getFrustum().isVisible(BOUNDS)) return;
         long now=Util.getMillis();
         if (origin!=null && (origin!=ClientHub.connection() || !origin.isConnected())) clear();
         if (preview>=0 && now-preview>=DEMO_MS) { preview=-1; refresh=0; }
@@ -108,27 +109,25 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
             refresh=now+100;
         }
         if (art==null) art=new ClientHubBoard();
-        PoseStack pose=event.getPoseStack();
-        pose.pushPose();
-        try {
-            pose.translate(X-WIDTH*UNIT/2-eye.x,Y-eye.y,Z-eye.z);
-            pose.scale(UNIT,-UNIT,UNIT);
-            art.plane.set(pose.last().pose());
-            art.interference=preview<0 ? ClientHubEcho.age(HubEchoClock.Event.BOARD,event.getPartialTick()) : -1;
-            art.coordinates=ClientHubArrival.stage()>=5;
-            art.draw(current,now,null);
-        } finally {
-            pose.popPose();
-        }
+        art.plane.set(ClientHubDisplay.plane(event.getPoseStack().last().pose(),BOUNDS,eye,UNIT));
+        art.interference=preview<0 ? ClientHubEcho.age(HubEchoClock.Event.BOARD,event.getPartialTick()) : -1;
+        art.coordinates=ClientHubArrival.stage()>=5;
+        art.draw(current,now,null,0,0);
+    }
+
+    static void worldPanel(RenderLevelStageEvent event,AABB bounds, float unit,ClientHubPanel panel) {
+        if (art==null) art=new ClientHubBoard();
+        art.plane.set(ClientHubDisplay.plane(event.getPoseStack().last().pose(),bounds,event.getCamera().getPosition(),unit));
+        art.draw(null,0,panel,(float)bounds.getXsize()/unit,(float)bounds.getYsize()/unit);
     }
 
     static void panel(Matrix4f plane,ClientHubPanel panel) {
         if (art==null) art=new ClientHubBoard();
         art.plane.set(plane);
-        art.draw(null,0,panel);
+        art.draw(null,0,panel,0,0);
     }
 
-    private void draw(Frame frame,long now,ClientHubPanel panel) {
+    private void draw(Frame frame,long now,ClientHubPanel panel,float width,float height) {
         var shader=RenderSystem.getShader();
         var color=RenderSystem.getShaderColor();
         float r=color[0],g=color[1],b=color[2],a=color[3];
@@ -138,8 +137,19 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
             RenderSystem.enableDepthTest();
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
-            RenderSystem.depthMask(false);
             RenderSystem.disableCull();
+            if (width>0) {
+                // Only the backing writes depth. Coplanar glass details must not fight each
+                // other, while emissive objects behind a screen must fail the depth test.
+                RenderSystem.depthMask(true);
+                mesh.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
+                mesh.vertex(plane,0,0,-.5f).color(0xff06101f).endVertex();
+                mesh.vertex(plane,0,height,-.5f).color(0xff06101f).endVertex();
+                mesh.vertex(plane,width,height,-.5f).color(0xff06101f).endVertex();
+                mesh.vertex(plane,width,0,-.5f).color(0xff06101f).endVertex();
+                BufferUploader.drawWithShader(mesh.end());
+            }
+            RenderSystem.depthMask(false);
             mesh.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
             if (panel==null) glass(frame,now);
             else panel.glass(this);

@@ -88,7 +88,7 @@ final class ClientHubHorizonArt implements ClientHubPanel {
 
     @Override public void glass(Canvas canvas) {
         g=canvas;
-        rect(0,0,W,H,0xf506101f);
+        rect(0,0,W,H,detail?0xf506101f:0xff06101f);
         rect(0,0,W,1.3f,LINE);
         rect(0,0,84,1.3f,accent);
         rect(12,38,424,.8f,LINE);

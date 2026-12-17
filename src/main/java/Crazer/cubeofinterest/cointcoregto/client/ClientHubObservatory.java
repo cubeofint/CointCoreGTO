@@ -22,6 +22,7 @@ import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
@@ -105,7 +106,7 @@ public final class ClientHubObservatory {
         if (!e.isUseItem() || mc.screen!=null || !HubOrbitLift.station(mc.level) || !nearby()) return;
         var eye=mc.player.getEyePosition();
         var hit=PANEL.clip(eye,eye.add(mc.player.getLookAngle().scale(10))).orElse(null);
-        if (hit==null || eye.z>=DESK || mc.player.pick(hit.distanceTo(eye),1,false).getType()!=HitResult.Type.MISS
+        if (hit==null || mc.player.pick(hit.distanceTo(eye),1,false).getType()!=HitResult.Type.MISS
                 || mc.hitResult!=null && mc.hitResult.getType()==HitResult.Type.ENTITY
                 && mc.hitResult.getLocation().distanceToSqr(eye)<eye.distanceToSqr(hit)) return;
         e.setSwingHand(false);
@@ -125,20 +126,17 @@ public final class ClientHubObservatory {
         art.telescope(time*.05,azimuth,elevation,zoom,aim.mode());
     }
 
-    @SubscribeEvent public static void render(RenderLevelStageEvent e) {
+    @SubscribeEvent(priority=EventPriority.LOWEST) public static void render(RenderLevelStageEvent e) {
         if (e.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES ||
                 !HubOrbitLift.station(Minecraft.getInstance().level)) return;
         var eye=e.getCamera().getPosition();
-        if (eye.z>=DESK || PANEL.distanceToSqr(eye)>46*46 || !e.getFrustum().isVisible(PANEL)) return;
-        var plane=new Matrix4f(e.getPoseStack().last().pose())
-                .translate((float)(PANEL.maxX-eye.x),(float)(PANEL.maxY-eye.y),(float)(DESK-eye.z))
-                .rotateY((float)PI).scale(1/72f,-1/72f,1/72f);
-        ClientHubBoard.panel(plane,CONSOLE);
+        if (PANEL.distanceToSqr(eye)>46*46 || !e.getFrustum().isVisible(PANEL)) return;
+        ClientHubBoard.worldPanel(e,PANEL,1/72f,CONSOLE);
     }
 
     private static final ClientHubPanel CONSOLE=new ClientHubPanel() {
         public void glass(ClientHubHorizonArt.Canvas c) {
-            c.quad(0,0,0,128,324,128,324,0,0xeb07172a);
+            c.quad(0,0,0,128,324,128,324,0,0xff07172a);
             c.quad(0,0,0,2,324,2,324,0,0xff51e3f7);
             for (int i=0;i<5;i++) {
                 int x=20+i*58;

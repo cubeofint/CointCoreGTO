@@ -21,6 +21,7 @@ import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
@@ -145,12 +146,10 @@ public final class ClientHubHorizon {
         if (!e.isUseItem() || mc.screen!=null || mc.player==null || !HubOrbitLift.station(mc.level)) return;
         var eye=mc.player.getEyePosition();
         var look=mc.player.getLookAngle();
-        if (eye.z<=Z || look.z>=-.0001) return;
-        double range=(Z-eye.z)/look.z;
-        if (range>10) return;
-        var hit=eye.add(look.scale(range));
-        boolean right=RIGHT.contains(hit);
-        if (!right && !LEFT.contains(hit)) return;
+        boolean right=eye.x>.5;
+        var hit=(right?RIGHT:LEFT).clip(eye,eye.add(look.scale(10))).orElse(null);
+        if (hit==null) return;
+        double range=eye.distanceTo(hit);
         var trace=mc.player.pick(range,1,false);
         if (trace.getType()!=HitResult.Type.MISS || mc.hitResult!=null && mc.hitResult.getType()==HitResult.Type.ENTITY
                 && mc.hitResult.getLocation().distanceTo(eye)<range) return;
@@ -159,18 +158,15 @@ public final class ClientHubHorizon {
         inspect(right);
     }
 
-    @SubscribeEvent public static void render(RenderLevelStageEvent e) {
+    @SubscribeEvent(priority=EventPriority.LOWEST) public static void render(RenderLevelStageEvent e) {
         if (e.getStage()!=RenderLevelStageEvent.Stage.AFTER_PARTICLES
                 || !HubOrbitLift.station(Minecraft.getInstance().level)) return;
         var eye=e.getCamera().getPosition();
-        if (eye.z<=Z) return;
         long now=Util.getMillis();
         for (int i=0;i<2;i++) {
             var panel=i==0?LEFT:RIGHT;
             if (panel.distanceToSqr(eye)>56*56 || !e.getFrustum().isVisible(panel)) continue;
-            var plane=new Matrix4f(e.getPoseStack().last().pose())
-                    .translate((float)(panel.minX-eye.x),(float)(Y-eye.y),(float)(Z-eye.z)).scale(UNIT,-UNIT,UNIT);
-            ClientHubBoard.panel(plane,new ClientHubHorizonArt(view(),i==1,false,false,local(),0,-1,now,0));
+            ClientHubBoard.worldPanel(e,panel,UNIT,new ClientHubHorizonArt(view(),i==1,false,false,local(),0,-1,now,0));
         }
     }
 

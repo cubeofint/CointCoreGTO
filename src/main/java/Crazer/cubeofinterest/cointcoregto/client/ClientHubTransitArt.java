@@ -32,7 +32,7 @@ abstract class ClientHubTransitArt extends ClientHubTraffic {
             if (running && cos(a-riderAngle)>cos(STEP*.45)) a=riderAngle;
             if (near(x(a),FLOOR+1,z(a),8,190)) {
                 frame(x(a),FLOOR,z(a),a,1);
-                double door=ease(phase/18)*ease((DWELL-phase)/18);
+                double door=doorOpening(phase);
                 capsule(seconds,door,hypot(eyeX-x(a),eyeZ-z(a))<65,lights);
             }
         }
@@ -98,6 +98,19 @@ abstract class ClientHubTransitArt extends ClientHubTraffic {
         }
     }
 
+    static double doorOpening(double phase) {
+        return ease(phase/(DWELL-CLOSE))*ease((DWELL-phase)/(DWELL-CLOSE));
+    }
+
+    final void doorLeaf(int s,int j,double door,boolean lights) {
+        // Measure from the meeting line. At rest the two gaskets touch at x=0,
+        // and the glazing runs behind both the stile and the jamb at |x|=1.28.
+        double edge=door*1.32;
+        box(s*(edge+.68),1.67,j*1.82,1.24,2.4,.04,0x5246bfd5);
+        box(s*(edge+.064),1.68,j*1.85,.08,2.52,.11,!lights?STEEL:door>.5?MINT:ICE);
+        box(s*(edge+.012),1.68,j*1.85,.024,2.51,.125,DARK);
+    }
+
     private void capsule(double t,double door,boolean detail,boolean lights) {
         box(0,-.28,0,9.7,.32,3.54,FRAME);
         box(0,-.09,0,10.15,.18,3.64,SILVER);
@@ -121,9 +134,7 @@ abstract class ClientHubTransitArt extends ClientHubTraffic {
                 box(s*5.22,.39,j*1.18,.08,.17,.72,lights?(s==1?WHITE:RED):DARK);
                 box(s*3.05,1.67,j*1.75,3.37,2.37,.024,0x253dc9ff);
                 box(s*1.35,1.64,j*1.76,.14,2.52,.19,STEEL);
-                double dx=s*(.65+door*1.32);
-                box(dx,1.67,j*1.82,1.22,2.4,.04,0x5246bfd5);
-                box(dx-s*.59,1.68,j*1.85,.075,2.52,.11,door>.5?MINT:ICE);
+                doorLeaf(s,j,door,lights);
                 if (detail) {
                     strip(s*5.19,.47,j*1.52,s*4.74,2.87,j*1.52,.083,STEEL);
                     strip(s*5.27,.52,j*1.55,s*4.83,2.89,j*1.55,.026,lights?CYAN:STEEL);

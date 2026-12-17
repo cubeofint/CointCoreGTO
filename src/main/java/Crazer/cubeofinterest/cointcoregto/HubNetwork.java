@@ -53,6 +53,9 @@ public final class HubNetwork {
     private static final SimpleChannel LIFT = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_lift"), () -> VERSION,
             HubNetwork::accepts, HubNetwork::accepts);
+    private static final SimpleChannel GUIDE = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_lift_guide"), () -> VERSION,
+            HubNetwork::accepts, HubNetwork::accepts);
     private static final SimpleChannel DECK_LIGHT = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_deck_light"), () -> VERSION,
             HubNetwork::accepts, HubNetwork::accepts);
@@ -93,6 +96,8 @@ public final class HubNetwork {
             LIFT.registerMessage(0, LiftFrame.class, LiftFrame::encode, LiftFrame::decode,
                     (frame, context) -> client(context, c -> ClientHubOrbitLift.receive(c, frame.pad(), frame.elapsed(), frame.preview())),
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            GUIDE.registerMessage(0, LiftGuide.class, LiftGuide::encode, LiftGuide::decode, HubNetwork::guide,
+                    Optional.of(NetworkDirection.PLAY_TO_SERVER));
             CHANNEL.registerMessage(0, Available.class, Available::encode, Available::decode,
                     (packet, context) -> client(context, ClientHub::available), Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(1, Menu.class, Menu::encode, Menu::decode,
@@ -146,6 +151,32 @@ public final class HubNetwork {
     }
 
     private record DeckPulse() {}
+
+    private record LiftGuide(HubOrbitLift pad, HubOrbitLift.Guide action) {
+        void encode(FriendlyByteBuf buf) { buf.writeEnum(pad).writeEnum(action); }
+        static LiftGuide decode(FriendlyByteBuf buf) {
+            return new LiftGuide(buf.readEnum(HubOrbitLift.class),buf.readEnum(HubOrbitLift.Guide.class));
+        }
+    }
+
+    private static void guide(LiftGuide msg, Supplier<NetworkEvent.Context> context) {
+        var ctx = context.get();
+        var player = ctx.getSender();
+        ctx.setPacketHandled(true);
+        if (player == null) return;
+        ctx.enqueueWork(() -> {
+            if (player.connection.connection == ctx.getNetworkManager() && ctx.getNetworkManager().isConnected()
+                    && (!player.server.isDedicatedServer() || HubService.isLobby(player.server)))
+                HubOrbitLift.guide(player,msg.pad(),msg.action());
+        });
+    }
+
+    public static boolean guide(Connection connection, HubOrbitLift pad, HubOrbitLift.Guide action) {
+        if (connection == null || !connection.isConnected()
+                || !(connection.isMemoryConnection() || GUIDE.isRemotePresent(connection))) return false;
+        GUIDE.sendToServer(new LiftGuide(pad,action));
+        return true;
+    }
 
     static void power(ServerPlayer player, HubOrbitPower state) {
         if (player.connection == null) return;

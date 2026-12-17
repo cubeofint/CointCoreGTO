@@ -140,10 +140,12 @@ final class ClientHubLiftPlanet {
         BufferUploader.drawWithShader(out.end());
     }
 
+    static float radius(float boarding) { return 1.08f * (1 - .34f*boarding); }
+
     static void draw(PoseStack pose, boolean expert, float seconds, float ride, float boarding, float height,
                      double dx, double dy, double dz) {
         float distance = (float)Math.sqrt(dx*dx + dy*dy + dz*dz);
-        float radius = 1.08f * (1 - .34f*boarding);
+        float radius = radius(boarding);
         if (distance <= radius) return;
         var grid = distance < 15 ? NEAR : FAR;
 

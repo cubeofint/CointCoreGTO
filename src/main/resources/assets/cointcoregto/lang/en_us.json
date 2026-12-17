@@ -30,6 +30,8 @@
   "item.cointcoregto.umbra_crystal": "Umbra Crystal",
   "block.cointcoregto.umbra_ore": "Umbra Vein",
   "block.cointcoregto.umbra_return": "Return Beacon",
+  "subtitles.cointcoregto.horizon_door_close": "Horizon doors seal",
+  "subtitles.cointcoregto.horizon_door_open": "Horizon doors slide open",
   "subtitles.cointcoregto.zenith_lock": "Zenith clamps lock",
   "subtitles.cointcoregto.zenith_winch": "Zenith winch lowers grapple",
   "subtitles.cointcoregto.zenith_climb": "Zenith platform rises",

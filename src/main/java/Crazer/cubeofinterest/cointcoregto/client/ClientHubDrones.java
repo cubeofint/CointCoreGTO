@@ -54,7 +54,19 @@ abstract class ClientHubDrones extends ClientHubTelescope {
             int light=restored?(lane.freight?GOLD:CYAN):RED;
             boolean flash=signal && signalAge>=30 && signalAge<110 && HubEchoClock.lit(signalAge-30);
             if (signal && hold>.5) light=flash?WHITE:0xb088ff;
-            body(now,light,dist<30);
+            if (lift<1 && hold==0 && dist<18) {
+                // Feathered contact shadow on the drone's own charger, never over open space.
+                double floor=112.214-y;
+                int alpha=(int)(114*(1-lift));
+                for (int j=0;j<20;j++) {
+                    double a=TAU*j/20,b=TAU*(j+1)/20;
+                    v(0,floor,0,(alpha+1)<<24|0x030916);
+                    v(.43*cos(a),floor,.57*sin(a),0x01030916);
+                    v(.43*cos(b),floor,.57*sin(b),0x01030916);
+                    v(0,floor,0,(alpha+1)<<24|0x030916);
+                }
+            }
+            body(now,light,dist<30,lift);
             if (signal && hold>.01) {
                 for (int j=0;j<3;j++) {
                     double p=(signalAge*.017+j/3d)%1;
@@ -65,8 +77,8 @@ abstract class ClientHubDrones extends ClientHubTelescope {
             }
             if (restored && scan>.85 && dist>1.3) {
                 double offset=py-y-.22+.65*sin(5*t);
-                v(.48,.08,0,0x7136fdfc); v(dist,offset,-.43,0x1136fdfc);
-                v(dist,offset,.43,0x1136fdfc); v(.48,.08,0,0x7136fdfc);
+                v(.515,.063,0,0x7136fdfc); v(dist,offset,-.43,0x1136fdfc);
+                v(dist,offset,.43,0x1136fdfc); v(.515,.063,0,0x7136fdfc);
                 strip(dist,offset,-.43,dist,offset,.43,.009,0x7644e9ff);
             }
             if (lane.freight) {
@@ -94,58 +106,30 @@ abstract class ClientHubDrones extends ClientHubTelescope {
         }
     }
 
-    private void body(double t,int light,boolean close) {
-        box(0,0,0,.81,.45,.69,FRAME);
-        box(-.04,.24,0,.75,.115,.63,ICE);
-        box(-.03,-.21,0,.65,.14,.58,STEEL);
-        box(.39,.052,0,.1,.29,.57,DARK);
-        box(.451,.076,0,.03,.096,.33,light);
-        box(.475,.076,0,.025,.115,.10,WHITE);
-        glow(.49,.08,0,.16,light);
+    private void body(double t,int light,boolean close,double lift) {
+        ClientHubDroneSkin.draw(this,t,light,close,lift);
+        glow(.52,.063,0,.135,light);
         for (int s=-1;s<=1;s+=2) {
-            box(0,.02,s*.412,.45,.17,.22,STEEL);
-            box(-.04,.054,s*.52,.79,.24,.24,ICE);
-            box(-.04,.055,s*.647,.57,.11,.025,FRAME);
-            box(-.04,.055,s*.665,.4,.042,.016,light);
+            // Light pipes across the visor, navigation strobes and articulated lift spars.
+            box(.39,.065,s*.194,.018,.032,.105,light);
+            box(-.419,.066,s*.176,.018,.039,.096,s==1?RED:MINT);
+            box(-.015,.009,s*.429,.66,.098,.225,STEEL);
+            box(-.015,.012,s*.53,.32,.151,.138,FRAME);
+            box(-.015,.032,s*.603,.18,.019,.019,light);
+            if (!close) continue;
+            box(-.015,.095,s*.53,.24,.016,.114,SILVER);
             for (int j=-1;j<=1;j+=2) {
-                double tx=j*.286-.04,tz=s*.52;
-                box(tx,-.126,tz,.20,.14,.225,DARK);
-                box(tx,-.208,tz,.15,.046,.16,CYAN);
-                if (close) {
-                    box(tx,-.259,tz,.11,.08+.045*sin(t*19+j+s),.12,0x783efaff);
-                    glow(tx,-.25,tz,.112,CYAN);
-                }
-            }
-            if (close) {
-                box(-.02,.302,s*.206,.66,.021,.063,light);
-                box(-.445,.1,s*.18,.067,.067,.14,s==1?RED:MINT);
+                double x=j*.25-.015,z=s*.515;
+                double jet=.035+lift*(.073+.025*sin(t*19+j+s));
+                box(x,-.171-jet*.5,z,.084,jet,.084,0x743efaff);
+                glow(x,-.182,z,.072+.058*lift,CYAN);
             }
         }
-        if (close) {
-            // Sensor bezel, heat exchanger, front fan shrouds and rear service hatch.
-            box(.459,.073,0,.036,.196,.222,STEEL);
-            box(.483,.073,0,.023,.146,.17,SEA);
-            box(.50,.073,0,.03,.105,.113,WHITE);
-            box(-.414,-.013,0,.046,.265,.47,STEEL);
-            box(-.441,-.017,0,.024,.191,.396,DARK);
-            for (int i=-2;i<=2;i++)
-                box(-.462,-.013,i*.067,.025,.157,.023,i==0?light:SILVER);
-            for (int s=-1;s<=1;s+=2) {
-                box(.344,.056,s*.52,.034,.18,.193,STEEL);
-                box(.37,.056,s*.52,.026,.13,.142,DARK);
-                box(.39,.056,s*.52,.018,.036,.102,light);
-                box(.025,.186,s*.52,.48,.034,.175,STEEL);
-                for (int j=-1;j<=1;j++) {
-                    box(.024+j*.115,.21,s*.52,.045,.02,.143,FRAME);
-                    box(-.248+j*.053,.052,s*.67,.021,.11,.015,DARK);
-                }
-                box(.35,-.143,s*.22,.19,.04,.061,SILVER);
-                box(-.21,-.064,s*.42,.084,.093,.2,DARK);
-            }
-            for (int k=-2;k<=2;k++) box(.077*k-.075,.309,0,.049,.021,.21,FRAME);
-            strip(-.25,.25,0,-.35,.49,0,.021,SILVER);
-            box(-.35,.49,0,.06,.062,.06,sin(t*6)>.4?RED:GOLD);
-        }
+        if (!close) return;
+        strip(-.25,.25,0,-.35,.49,0,.016,SILVER);
+        int beacon=sin(t*6)>.4?RED:GOLD;
+        box(-.35,.49,0,.035,.048,.035,beacon);
+        glow(-.35,.49,0,.075,beacon);
     }
 
     void crate(double x,double y,double z,double size,int accent) {

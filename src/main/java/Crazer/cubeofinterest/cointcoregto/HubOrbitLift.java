@@ -49,6 +49,12 @@ public enum HubOrbitLift {
         return py >= DECK - .05 && py <= DECK + 1.6 && dx * dx + dz * dz <= 2.75 * 2.75;
     }
 
+    public boolean nearby(Vec3 eye) {
+        return eye.distanceToSqr(x + .5, DECK + 3, Z + .5) <= 12 * 12;
+    }
+
+    public enum Guide { OPEN, STAY, BOARD }
+
     String destination(HubConfig.Settings settings) {
         return this == NORMAL ? settings.defaultGame() : settings.expert();
     }
@@ -57,11 +63,34 @@ public enum HubOrbitLift {
     static final class Ride {
         final HubOrbitLift pad;
         private int elapsed;
+        private boolean reading;
 
         Ride(HubOrbitLift pad) { this.pad = pad; }
-        boolean depart() { return elapsed < DURATION && ++elapsed == DURATION; }
-        boolean active() { return elapsed < DURATION; }
-        void reject() { elapsed = DURATION; }
+        boolean depart() { return active() && ++elapsed == DURATION; }
+        boolean active() { return !reading && elapsed < DURATION; }
+        void inspect() { reading = true; elapsed = 0; }
+        void reject() { reading = false; elapsed = DURATION; }
+    }
+
+    // Reading about a planet can interrupt boarding, including when momentum carries the player
+    // onto the pad after clicking. A request can only re-arm the ordinary server-side checks.
+    static void guide(ServerPlayer player, HubOrbitLift pad, Guide action) {
+        if (!station(player.level()) || !player.isAlive() || player.isPassenger() || player.isSpectator()
+                || !pad.nearby(player.getEyePosition()) || !pad.installed(player.level())) return;
+        Ride ride = RIDES.get(player);
+        if (action == Guide.OPEN) {
+            if (ClusterTransferGuard.isLocked(player)) return;
+            if (ride == null || ride.pad != pad) {
+                ride = new Ride(pad);
+                RIDES.put(player, ride);
+            } else if (ride.active()) {
+                HubNetwork.lift(player, pad, DURATION, false);
+            }
+            ride.inspect();
+        } else if (ride != null && ride.pad == pad && ride.reading) {
+            if (action == Guide.STAY && pad.inside(player.getX(), player.getY(), player.getZ())) ride.reject();
+            else RIDES.remove(player);
+        }
     }
 
     static boolean rescue(double y, boolean flying, boolean spectator) {
@@ -110,12 +139,14 @@ public enum HubOrbitLift {
             return;
         }
         HubOrbitLift pad = player.getX() < 0 ? NORMAL : EXPERT;
+        Ride ride = RIDES.get(player);
+        if (ride != null && ride.reading && ride.pad == pad && !player.isSpectator() && !player.isPassenger()
+                && pad.nearby(player.getEyePosition()) && pad.installed(level)) return;
         if (player.isSpectator() || player.isPassenger() || !pad.inside(player.getX(), player.getY(), player.getZ())
                 || !pad.installed(level)) {
             cancel(player, true);
             return;
         }
-        Ride ride = RIDES.get(player);
         if (ClusterTransferGuard.isLocked(player)) {
             // A transfer can time out. Keep the pad disarmed until the passenger steps off.
             if (ride == null || ride.pad != pad) {

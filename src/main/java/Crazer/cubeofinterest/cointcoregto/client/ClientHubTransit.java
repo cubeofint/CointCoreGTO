@@ -7,6 +7,7 @@ import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.HubRailLine;
 import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -33,7 +34,9 @@ import org.joml.Quaternionf;
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,value=Dist.CLIENT)
 public final class ClientHubTransit extends ClientHubTransitArt {
     private static ClientHubTransit art;
+    private static final ResourceLocation DRONE=ResourceLocation.tryParse("cointcoregto:textures/horizon/maintenance.png");
     private final BufferBuilder hull=new BufferBuilder(524288), glass=new BufferBuilder(131072);
+    private final BufferBuilder plating=new BufferBuilder(131072);
     private final MultiBufferSource.BufferSource text=MultiBufferSource.immediate(new BufferBuilder(16384));
     private final Matrix4f view=new Matrix4f();
     private final Quaternionf rotation=new Quaternionf();
@@ -97,6 +100,18 @@ public final class ClientHubTransit extends ClientHubTransitArt {
             RenderSystem.disableBlend();
             RenderSystem.depthMask(true);
             BufferUploader.drawWithShader(hull.end());
+            if (plating.building()) {
+                var panels=plating.end();
+                int texture=RenderSystem.getShaderTexture(0);
+                try {
+                    RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+                    RenderSystem.setShaderTexture(0,DRONE);
+                    BufferUploader.drawWithShader(panels);
+                } finally {
+                    RenderSystem.setShaderTexture(0,texture);
+                    RenderSystem.setShader(GameRenderer::getPositionColorShader);
+                }
+            }
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.depthMask(false);
@@ -114,6 +129,12 @@ public final class ClientHubTransit extends ClientHubTransitArt {
 
     @Override void vertex(float x,float y,float z,int color) {
         (color>>>24==255?hull:glass).vertex(view,x,y,z).color(color).endVertex();
+    }
+
+    @Override void skinVertex(float x,float y,float z,int tint,float u,float v) {
+        // All visible drones share a single opaque batch. No texture switch at distant stops.
+        if (!plating.building()) plating.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR_TEX);
+        plating.vertex(view,x,y,z).color(tint).uv(u,v).endVertex();
     }
 
     @Override boolean visible(double x,double y,double z,double s) {

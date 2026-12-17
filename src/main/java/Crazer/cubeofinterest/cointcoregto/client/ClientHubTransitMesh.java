@@ -11,6 +11,7 @@ abstract class ClientHubTransitMesh {
     double eyeX,eyeY,eyeZ;
 
     abstract void vertex(float x,float y,float z,int argb);
+    void skinVertex(float x,float y,float z,int argb,float u,float v) { vertex(x,y,z,argb); }
     abstract boolean visible(double x,double y,double z,double size);
     abstract void sign(double x,double y,double z,int stop,int wait);
 
@@ -33,6 +34,11 @@ abstract class ClientHubTransitMesh {
     void v(double x,double y,double z,int color) {
         vertex((float)(ox+c*x+s*z),(float)(oy+scale*y),(float)(oz-s*x+c*z),
                 color>>>24==0 ? 0xff000000|color : color);
+    }
+
+    final void skin(double x,double y,double z,int tint,double u,double v) {
+        skinVertex((float)(ox+c*x+s*z),(float)(oy+scale*y),(float)(oz-s*x+c*z),
+                0xff000000 | tint,(float)u,(float)v);
     }
 
     static int shade(int rgb,int n) {

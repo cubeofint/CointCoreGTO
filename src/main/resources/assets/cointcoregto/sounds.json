@@ -2,6 +2,14 @@
   "horizon_ambient": {
     "sounds": [{ "name": "cointcoregto:horizon_ambient", "volume": 0.45 }]
   },
+  "horizon_door_close": {
+    "subtitle": "subtitles.cointcoregto.horizon_door_close",
+    "sounds": ["cointcoregto:horizon_door_close"]
+  },
+  "horizon_door_open": {
+    "subtitle": "subtitles.cointcoregto.horizon_door_open",
+    "sounds": ["cointcoregto:horizon_door_open"]
+  },
   "zenith_lock": {
     "subtitle": "subtitles.cointcoregto.zenith_lock",
     "sounds": ["cointcoregto:zenith_lock"]

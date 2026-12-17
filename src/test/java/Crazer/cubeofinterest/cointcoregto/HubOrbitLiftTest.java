@@ -44,6 +44,17 @@ class HubOrbitLiftTest {
                 settings,null,EXPERT.destination(settings),"amber",true)));
     }
 
+    @Test void openingTheGuideDisarmsEvenTheLastTickOfDeparture() {
+        var ride = new Ride(EXPERT);
+        for (int i=1;i<DURATION;i++) assertFalse(ride.depart());
+        ride.inspect();
+        assertFalse(ride.active());
+        for (int i=0;i<200;i++) assertFalse(ride.depart());
+        ride.reject();
+        assertFalse(ride.active());
+        assertFalse(ride.depart());
+    }
+
     @Test void fallRecoveryKeepsTheLowerDeckAndInspectionAccessible() {
         assertFalse(rescue(112,false,false));
         assertFalse(rescue(104,false,false));
