@@ -155,6 +155,7 @@ final class HubResonance {
         lastSentOpen=charging || open;
         var rules=options==null?DEFAULT:options.rules();
         for (var player:r.server.getPlayerList().getPlayers()) {
+            if (world.trial(player)!=null) continue;
             var miner=recent.get(player.getUUID());
             HubResonanceNetwork.send(player,new HubResonanceNetwork.State(world.center(),world.facing(),charging,open,
                     w.left(clock),active,rules.factor(active),rules.next(active),i<0?0:p.total(0,i),i<0?0:p.rows.get(i).normal(),
@@ -162,6 +163,8 @@ final class HubResonance {
         }
     }
     private boolean charging,open,lastSentOpen;
+
+    HubResonanceRules rules() { return options==null ? DEFAULT : options.rules(); }
 
     private void announce(String text) {
         r.server.getPlayerList().broadcastSystemMessage(Component.literal("Резонанс Умбры · "+text+"  ")
@@ -187,7 +190,7 @@ final class HubResonance {
     }
 
     void mine(ServerPlayer user,HubResonanceRhythm.Score score,Consumer<Hit> done) {
-        if (world==null || !world.inside(user) || !available() || !score.success()) { done.accept(null);return; }
+        if (world==null || world.trial(user)!=null || !world.inside(user) || !available() || !score.success()) { done.accept(null);return; }
         var p=r.progress();
         int i=p.resonanceIndex();
         long clock=now();
@@ -281,6 +284,17 @@ final class HubResonance {
                 .executes(c->reply(c.getSource(),service(c.getSource()).status()))
                 .then(Commands.literal("status").executes(c->reply(c.getSource(),service(c.getSource()).status())))
                 .then(Commands.literal("repair").executes(c->reply(c.getSource(),service(c.getSource()).r.gate.status())))
+                .then(Commands.literal("test").requires(s -> s.hasPermission(3) && s.getEntity() instanceof ServerPlayer player
+                        && player.hasPermissions(3) && service(s).world!=null)
+                        .executes(c->trial(c.getSource(),"status",0))
+                        .then(Commands.literal("start").executes(c->trial(c.getSource(),"start",30))
+                                .then(Commands.argument("minutes",IntegerArgumentType.integer(1,120))
+                                        .executes(c->trial(c.getSource(),"start",IntegerArgumentType.getInteger(c,"minutes")))))
+                        .then(Commands.literal("stop").executes(c->trial(c.getSource(),"stop",0)))
+                        .then(Commands.literal("reset").executes(c->trial(c.getSource(),"reset",0)))
+                        .then(Commands.literal("level")
+                                .then(Commands.argument("level",IntegerArgumentType.integer(1,HubResonanceRhythm.LEVELS.size()))
+                                        .executes(c->trial(c.getSource(),"level",IntegerArgumentType.getInteger(c,"level"))))))
                 .then(Commands.literal("warp").requires(s->s.getEntity() instanceof ServerPlayer && service(s).world!=null)
                         .executes(c->reply(c.getSource(),service(c.getSource()).world.warp(c.getSource().getPlayerOrException()))))
                 .then(Commands.literal("music").requires(s->HubReactorCommands.admin(s) && service(s).world!=null)
@@ -325,6 +339,10 @@ final class HubResonance {
                     r.resonance.world.leave(p);return 1;
                 })));
     }
+    private static int trial(CommandSourceStack s,String action,int value) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        return reply(s,service(s).world.test(s.getPlayerOrException(),action,value));
+    }
+
     private static int control(CommandSourceStack s,int minutes) {
         var svc=service(s);
         var p=svc.r.progress();

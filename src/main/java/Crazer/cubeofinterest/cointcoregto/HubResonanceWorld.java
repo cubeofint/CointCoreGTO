@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.Util;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
@@ -50,6 +51,7 @@ public final class HubResonanceWorld {
     private boolean prepared;
     private final HubResonanceWorldSite site;
     private final Set<ServerPlayer> visitors = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final IdentityHashMap<ServerPlayer, HubResonanceTrial> trials = new IdentityHashMap<>();
     private boolean charging, open;
     private long nextAttempt;
 
@@ -71,12 +73,68 @@ public final class HubResonanceWorld {
     }
 
     String remove() {
-        if (open || !visitors.isEmpty()) return "Дождитесь закрытия врат и выхода участников.";
+        if (open || !visitors.isEmpty() || !trials.isEmpty()) return "Дождитесь закрытия врат и выхода участников.";
         return site.remove(reactor);
     }
 
+    HubResonanceTrial trial(ServerPlayer player) { return trials.get(player); }
+
+    private boolean admits(ServerPlayer player) {
+        var test=trial(player);
+        return test==null ? open : test.valid(Util.getMillis(),player.hasPermissions(3),open || charging);
+    }
+
+    String test(ServerPlayer p,String action,int value) {
+        if (!p.hasPermissions(3) || p instanceof FakePlayer) return "Нужны права оператора хаба.";
+        var test=trial(p);
+        if (action.equals("start") && test==null) {
+            if (p.serverLevel()!=reactor.server.overworld() || p.isSpectator() || !p.isAlive())
+                return "Начните тест на палубе станции вне режима наблюдателя.";
+            if (!ready()) return "Нужны установленные врата и загруженное измерение Умбры.";
+            if (open || charging) return "Дождитесь окончания общего сеанса Умбры.";
+            if (!HubResonanceNetwork.supported(p.connection.connection)) return "Обновите клиент CointCoreGTO.";
+            if (mining.pending(p)) return "Дождитесь ответа кузницы.";
+            test=new HubResonanceTrial(Util.getMillis(),value);
+            trials.put(p,test);
+            privateState(p,test);
+            return "Тест Умбры · "+value+" мин. · Только для вас, без зачёта. /resonance warp · Нужен свободный слот на панели.";
+        }
+        if (test==null) return "Личный тест выключен. /resonance test start 30";
+        if (action.equals("stop")) {
+            stopTest(p);
+            return "Тест Умбры завершён. Временный прогресс удалён.";
+        }
+        if (!admits(p)) return "Сеанс завершён.";
+        if (action.equals("level") || action.equals("reset")) {
+            if (action.equals("reset")) test.reset(); else test.level(value);
+            mining.updateTrial(p,test);
+            privateState(p,test);
+        }
+        var tool=test.tool();
+        return "Тест Умбры · "+((test.left(Util.getMillis())+999)/1000)+" с · "+
+                (tool.forged()?"Камертон ур. "+tool.level():"Учебная кирка")+" · Опыт "+tool.xp()+
+                " · Осколки "+tool.shards()+" · Кристаллы "+test.crystals()+" (без зачёта)";
+    }
+
+    private void privateState(ServerPlayer p, HubResonanceTrial test) {
+        var rules=reactor.resonance.rules();
+        var tool=test.tool();
+        int goal=tool.forged()?HubResonanceRhythm.LEVELS.get(HubResonanceRhythm.LEVELS.size()-1):HubResonanceRhythm.COST;
+        HubResonanceNetwork.send(p,new HubResonanceNetwork.State(center(),facing(),false,true,
+                test.left(Util.getMillis()),1,rules.factor(1),rules.next(1),
+                Math.min(goal,tool.forged()?tool.xp():tool.shards()),goal,test.crystals(),
+                tool.forged()?"Тест · Опыт":"Тест · Осколки"));
+    }
+
+    private void stopTest(ServerPlayer p) {
+        if (visitors.contains(p)) leave(p);
+        trials.remove(p);
+        HubResonanceNetwork.send(p,new HubResonanceNetwork.State(center(),facing(),false,false,
+                0,0,10,0,0,0,0,""));
+    }
+
     boolean inside(ServerPlayer player) {
-        return open && player.isAlive() && !player.isSpectator() && visitors.contains(player)
+        return admits(player) && player.isAlive() && !player.isSpectator() && visitors.contains(player)
                 && player.serverLevel() == reactor.server.getLevel(UMBRA) && ISLAND.contains(player.position());
     }
 
@@ -92,10 +150,18 @@ public final class HubResonanceWorld {
         }
         this.open = open;
         this.charging = charging;
-        if (!open && !visitors.isEmpty()) for (var player : List.copyOf(visitors)) leave(player);
-        if (!open) prepared=false;
+        if (!trials.isEmpty()) for (var player : List.copyOf(trials.keySet())) {
+            if (!ready() || !admits(player) || !player.isAlive() || player.isSpectator()) {
+                stopTest(player);
+                player.sendSystemMessage(Component.literal("Личный тест Умбры завершён. Временный прогресс удалён."));
+            } else if (reactor.clock()%20==0) privateState(player,trial(player));
+        }
+        if (!open && !visitors.isEmpty()) for (var player : List.copyOf(visitors)) {
+            if (!admits(player)) leave(player);
+        }
+        if (!open && trials.isEmpty()) prepared=false;
         mining.tick(); // Advance the shared soundtrack even between openings.
-        if (!open && !charging) return;
+        if (!open && !charging && trials.isEmpty()) return;
         long tick = reactor.clock();
         if (open && !visitors.isEmpty() && tick % 10 == 0) {
             umbra.sendParticles(ParticleTypes.REVERSE_PORTAL, EXIT.getX() + .5, EXIT.getY() + 1, EXIT.getZ() + .5,
@@ -103,7 +169,7 @@ public final class HubResonanceWorld {
         }
         if (!hub.hasChunkAt(center())) return;
         var across = facing().getClockWise();
-        if (tick % 4 == 0) {
+        if ((open || charging) && tick % 4 == 0) {
             double angle = tick * .055;
             for (int i = 0; i < 4; i++, angle += Math.PI / 2) {
                 double offset = Math.cos(angle) * 7.5;
@@ -112,12 +178,12 @@ public final class HubResonanceWorld {
                         center().getZ() + .5 + across.getStepZ() * offset, 3, .15, .16, .15, .04);
             }
         }
-        if (!open || tick < nextAttempt) return;
+        if ((!open && trials.isEmpty()) || tick < nextAttempt) return;
         var box = new AABB(center().above(5)).expandTowards(0, 14, 0)
                 .inflate(across.getStepX() == 0 ? .4 : 7, 0, across.getStepZ() == 0 ? .4 : 7);
         // Query the loaded aperture only. A successful transfer removes the player from hub.players().
         for (var player : hub.getEntitiesOfClass(ServerPlayer.class, box)) {
-            if (player instanceof FakePlayer || player.isSpectator() || !player.isAlive() || player.isSleeping()
+            if (!admits(player) || player instanceof FakePlayer || player.isSpectator() || !player.isAlive() || player.isSleeping()
                     || player.isPassenger() || player.isVehicle() || player.isOnPortalCooldown()) continue;
             double x = across.getStepX() == 0 ? player.getZ() - center().getZ() - .5 : player.getX() - center().getX() - .5;
             double y = player.getBoundingBox().getCenter().y - center().getY() - 12.4;
@@ -225,7 +291,7 @@ public final class HubResonanceWorld {
         var world = get(player.serverLevel());
         if (world == null) return false;
         if (world.inside(player)) return true;
-        if (world.open && world.visitors.contains(player) && !player.isSpectator() && safe(player.serverLevel(), LANDING)
+        if (world.admits(player) && world.visitors.contains(player) && !player.isSpectator() && safe(player.serverLevel(), LANDING)
                 && transfer(player, player.serverLevel(), LANDING, 180)) return true;
         world.leave(player);
         return true;
@@ -234,7 +300,7 @@ public final class HubResonanceWorld {
     @SubscribeEvent public static void travel(EntityTravelToDimensionEvent event) {
         if (event.getDimension() != UMBRA || !(event.getEntity() instanceof ServerPlayer player)) return;
         var world = get(player.serverLevel());
-        if (world != null && (!world.open || !world.visitors.contains(player))) event.setCanceled(true);
+        if (world != null && (!world.admits(player) || !world.visitors.contains(player))) event.setCanceled(true);
     }
 
     @SubscribeEvent public static void drops(net.minecraftforge.event.entity.living.LivingDropsEvent event) {
@@ -249,7 +315,7 @@ public final class HubResonanceWorld {
     @SubscribeEvent public static void disconnect(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             var world = get(player.serverLevel());
-            if (world != null) { world.visitors.remove(player);world.mining.leave(player); }
+            if (world != null) { world.trials.remove(player); world.visitors.remove(player);world.mining.leave(player); }
         }
     }
 
