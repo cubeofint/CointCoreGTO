@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.HubReactorDispatchNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.Cargo;
 import Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.Panel;
@@ -49,6 +50,7 @@ public final class ClientHubLogistics extends Screen {
     private int x,y,w,h,mapW,mapH,table,stride,visible;
     private long selected,received;
     private boolean buildSupported,historySupported,zenithSupported;
+    private boolean localChart;
     private Page page=FREIGHT;
     private List<ClientLogisticsTabs.Slot> tabs=List.of();
     private final ClientLogisticsBuild construction=new ClientLogisticsBuild();
@@ -114,6 +116,12 @@ public final class ClientHubLogistics extends Screen {
     }
 
     void showZenith() { select(ZENITH); }
+    static void openNavigation() {
+        var chart=new ClientHubLogistics(null,ClientHub.connection(),UUID.randomUUID());
+        chart.localChart=true;
+        chart.page=STATION;
+        Minecraft.getInstance().setScreen(chart);
+    }
     void showBuild(boolean enabled) { select(enabled ? BUILD : FREIGHT); }
 
     private void select(Page next) {
@@ -162,6 +170,10 @@ public final class ClientHubLogistics extends Screen {
         visible=Math.max(1,available/21);
         stride=available/visible;
         scroll(0);
+        if (localChart) {
+            construction.layout(x,y,w,h);
+            return;
+        }
         buildSupported=HubReactorBuildNetwork.supported(connection);
         historySupported=buildSupported && HubReactorReplayNetwork.supported(connection);
         zenithSupported=buildSupported && HubReactorZenithNetwork.supported(connection);
@@ -185,6 +197,10 @@ public final class ClientHubLogistics extends Screen {
         } else Minecraft.getInstance().setScreen(parent);
     }
     @Override public void tick() {
+        if (localChart) {
+            if (!HubOrbitLift.station(Minecraft.getInstance().level)) onClose();
+            return;
+        }
         if (ClientHub.connection()!=connection || !connection.isConnected()) {
             Minecraft.getInstance().setScreen(null);
             return;
@@ -338,6 +354,11 @@ public final class ClientHubLogistics extends Screen {
         box(g,x+1,y+1,w-2,h-2,DARK);
         button(g,x+8,y+6,21,21,"‹",PAPER,inside(mx,my,x+8,y+6,21,21));
         button(g,x+w-29,y+6,21,21,"×",PAPER,inside(mx,my,x+w-29,y+6,21,21));
+        if (localChart) {
+            text(g,"Навигация по станции",x+37,y+12,w-74,PAPER,0,true);
+            construction.renderStation(this,g,mx,my,now);
+            return;
+        }
         String status=stale?"Нет обновлений":panel==null?"Соединение":live?"Хаб на связи":"Нет связи с хабом";
         int tabEnd=x;
         if (buildSupported) {

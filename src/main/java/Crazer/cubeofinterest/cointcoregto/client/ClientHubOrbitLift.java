@@ -68,6 +68,10 @@ public final class ClientHubOrbitLift {
             ClientHubDeckLight.render(mc.level, eye, event.getPartialTick(), pose, buffers);
         }
         float fraction = progress(mc, event.getPartialTick());
+        if (flight == null && ClientHubNavigation.visible(mc)) {
+            if (buffers == null) buffers = MultiBufferSource.immediate(new BufferBuilder(131072));
+            ClientHubNavigation.render(eye, event.getPartialTick(), pose, buffers);
+        }
         float time = (mc.level.getGameTime() % 72000 + event.getPartialTick()) / 20f;
         for (HubOrbitLift pad : PADS) {
             double x = pad.x + .5, z = Z + .5;
@@ -101,6 +105,7 @@ public final class ClientHubOrbitLift {
         var g = event.getGuiGraphics();
         int mid = g.guiWidth() / 2;
         if (flight == null) {
+            ClientHubNavigation.overlay(mc, g);
             var pad = mc.player.getX() < 0 ? NORMAL : EXPERT;
             double d = mc.player.distanceToSqr(pad.x + .5, DECK, Z + .5);
             boolean cancelled = net.minecraft.Util.getMillis() < cancelledUntil;

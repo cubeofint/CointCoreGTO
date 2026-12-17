@@ -124,6 +124,32 @@ final class ClientLogisticsStationMap {
             ring((power.launch()-13000)/16f,6,0xa0e3ffff,0,1);
     }
 
+    void route(ClientHubRoute.Path path,int start,ClientHubRoute.Target selected,long now) {
+        int color=0xff000000|selected.color;
+        if (path!=null) {
+            double pulse=path.at(start)+(now%3800)/3800.0*path.remaining(start);
+            for (int i=start;i<path.last();) {
+                int j=i+1;
+                while (j<path.last() && path.x(j+1)-path.x(j)==path.x(i+1)-path.x(i)
+                        && path.z(j+1)-path.z(j)==path.z(i+1)-path.z(i)) j++;
+                float a=x+scale*path.x(i),b=y+scale*path.z(i);
+                float c=x+scale*path.x(j),d=y+scale*path.z(j);
+                art.line(a,b,c,d,3,INK);
+                art.line(a,b,c,d,1.5f,color);
+                if (pulse>=path.at(i) && pulse<path.at(j)) {
+                    float k=(float)((pulse-path.at(i))/(path.at(j)-path.at(i)));
+                    float cx=a+(c-a)*k,cy=b+(d-b)*k;
+                    art.glow(cx,cy,7,7,color);
+                    art.ring(cx,cy,1.7f,1.7f,1.7f,0,WHITE,0,1);
+                }
+                i=j;
+            }
+        }
+        float u=x+scale*selected.x,v=y+scale*selected.z;
+        art.glow(u,v,14,14,0xbf000000|selected.color);
+        art.ring(u,v,5,5,1.5f,0,0xff000000|selected.color,0,1);
+    }
+
     void player(int px,int py,float yaw) {
         float dx=(float)-sin(toRadians(yaw)),dy=(float)cos(toRadians(yaw));
         art.glow(px,py,10,10,0xdf51a8ff);

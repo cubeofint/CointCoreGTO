@@ -3,7 +3,8 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import static java.lang.Math.*;
 
 /** The schematic is north-up. Station block (0,0) is at the centre of the reactor. */
-record ClientLogisticsStationLayout(int x,int y,int width,int height) {
+record ClientLogisticsStationLayout(int x,int y,int width,int height,boolean navigation) {
+    ClientLogisticsStationLayout(int x,int y,int width,int height) { this(x,y,width,height,false); }
     private static final int[] X={0,0,-97,109,178,-109,0,124,0,0};
     private static final int[] Z={0,123,0,109,0,-109,-145,-195,231,0};
 
@@ -11,8 +12,16 @@ record ClientLogisticsStationLayout(int x,int y,int width,int height) {
     int mapWidth() { return width-side()-8; }
     int right() { return x+mapWidth()+8; }
     int cx() { return x+mapWidth()/2; }
-    int cy() { return y+height/2; }
-    int radius() { return min(mapWidth()/2-12,height/2-26); }
+    int mapHeight() { return height-(navigation?23:0); }
+    int cy() { return y+mapHeight()/2; }
+    int radius() { return min(mapWidth()/2-12,mapHeight()/2-26); }
+    int navTop() { return y+height-20; }
+    int navHit(double mx,double my,boolean multiple) {
+        if (!navigation || mx<x || mx>=x+mapWidth() || my<navTop() || my>=navTop()+20) return 0;
+        if (multiple && mx<x+22) return -1;
+        if (multiple && mx>=x+mapWidth()-22) return 1;
+        return 2;
+    }
     int u(double x) { return cx()+(int)round(x*radius()/250); }
     int v(double z) { return cy()+(int)round(z*radius()/250); }
     int markerX(int id) { return u(X[id]); }
@@ -40,7 +49,7 @@ record ClientLogisticsStationLayout(int x,int y,int width,int height) {
             if (list()) return 1+(int)(my-listTop())/row();
             for (int i=1;i<=9;i++) if (mx<cell(i)) return i;
         }
-        if (mx>=x+mapWidth()) return 0;
+        if (mx>=x+mapWidth() || my>=y+mapHeight()) return 0;
         // At the minimum GUI scale adjacent label edges can touch. Prefer the nearest drawn centre.
         int tag=0;
         double nearest=Double.MAX_VALUE;
