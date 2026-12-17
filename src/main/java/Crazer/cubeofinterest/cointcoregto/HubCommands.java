@@ -15,6 +15,7 @@ public final class HubCommands {
 
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
+        HubMonorail.register(event);
         event.getDispatcher().register(Commands.literal("hub")
                 .requires(source -> source.getEntity() instanceof ServerPlayer && HubService.enabled(source.getServer()))
                 .executes(context -> HubService.go(context.getSource().getPlayerOrException(), "")));

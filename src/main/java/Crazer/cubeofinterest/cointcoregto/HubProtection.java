@@ -120,6 +120,7 @@ public final class HubProtection {
         // Correct positions before that snapshot is taken.
         for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
             if (lobby && player.isAlive()) enforceHubBounds(player);
+            HubMonorail.tick(player);
             HubOrbitLift.tick(player, lobby);
         }
     }
@@ -129,12 +130,14 @@ public final class HubProtection {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         player.getPersistentData().remove(EVENT_COMFORT);
         HubEvents.forget(player);
+        HubMonorail.finish(player, false);
         HubOrbitLift.forget(player);
         updateComfort(player, false);
         player.getPersistentData().remove(DISABLED_COMFORT);
     }
 
     private static void arrive(ServerPlayer player) {
+        HubMonorail.recover(player);
         if (HubService.isLobby(player.server)) {
             if (HubConfig.spawnOnJoin() && guest(player)) toSpawn(player, player.server.overworld());
             else enforceHubBounds(player);

@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubRailLine;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -31,10 +32,21 @@ final class ClientHubRoute {
         RING_W(7,"Кольцо · З",-233,0),
         RING_E(7,"Кольцо · В",233,0),
         OBSERVATORY(8,"Обсерватория",0,231),
-        REACTOR(9,"Реактор",0,32);
+        REACTOR(9,"Реактор",0,32),
+        RAIL_S(1,"Монорельс · Ю",0),
+        RAIL_SE(3,"Монорельс · ЮВ",1),
+        RAIL_E(4,"Монорельс · В",2),
+        RAIL_NE(5,"Монорельс · СВ",3),
+        RAIL_N(6,"Монорельс · С",4),
+        RAIL_NW(5,"Монорельс · СЗ",5),
+        RAIL_W(4,"Монорельс · З",6),
+        RAIL_SW(3,"Монорельс · ЮЗ",7);
 
         final int sector,x,z,color;
         final String title;
+        Target(int sector,String title,int stop) {
+            this(sector,title,HubRailLine.X(stop),HubRailLine.Z(stop),0x51f3b4);
+        }
         Target(int sector,String title,int x,int z) { this(sector,title,x,z,BLUE); }
         Target(int sector,String title,int x,int z,int color) {
             this.sector=sector;
