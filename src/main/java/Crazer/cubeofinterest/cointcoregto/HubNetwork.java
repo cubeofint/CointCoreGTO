@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubDeckLight;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHubPower;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubTab;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubCosmetics;
 import Crazer.cubeofinterest.cointcoregto.worldtravel.WorldTravelNetwork;
@@ -55,6 +56,9 @@ public final class HubNetwork {
     private static final SimpleChannel DECK_LIGHT = NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID + ":hub_deck_light"), () -> VERSION,
             HubNetwork::accepts, HubNetwork::accepts);
+    private static final SimpleChannel POWER = NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID + ":orbit_power"), () -> VERSION,
+            HubNetwork::accepts, HubNetwork::accepts);
     private static final Set<Connection> PENDING = ConcurrentHashMap.newKeySet();
     public static final int HISTORY_PAGE_SIZE = 12;
 
@@ -80,6 +84,9 @@ public final class HubNetwork {
     @SubscribeEvent
     public static void setup(FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
+            POWER.registerMessage(0, HubOrbitPower.class, HubOrbitPower::encode, HubOrbitPower::decode,
+                    (state, context) -> client(context, c -> ClientHubPower.receive(c, state)),
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             DECK_LIGHT.registerMessage(0, DeckPulse.class, (pulse, buf) -> {}, buf -> new DeckPulse(),
                     (pulse, context) -> client(context, ClientHubDeckLight::receive),
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
@@ -139,6 +146,13 @@ public final class HubNetwork {
     }
 
     private record DeckPulse() {}
+
+    static void power(ServerPlayer player, HubOrbitPower state) {
+        if (player.connection == null) return;
+        var connection = player.connection.connection;
+        if (connection.isConnected() && POWER.isRemotePresent(connection))
+            POWER.send(PacketDistributor.PLAYER.with(() -> player), state);
+    }
 
     static void deckPulse(ServerPlayer player) {
         if (player.connection == null || !HubOrbitLift.station(player.level())) return;

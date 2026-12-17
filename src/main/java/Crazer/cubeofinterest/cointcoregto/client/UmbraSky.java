@@ -34,6 +34,10 @@ public final class UmbraSky extends DimensionSpecialEffects {
     }
 
     @Override public Vec3 getBrightnessDependentFogColor(Vec3 color, float sun) { return fog; }
+    @Override public void adjustLightmapColors(ClientLevel level, float partialTicks, float skyDarken,
+                                               float flicker, float skyLight, int x, int y, org.joml.Vector3f colors) {
+        if (Crazer.cubeofinterest.cointcoregto.HubOrbitLift.station(level)) ClientHubPower.adjust(x,colors);
+    }
     @Override public boolean isFoggyAt(int x,int z) { return false; }
     @Override public float[] getSunriseColor(float time,float partial) { return null; }
 

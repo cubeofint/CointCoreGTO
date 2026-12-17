@@ -55,6 +55,7 @@ final class HubReactorWorldSite extends SavedData {
     private long nextWork;
     private String issue="", obstruction="";
     private State last=State.HIDDEN;
+    private HubOrbitPower lighting = HubOrbitPower.OFFLINE;
     private final Map<String,BlockState> palette=new HashMap<>();
     private record Permit(UUID token, UUID run, BlockPos center, int turns, boolean bound, long expires) {
         boolean accepts(Request req, UUID current, boolean mounted, long tick) {
@@ -417,7 +418,28 @@ final class HubReactorWorldSite extends SavedData {
 
     void tick(HubReactor service,boolean changing) {
         updateSite(service,changing);
+        if (service.clock()%10==0 && service.fresh() && !changing) updatePower(service);
         history.tick(this,service,changing);
+    }
+
+    private void updatePower(HubReactor service) {
+        var level = service.server.overworld();
+        if (!HubOrbitLift.station(level)) return;
+        var plan = reactor(service.progress(), run);
+        var next = HubOrbitPower.OFFLINE;
+        if (plan != null && !incompatible && paletteChecked) {
+            int launch = -1;
+            if (!removing && last.built()) {
+                if (localIgnition >= 0)
+                    launch = (int)Math.min(HubReactorLaunch.DURATION, (service.clock()-localIgnition)*50);
+                else launch = plan.launch == null ? HubReactorLaunch.DURATION : Math.max(-1, plan.launch.position());
+            }
+            next = HubOrbitPower.installed(shell, owned, launch);
+        }
+        // A small heartbeat also covers logins, respawns and returns from Umbra.
+        if (next.equals(lighting) && (next.circuits()<0 || service.clock()%40!=0)) return;
+        lighting = next;
+        for (var player : level.players()) HubNetwork.power(player, next);
     }
 
     private void updateSite(HubReactor service,boolean changing) {

@@ -36,8 +36,16 @@ public final class ClientHubDeckLight {
     private ClientHubDeckLight() {}
 
     public static void receive(Connection sender) {
-        if (sender != null && sender == ClientHub.connection()) start(Minecraft.getInstance().level);
+        if (sender != null && sender == ClientHub.connection() && !ClientHubPower.frame().active())
+            start(Minecraft.getInstance().level);
     }
+
+    static void ignition(ClientLevel level, int elapsed) {
+        start(level);
+        start -= elapsed/50;
+    }
+
+    static void cancel() { clear(); }
 
     @SubscribeEvent
     public static void commands(RegisterClientCommandsEvent event) {

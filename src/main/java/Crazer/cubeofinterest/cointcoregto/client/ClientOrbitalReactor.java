@@ -10,9 +10,9 @@ import java.util.List;
  * The camera matches the station bake (yaw -11°, elevation 23°, 590 blocks across). */
 final class ClientOrbitalReactor {
     static final int LEFT = 560, TOP = 168, WIDTH = 160, HEIGHT = 192;
-    private static final double SCALE = 1280.0 / 590;
-    private static final double S = Math.sin(Math.toRadians(-11)), C = Math.cos(Math.toRadians(-11));
-    private static final double UP = Math.sin(Math.toRadians(23)), LEVEL = Math.cos(Math.toRadians(23));
+    static final double SCALE = 1280.0 / 590;
+    static final double S = Math.sin(Math.toRadians(-11)), C = Math.cos(Math.toRadians(-11));
+    static final double UP = Math.sin(Math.toRadians(23)), LEVEL = Math.cos(Math.toRadians(23));
     private static final double EX = S * LEVEL, EY = UP, EZ = C * LEVEL;
     private final ClientLogisticsReactorMesh mesh;
     private final int[] pixels = new int[WIDTH * HEIGHT];
@@ -21,7 +21,8 @@ final class ClientOrbitalReactor {
         mesh = new ClientLogisticsReactorMesh(parts);
     }
 
-    static double x(Part p) { return 640 + (C * p.x() - S * p.z()) * SCALE; }
+    static double x(Part p) { return x(p.x(),p.z()); }
+    static double x(int x,int z) { return 640 + (C * x - S * z) * SCALE; }
     static double y(Part p) { return y(p.x(), p.y(), p.z()); }
     static double y(int x, int y, int z) {
         // The pad floor is at Y=0, so block centres start one and a half blocks above the origin.

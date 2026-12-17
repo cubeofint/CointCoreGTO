@@ -23,7 +23,10 @@ final class HubReactorOrbit {
             // Clear the previous season even for players currently visiting another dimension.
             if (last != null) {
                 for (var player : core.server.getPlayerList().getPlayers()) {
-                    if (HubReactorBuildNetwork.supportsSky(player)) HubReactorBuildNetwork.sendSky(player, null);
+                    if (HubReactorBuildNetwork.supportsSky(player)) {
+                        HubReactorBuildNetwork.sendSky(player, null);
+                        HubNetwork.power(player, HubOrbitPower.OFFLINE);
+                    }
                 }
             }
             run = current;
@@ -52,9 +55,13 @@ final class HubReactorOrbit {
         };
         if (changed(last, view)) delivered.clear();
         last = view;
+        HubOrbitPower power = null;
         for (var player : core.server.overworld().players()) {
-            if (HubReactorBuildNetwork.supportsSky(player) && delivered.add(player.connection.connection))
+            if (HubReactorBuildNetwork.supportsSky(player) && delivered.add(player.connection.connection)) {
                 HubReactorBuildNetwork.sendSky(player, view);
+                if (power == null) power = HubOrbitPower.orbit(view, core.progress().find(run));
+                HubNetwork.power(player, power);
+            }
         }
     }
 }

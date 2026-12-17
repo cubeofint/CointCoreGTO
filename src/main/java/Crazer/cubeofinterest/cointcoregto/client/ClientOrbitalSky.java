@@ -117,17 +117,24 @@ public final class ClientOrbitalSky {
         }
     }
 
-    // The station asset has an empty foundation. Only the small central layer changes.
+    // Keep the installed hull, cargo paths and dock beacons independent of the station lighting.
     private static void station(Matrix4f frame, float pulse) {
         var out = Tesselator.getInstance().getBuilder();
         RenderSystem.disableCull();
-        RenderSystem.setShader(GameRenderer::getPositionTexShader);
         ClientHubLiftPlanet.bindFiltered(HORIZON);
-        out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-        out.vertex(frame, -.5f,  .25f, 0).uv(0, 0).endVertex();
-        out.vertex(frame, -.5f, -.25f, 0).uv(0, 1).endVertex();
-        out.vertex(frame,  .5f, -.25f, 0).uv(1, 1).endVertex();
-        out.vertex(frame,  .5f,  .25f, 0).uv(1, 0).endVertex();
+        var power=ClientHubPower.frame();
+        if (power.steady()) {
+            RenderSystem.setShader(GameRenderer::getPositionTexShader);
+            out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+            out.vertex(frame, -.5f,  .25f, 0).uv(0, 0).endVertex();
+            out.vertex(frame, -.5f, -.25f, 0).uv(0, 1).endVertex();
+            out.vertex(frame,  .5f, -.25f, 0).uv(1, 1).endVertex();
+            out.vertex(frame,  .5f,  .25f, 0).uv(1, 0).endVertex();
+        } else {
+            RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+            out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+            ClientOrbitalPower.station(out,frame,power);
+        }
         BufferUploader.drawWithShader(out.end());
 
         var lights = frame.scale(1/1280f, -1/1280f, 1).translate(-640, -320, 0);
@@ -136,6 +143,7 @@ public final class ClientOrbitalSky {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         if (view != null) workLights(out, lights, view, pulse);
+        if (!power.steady()) ClientOrbitalPower.lights(out,lights,power,pulse);
         ClientOrbitalFreight.NORMAL.beacon(out, lights);
         ClientOrbitalFreight.EXPERT.beacon(out, lights);
         int beacon = (int)(55 + 200 * pulse) << 24 | 0xff5232;
