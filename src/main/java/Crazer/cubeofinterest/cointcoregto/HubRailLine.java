@@ -30,6 +30,16 @@ public final class HubRailLine {
         return phase < CLOSE ? 0 : PERIOD - phase;
     }
 
+    public static double opening(double phase) {
+        double t=max(0,min(1,min(phase,DWELL-phase)/(DWELL-CLOSE)));
+        return t*t*(3-2*t);
+    }
+
+    /** A parked car must not move away from under a visitor when power returns mid-sector. */
+    public static boolean parked(boolean wasParked,boolean powered,long tick) {
+        return !powered || wasParked && floorMod(tick,PERIOD)>=DWELL;
+    }
+
     public static double progress(double phase) {
         double u = max(0, min(1, (phase - DWELL) / MOVE));
         return u * u * (3 - 2 * u);

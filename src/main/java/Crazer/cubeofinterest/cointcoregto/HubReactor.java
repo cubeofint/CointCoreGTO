@@ -42,6 +42,7 @@ public final class HubReactor {
     final HubReactorWorldSite installation;
     final HubObservatoryNetwork.Station telescope=new HubObservatoryNetwork.Station();
     final HubReactorMenu menu = new HubReactorMenu();
+    final HubGuideService guide = new HubGuideService();
     final HubReactorArchitect architect;
     final HubReactorStore store;
     final HubReactorAdmin admin = new HubReactorAdmin();
@@ -137,6 +138,7 @@ public final class HubReactor {
         if (installation != null) shift = HubReactorShift.at(System.currentTimeMillis());
         admin.tick(this);
         tick++;
+        if (tick % 20 == 0) guide.tick(this);
         if (pendingNotice != 0 && tick >= pendingNotice) {
             pendingNotice = 0;
             if (progress != null && progress.waitingForSite() && !progress.site.paused() && fresh()
@@ -592,6 +594,7 @@ public final class HubReactor {
                 nextRead=0;
             }
             accept(result.progress());
+            if (result.accepted() > 0 && ticket.delivery().network()) guide.refresh(id, HubGuide.CARGO);
             if (result.expedition() && HubReactorExpedition.enabled()) expeditions.refresh();
             var current = server.getPlayerList().getPlayer(id);
             if (current == null || !canUseInventory(current)) return;

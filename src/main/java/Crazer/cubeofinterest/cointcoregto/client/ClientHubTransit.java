@@ -5,6 +5,7 @@ import Crazer.cubeofinterest.cointcoregto.HubEchoClock;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.HubRailLine;
+import Crazer.cubeofinterest.cointcoregto.HubRailCabin;
 import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -77,6 +78,7 @@ public final class ClientHubTransit extends ClientHubTransitArt {
         var p=mc.player;
         var pos=p.getEyePosition(partial);
         art.riderAngle=Double.NaN;
+        art.parked=HubRailCabin.clientParked();
         if (p.getVehicle() instanceof ArmorStand seat && seat.isMarker() && seat.isInvisible()
                 && Math.abs(pos.y-HubRailLine.FLOOR)<4)
             art.riderAngle=Math.atan2(pos.x-.5,pos.z-.5);

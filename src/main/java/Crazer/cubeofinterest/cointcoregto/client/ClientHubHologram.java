@@ -72,17 +72,14 @@ final class ClientHubHologram implements AutoCloseable {
         try {
             RenderSystem.enableDepthTest();
             RenderSystem.enableCull();
-            RenderSystem.enableBlend();
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.depthMask(false);
-            RenderSystem.setShaderColor(1,1,1,intensity(stage,now));
-            for (int i=0;i<mesh.length;i++) {
-                if (dirty.get(i)) bake(i);
-                if (mesh[i]!=null) {
-                    mesh[i].bind();
-                    mesh[i].drawWithShader(model,projection,GameRenderer.getPositionColorShader());
-                }
-            }
+            for (int i=dirty.nextSetBit(0);i>=0;i=dirty.nextSetBit(i+1)) bake(i);
+            // Brightness carries the scan pattern. Opaque depth-tested pixels keep the sky,
+            // deck and the far side of the model out of the projected surfaces.
+            RenderSystem.disableBlend();
+            RenderSystem.depthMask(true);
+            float brightness=intensity(stage,now);
+            RenderSystem.setShaderColor(brightness,brightness,brightness,1);
+            renderMesh(model,projection);
         } finally {
             VertexBuffer.unbind();
             RenderSystem.setShaderColor(color[0],color[1],color[2],color[3]);
@@ -91,12 +88,20 @@ final class ClientHubHologram implements AutoCloseable {
         }
     }
 
+    private void renderMesh(Matrix4f model,Matrix4f projection) {
+        for (var batch:mesh) if (batch!=null) {
+            batch.bind();
+            batch.drawWithShader(model,projection,GameRenderer.getPositionColorShader());
+        }
+    }
+
     private void bake(int batch) {
         if (mesh[batch]!=null) { mesh[batch].close(); mesh[batch]=null; }
         out.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
         int start=batch*BATCH, end=Math.min(parts.size(),start+BATCH);
-        emit(parts,faces,current.installed(),start,end,(x,y,z,rgb,alpha)->
-                out.vertex(x,y,z).color(rgb>>16,(rgb>>8)&255,rgb&255,alpha).endVertex());
+        emit(parts,faces,current.installed(),start,end,(x,y,z,rgb,level)->
+                out.vertex(x,y,z).color((rgb>>16)*level/255,((rgb>>8)&255)*level/255,
+                        (rgb&255)*level/255,255).endVertex());
         var data=out.endOrDiscardIfEmpty();
         if (data!=null) {
             mesh[batch]=new VertexBuffer(VertexBuffer.Usage.STATIC);
@@ -106,7 +111,7 @@ final class ClientHubHologram implements AutoCloseable {
         dirty.clear(batch);
     }
 
-    interface Vertex { void put(float x,float y,float z,int rgb,int alpha); }
+    interface Vertex { void put(float x,float y,float z,int rgb,int brightness); }
 
     static void emit(List<Part> parts,byte[] faces,BitSet installed,int start,int end,Vertex vertex) {
         for (int i=installed.nextClearBit(start);i<end;i=installed.nextClearBit(i+1)) {
@@ -126,16 +131,17 @@ final class ClientHubHologram implements AutoCloseable {
                 int winding=axis==2 ? sign : -sign;
                 int[] normal=AXES[axis], a=AXES[u], b=AXES[v];
                 float x=p.x()+normal[0]*sign*.5f, y=p.y()+.5f+normal[1]*sign*.5f, z=p.z()+normal[2]*sign*.5f;
-                quad(vertex,x,y,z,a,b,winding,-.475f,.415f,rgb,light?86:axis==1?39:28);
-                quad(vertex,x,y,z,a,b,winding,.415f,.479f,rgb,light?196:axis==1?76:114);
+                int shade=light?220:axis==1?(sign>0?142:58):axis==0?89:116;
+                quad(vertex,x,y,z,a,b,winding,-.5f,.415f,rgb,shade);
+                quad(vertex,x,y,z,a,b,winding,.415f,.5f,rgb,light?255:axis==1?187:240);
             }
         }
     }
 
-    private static void quad(Vertex vertex,float x,float y,float z,int[] a,int[] b,int winding,float bottom,float top,int rgb,int alpha) {
+    private static void quad(Vertex vertex,float x,float y,float z,int[] a,int[] b,int winding,float bottom,float top,int rgb,int brightness) {
         for (int c=0;c<4;c++) {
-            float u=(c==0 || c==3 ? -.475f:.475f)*winding, v=c<2?bottom:top;
-            vertex.put(x+a[0]*u+b[0]*v,y+a[1]*u+b[1]*v,z+a[2]*u+b[2]*v,rgb,alpha);
+            float u=(c==0 || c==3 ? -.5f:.5f)*winding, v=c<2?bottom:top;
+            vertex.put(x+a[0]*u+b[0]*v,y+a[1]*u+b[1]*v,z+a[2]*u+b[2]*v,rgb,brightness);
         }
     }
 

@@ -36,7 +36,14 @@ import static Crazer.cubeofinterest.cointcoregto.client.ClientHubBoardData.*;
 
 /** Suspended above the central aisle. The world displays share the same depth-tested renderer. */
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,value=Dist.CLIENT)
-public final class ClientHubBoard extends ClientHubBoardArt implements ClientHubHorizonArt.Canvas {
+public final class ClientHubBoard extends ClientHubBoardArt implements ClientHubHorizonArt.Canvas, ClientHubSilhouette.DepthPlot {
+    private BufferBuilder hull;
+
+    @Override public void hullVertex(float x,float y,float z,int color) {
+        if (hull==null) hull=new BufferBuilder(524288);
+        if (!hull.building()) hull.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
+        hull.vertex(plane,x,y,z).color(color).endVertex();
+    }
     private static final float UNIT=1/32f;
     private static final double X=.5,Y=HubOrbitLift.DECK+9.125,Z=122.75;
     private static final AABB BOUNDS=new AABB(X-WIDTH*UNIT/2,Y-HEIGHT*UNIT,Z-.1,X+WIDTH*UNIT/2,Y,Z+.1);
@@ -156,6 +163,11 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
             mesh.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
             if (panel==null) glass(frame,now);
             else panel.glass(this);
+            if (hull!=null && hull.building()) {
+                RenderSystem.depthMask(true);
+                BufferUploader.drawWithShader(hull.end());
+                RenderSystem.depthMask(false);
+            }
             BufferUploader.drawWithShader(mesh.end());
         } finally {
             RenderSystem.enableCull();

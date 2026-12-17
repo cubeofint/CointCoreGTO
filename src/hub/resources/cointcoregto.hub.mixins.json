@@ -3,5 +3,5 @@
   "minVersion": "0.8",
   "package": "Crazer.cubeofinterest.cointcoregto.mixin",
   "compatibilityLevel": "JAVA_17",
-  "server": ["HubMenuStatusMixin"]
+  "server": ["HubMenuStatusMixin", "HubRailCollisionMixin"]
 }

@@ -640,11 +640,11 @@ public final class ClientHubReactor extends Screen {
         boolean hasGrid = overview && HubReactorGridNetwork.supported(connection);
         boolean hasFlight = overview && expeditionsAvailable();
         boolean hasDispatch = overview && logisticsAvailable();
-        if ((hasGrid || hasFlight || hasDispatch) && (w < 450 || hasFlight && hasDispatch)) server = "";
+        if (overview && (w < 530 || hasFlight && hasDispatch)) server = "";
         int cell = font.width(Component.literal(server).withStyle(ClientHubTabFonts.body()));
         int left = x + (detail ? 40 : 13);
         int right = x+w-40-cell-(hasGrid ? gridWidth()+5 : 0)-(hasFlight ? flightWidth()+5 : 0)
-                -(hasDispatch ? logisticsWidth()+5 : 0);
+                -(hasDispatch ? logisticsWidth()+5 : 0)-(overview ? guideWidth()+5 : 0);
         String header=detail?view.project().title:title.getString();
         if (!overview && view.phased() && (query==null || query.tab()==Tab.MINE))
             header=HubReactorPhase.ALL.get(displayedPhase()).label();
@@ -1057,6 +1057,7 @@ public final class ClientHubReactor extends Screen {
     private int gridWidth() { return w<450 ? 62 : 107; }
     private int flightWidth() { return w<450 ? 76 : 90; }
     private int logisticsWidth() { return w<450 ? 62 : 83; }
+    private int guideWidth() { return w<450 ? 23 : 76; }
     private boolean logisticsAvailable() {
         return directory!=null && directory.started() && HubReactorDispatchNetwork.supported(connection);
     }
@@ -1141,6 +1142,10 @@ public final class ClientHubReactor extends Screen {
         int n = view.phased()?HubReactorPhase.ALL.size():HubReactorChain.ALL.size();
         button(x+w-30,y+7,21,20,"×",this::onClose,-1);
         int end=x+w-36;
+        button(end-guideWidth(),y+7,guideWidth(),20,w<450?"i":"Терминал",
+                () -> Minecraft.getInstance().setScreen(new ClientHubGuide(this)), -1)
+                .setTooltip(Tooltip.create(Component.literal("Бортовой терминал · Обучение")));
+        end-=guideWidth()+5;
         if (HubReactorGridNetwork.supported(connection)) {
             button(end-gridWidth(),y+7,gridWidth(),20,w<450?"Энергия":"Энергосистема",this::openEnergy,-1);
             end-=gridWidth()+5;

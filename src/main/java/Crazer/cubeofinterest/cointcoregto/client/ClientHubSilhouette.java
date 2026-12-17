@@ -11,6 +11,9 @@ final class ClientHubSilhouette extends ClientHubTransitMesh {
     interface Plot {
         void quad(float x,float y,float a,float b,float c,float d,float u,float v,int color);
     }
+    interface DepthPlot extends Plot {
+        void hullVertex(float x,float y,float z,int color);
+    }
     private static final int PANEL=0x102e5d, BRACE=0x607a97, EDGE=0xd5e2e8, HOT=0xff9951;
     private static final class Face {
         final float[] xyz=new float[12], view=new float[8];
@@ -184,11 +187,19 @@ final class ClientHubSilhouette extends ClientHubTransitMesh {
         box(3,-9,0,49,6,9,FRAME);
     }
 
-    /** Project local faces with a moving camera. Painter order also works in the depth-free sky pass. */
+    // The cockpit is at GUI z=250, the sky at zero. Reciprocal distance is linear across
+    // a projected triangle, including the long spokes which cross several different decks.
+    static float depth(double range,double distance) {
+        double far=1/(range+150), near=1/max(12,range-140);
+        return (float)(-240+230*(1/distance-far)/(near-far));
+    }
+
+    /** The distant echoes retain painter order because their sky pass has no depth buffer. */
     void draw(Plot plot,float cx,float cy,float radius,double range,double yaw,double pitch,
               int stage,float alpha,boolean echo,double time) {
         if (alpha<=0) return;
         double c=cos(yaw),s=sin(yaw),a=cos(pitch),b=sin(pitch);
+        DepthPlot solid=!echo && alpha>=1 && plot instanceof DepthPlot d ? d : null;
         int size=0;
         for (int i=0;i<faces.size();i++) {
             Face f=faces.get(i);
@@ -197,12 +208,15 @@ final class ClientHubSilhouette extends ClientHubTransitMesh {
             for (int k=0;k<4;k++) {
                 double x=f.xyz[k*3],y=f.xyz[k*3+1],z=f.xyz[k*3+2];
                 double u=x*c-z*s, v=x*s+z*c, w=v*a+y*b;
-                double ratio=radius*.01*range/max(12,range-w);
+                double distance=max(12,range-w);
+                double ratio=radius*.01*range/distance;
                 f.view[2*k]=(float)(cx+u*ratio);
                 f.view[2*k+1]=(float)(cy+(v*b-y*a)*ratio);
+                if (solid!=null) solid.hullVertex(f.view[2*k],f.view[2*k+1],depth(range,distance),
+                        0xff000000 | (f.circuit>stage ? FRAME : f.color));
                 depth+=w;
             }
-            order[size++]=((long)(depth*2048)<<32)|i;
+            if (solid==null) order[size++]=((long)(depth*2048)<<32)|i;
         }
         Arrays.sort(order,0,size);
         for (int j=0;j<size;j++) {

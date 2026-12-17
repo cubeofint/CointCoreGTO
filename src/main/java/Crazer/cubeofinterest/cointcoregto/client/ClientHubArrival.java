@@ -164,7 +164,7 @@ public final class ClientHubArrival extends Screen {
         ClientHubNavigation.start(stage==9?ClientHubRoute.Target.MEMORIAL:ClientHubRoute.Target.REACTOR);
         minecraft.player.displayClientMessage(Component.literal(stage==9?
                 "Горизонт · Стена инженеров   /   Архив «Гелиоса» — /helios":
-                "Горизонт · Следуйте за дорожкой к «Авроре»   /   Список поставок — /project"),false);
+                "Горизонт · Следуйте за дорожкой к «Авроре»   /   Обучение — /stationguide   /   Смета — /project"),false);
     }
 
     @Override public void onClose() { finish(); }
@@ -194,7 +194,7 @@ public final class ClientHubArrival extends Screen {
                     span,tall,4096,2048);
         }
         g.flush();
-        var plane=new Matrix4f(g.pose().last().pose()).translate(width*.5f,height*.5f,30).scale(scale,scale,1);
+        var plane=new Matrix4f(g.pose().last().pose()).translate(width*.5f,height*.5f,250).scale(scale,scale,1);
         ClientHubBoard.panel(plane,new ClientHubArrivalArt(hull,name,stage,ms,halfW,halfH,hover(mx,my)));
     }
 }

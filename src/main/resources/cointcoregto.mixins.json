@@ -4,6 +4,7 @@
   "package": "Crazer.cubeofinterest.cointcoregto.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
+    "HubRailCollisionMixin",
     "ServerStatusPlayersMixin",
     "ServerStatusDescriptionMixin",
     "ExpertWhitelistMixin",

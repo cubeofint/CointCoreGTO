@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import Crazer.cubeofinterest.cointcoregto.HubRailCabin;
 import Crazer.cubeofinterest.cointcoregto.HubMonorail;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitPower;
 import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
@@ -73,6 +74,7 @@ public final class ClientHubPower {
     }
 
     private static void reset() {
+        HubRailCabin.clientPower(false,0);
         var local = Minecraft.getInstance().getSingleplayerServer();
         if (local != null) HubMonorail.preview(local,0,0);
         ClientHubPowerLights.clear();
@@ -121,6 +123,7 @@ public final class ClientHubPower {
         var mc = Minecraft.getInstance();
         if (!HubOrbitLift.station(mc.level) || mc.player == null) return;
         current = current.onStation();
+        HubRailCabin.clientPower(HubStationSystems.rail(current.circuits()),mc.level.getGameTime());
         boolean preview = clock.previewing(now);
         boolean sourceChanged = demo != preview;
         if (sourceChanged) {

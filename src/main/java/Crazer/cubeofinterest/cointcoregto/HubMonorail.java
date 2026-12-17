@@ -87,6 +87,7 @@ public final class HubMonorail {
     // during the local preview. There is deliberately no command or packet for this.
     private record Trial(long from, long until) {}
     private static final Map<MinecraftServer, Trial> TRIALS = new WeakHashMap<>();
+    private static final Map<ServerLevel,Boolean> PARKED = new WeakHashMap<>();
 
     public static void preview(MinecraftServer server, long from, long until) {
         if (server.isDedicatedServer()) return;
@@ -94,6 +95,10 @@ public final class HubMonorail {
             if (from >= until) TRIALS.remove(server);
             else TRIALS.put(server, new Trial(from, until));
         });
+    }
+
+    static boolean running(ServerPlayer player) {
+        return !PARKED.getOrDefault(player.serverLevel(),true);
     }
 
     private static boolean powered(ServerPlayer p) {
@@ -158,8 +163,43 @@ public final class HubMonorail {
         return false;
     }
 
+    // Players can also walk in from outside the boarding circle. Transfer a standing
+    // passenger to the ordinary seat system as the doors close, for one sector only.
+    private static Ride walkIn(ServerPlayer p) {
+        if (p.getY()<FLOOR-.04 || p.getY()>FLOOR+3.65 || p.isPassenger() || p.getAbilities().flying
+                || !HubRailCabin.nearTrack(p.getX(),p.getZ()) || !eligible(p) || !running(p)) return null;
+        long now=p.level().getGameTime();
+        int phase=Math.floorMod(now,PERIOD);
+        if (phase<CLOSE) return null;
+        int from=HubRailCabin.sector(p.getX(),p.getZ(),phase);
+        double a=(from+progress(phase))*STEP;
+        double dx=p.getX()-x(a),dz=p.getZ()-z(a);
+        double u=Math.abs(dx*Math.cos(a)-dz*Math.sin(a)),v=Math.abs(dx*Math.sin(a)+dz*Math.cos(a));
+        if (u>5.1 || v>1.85 || !p.onGround()) return null;
+        if (p.getY()>FLOOR+3 || p.isShiftKeyDown() || u>4.74 || v>1.68 || !inBounds(p)
+                || phase>=PERIOD-1) {
+            land(p,from);
+            return null;
+        }
+        long start=now-phase;
+        var trip=new Trip(from,(from+1)%COUNT,now,start,start+PERIOD);
+        if (vacancy(trip,p.serverLevel(),now)>=PLACES) {
+            land(p,from);
+            return null;
+        }
+        Ride ride=new Ride(trip);
+        RIDES.put(p,ride);
+        return ride;
+    }
+
     static void tick(ServerPlayer p) {
+        if (HubOrbitLift.station(p.level())) {
+            long tick=p.level().getGameTime();
+            PARKED.put(p.serverLevel(),parked(!running(p),powered(p),tick));
+        }
         Ride ride = RIDES.get(p);
+        boolean inside=ride==null;
+        if (inside) ride=walkIn(p);
         if (ride == null) return;
         if (!eligible(p) || !powered(p)) {
             finish(p, false);
@@ -169,7 +209,7 @@ public final class HubMonorail {
         long now = level.getGameTime();
         var trip = ride.trip;
         if (ride.seat == null) {
-            if (pad(p.getX(), p.getY(), p.getZ()) != trip.from() || p.isPassenger() || p.isShiftKeyDown()) {
+            if ((!inside && pad(p.getX(), p.getY(), p.getZ()) != trip.from()) || p.isPassenger() || p.isShiftKeyDown()) {
                 finish(p, false);
                 return;
             }
@@ -177,7 +217,7 @@ public final class HubMonorail {
                 if (now % 10 == 0) hint(p, "Оставайтесь на платформе  ·  посадка через " + seconds(trip.board() - now));
                 return;
             }
-            if (now >= trip.start() + DWELL || safePad(level, trip.from()) == null) {
+            if (!inside && (now >= trip.start() + DWELL || safePad(level, trip.from()) == null)) {
                 finish(p, false);
                 return;
             }
@@ -194,6 +234,7 @@ public final class HubMonorail {
             if (!level.addFreshEntity(seat) || !p.startRiding(seat, true)) {
                 seat.discard();
                 finish(p, false);
+                if (inside) land(p,trip.from());
                 return;
             }
             ride.seat = seat;

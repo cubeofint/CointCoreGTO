@@ -109,6 +109,7 @@ final class HubResonanceMining {
         requests.put(p,Long.MAX_VALUE);
         UUID id=p.getUUID();
         reactor.async(()->reactor.store.resonance.tool(plan.run,id,craft!=null),result->{
+            if (craft!=null && result!=null && result.forged()) reactor.guide.refresh(id, HubGuide.SMITH);
             if (!requests.containsKey(p)) return;
             requests.put(p,craft==null?tick:reactor.clock()+4);
             if (p.serverLevel()!=reactor.server.overworld() || !p.connection.connection.isConnected()) return;

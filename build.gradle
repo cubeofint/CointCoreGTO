@@ -247,6 +247,7 @@ tasks.register('hubJar', com.github.jengelman.gradle.plugins.shadow.tasks.Shadow
     from(sourceSets.hub.output)
     from(sourceSets.main.output) {
         include 'Crazer/cubeofinterest/cointcoregto/Hub*.class',
+                'Crazer/cubeofinterest/cointcoregto/mixin/HubRailCollisionMixin.class',
                 'Crazer/cubeofinterest/cointcoregto/UmbraIsland*.class',
                 'Crazer/cubeofinterest/cointcoregto/industry/HubResonanceWorldLayout*.class',
                 'Crazer/cubeofinterest/cointcoregto/industry/ParallaxLayout.class',

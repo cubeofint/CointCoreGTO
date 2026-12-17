@@ -65,6 +65,18 @@ class ClientHubEchoTest {
         assertFalse(skip(0,0,180));
     }
 
+    @Test void everyHullVertexIsBetweenSkyAndCockpitAndNearerFacesWin() {
+        for(int ms=0;ms<SEALED;ms+=400) {
+            double range=distance(ms);
+            float previous=-250;
+            for (int w=-135;w<range-12 && w<135;w++) {
+                float depth=ClientHubSilhouette.depth(range,range-w);
+                assertTrue(depth>previous && depth<0);
+                previous=depth;
+            }
+        }
+    }
+
     @Test void geometryAndControlsSurviveAspectRatiosAndPhaseChanges() {
         var hull=new ClientHubSilhouette(ClientHubSilhouette.Shape.HORIZON);
         var canvas=new ClientHubHorizonArt.Canvas() {

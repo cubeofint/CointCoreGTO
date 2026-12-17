@@ -205,6 +205,7 @@ final class HubResonance {
                 return;
             }
             if (session==event) recent.put(id,hit.miner());
+            if (hit.miner()!=null) r.guide.refresh(id, HubGuide.UMBRA);
             r.accept(hit.plan());
             if (world.inside(user)) {
                 user.playNotifySound(SoundEvents.AMETHYST_BLOCK_CHIME,SoundSource.PLAYERS,1,1.25f);
