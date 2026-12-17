@@ -17,6 +17,7 @@ final class HubReactorDispatchService {
     private Pulse sent;
     private long nextWrite,retry,nextRead;
     private boolean reading,writing;
+    private UUID flying;
     private final HubReactorBuildFeed feed;
     private final HubReactorOrbit orbit=new HubReactorOrbit();
 
@@ -68,10 +69,12 @@ final class HubReactorDispatchService {
         long tick=core.clock();
         feed.publish();
         boolean sky=feed.due() && orbit.due(core);
-        if (!sky && (viewers.isEmpty() || tick<nextRead && !feed.due())) return;
+        if (!sky && tick<nextRead && (viewers.isEmpty() || !feed.due())) return;
         viewers.entrySet().removeIf(e->!eligible(e.getKey(),e.getValue()));
-        if ((!sky && viewers.isEmpty()) || core.progress()==null || !core.fresh()) return;
-        UUID run=core.progress().run;
+        var plan=core.progress();
+        if (flying!=null && (plan==null || !flying.equals(plan.run))) traffic(null,Flights.EMPTY);
+        if (plan==null || !core.fresh()) return;
+        UUID run=plan.run;
         if (sky || feed.due() && viewers.values().stream().anyMatch(Viewer::build)) {
             feed.read(sample->{
                 if (sky) orbit.update(core,sample);
@@ -81,16 +84,34 @@ final class HubReactorDispatchService {
                 });
             });
         }
-        if (tick<nextRead || reading || viewers.values().stream().allMatch(Viewer::build)) return;
+        if (tick<nextRead || reading) return;
+        boolean manifest=viewers.values().stream().anyMatch(v->!v.build());
+        boolean air=core.installation==null && plan.site.gui()
+                && core.server.overworld().players().stream().anyMatch(HubReactorDispatchNetwork::supportsTraffic);
+        if (!manifest && !air) {
+            nextRead=tick+10;
+            return;
+        }
         reading=true;
         nextRead=tick+20;
-        core.async(()->core.store.dispatch.read(run),panel->{
+        core.async(()->core.store.dispatch.read(run,manifest),sample->{
             reading=false;
             if (core.progress()==null || !run.equals(core.progress().run) || !core.fresh()) return;
+            if (air) traffic(run,sample.flights());
+            if (!manifest) return;
             viewers.forEach((p,v)->{
-                if (!v.build() && eligible(p,v)) HubReactorDispatchNetwork.send(p,v.window(),panel);
+                if (!v.build() && eligible(p,v)) HubReactorDispatchNetwork.send(p,v.window(),sample.panel());
             });
         },()->{ reading=false; nextRead=core.clock()+60; });
+    }
+
+    private void traffic(UUID run,Flights flights) {
+        boolean clear=Flights.EMPTY.equals(flights);
+        if (clear && flying==null) return;
+        flying=clear?null:run;
+        for (var player:core.server.overworld().players()) {
+            if (HubReactorDispatchNetwork.supportsTraffic(player)) HubReactorDispatchNetwork.sendTraffic(player,flights);
+        }
     }
 
     private static boolean same(Lane a,Lane b) {

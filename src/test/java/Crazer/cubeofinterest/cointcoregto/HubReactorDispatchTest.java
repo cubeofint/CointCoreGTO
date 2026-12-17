@@ -14,6 +14,53 @@ import static Crazer.cubeofinterest.cointcoregto.HubReactorFreightStore.Arrival;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HubReactorDispatchTest {
+    @Test void onlyLiveApproachesAppearInTheSky() {
+        var q = new HubReactorFreightQueue();
+        q.accept(List.of(), 0);
+        q.accept(List.of(arrival(4, 0), arrival(5, 0)), 100);
+        q.accept(List.of(arrival(6, 1), arrival(7, 0)), 400);
+        var panel = new Panel(true, q.lane(0, true, 600), q.lane(1, true, 600), List.of());
+        assertEquals(new Flights(600, 300), Flights.from(panel, 100));
+        assertEquals(new Flights(-1, Flights.FADE - 300), Flights.from(panel, Flights.FADE - 500));
+        assertEquals(Flights.EMPTY, Flights.from(panel, GRIP));
+        assertEquals(Flights.EMPTY, Flights.from(new Panel(false, IDLE, IDLE, List.of()), 0));
+        var waiting = new Lane(true, 0, 0, 0, 7, false);
+        var preview = new Lane(true, 0, 0, 0, 0, true);
+        assertEquals(new Flights(-1, 150), Flights.from(new Panel(true, waiting, preview, List.of()), 150));
+    }
+
+    @Test void independentFlightClocksTolerateJitterAndExpireEvenIfTheFeedStops() {
+        var flights = new Flights(900, -1);
+        assertEquals(new Flights(1900, 50), new Flights(1880, 50).sync(flights, 1000));
+        assertEquals(new Flights(2600, -1), new Flights(2600, -1).sync(flights, 1000));
+        assertEquals(Flights.EMPTY, Flights.EMPTY.sync(flights, 1000));
+        assertEquals(-1, flights.time(true, 900));
+        assertEquals(LAND, flights.time(false, LAND - 900));
+        assertEquals(-1, flights.time(false, Flights.FADE - 900));
+        assertEquals(-1, flights.time(false, Long.MAX_VALUE));
+    }
+
+    @Test void publicTrafficWireCarriesOnlyTwoBoundedClocks() {
+        var bytes = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            var data = new Traffic(new Flights(-1, Flights.FADE - 1));
+            data.encode(bytes);
+            assertEquals(4, bytes.readableBytes());
+            assertEquals(data, Traffic.decode(bytes));
+            assertThrows(DecoderException.class, () -> Traffic.decode(bytes));
+            bytes.clear();
+            bytes.writeShort(Flights.FADE).writeShort(0);
+            assertThrows(DecoderException.class, () -> Traffic.decode(bytes));
+            bytes.clear();
+            bytes.writeShort(0).writeShort(-2);
+            assertThrows(DecoderException.class, () -> Traffic.decode(bytes));
+            bytes.clear();
+            data.encode(bytes);
+            bytes.writeByte(0);
+            assertThrows(DecoderException.class, () -> Traffic.decode(bytes));
+        } finally { bytes.release(); }
+    }
+
     private Arrival arrival(long seq,int side) {
         return new Arrival(seq,HubReactorChain.REACTOR,side,"Игрок"+seq,"minecraft:iron_ingot",17);
     }

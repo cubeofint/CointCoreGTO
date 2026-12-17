@@ -52,6 +52,43 @@ public final class HubReactorDispatch {
         }
     }
 
+    /** Public sky telemetry. No manifest, player names, quantities or receipt IDs. */
+    public record Flights(int normal, int expert) {
+        public static final int FADE = LAND + 650;
+        public static final Flights EMPTY = new Flights(-1, -1);
+
+        public Flights {
+            if (normal < -1 || normal >= FADE || expert < -1 || expert >= FADE)
+                throw new IllegalArgumentException("Invalid orbital flight time");
+        }
+
+        static Flights from(Panel panel, long delay) {
+            if (!panel.online()) return EMPTY;
+            return new Flights(elapsed(panel.normal(), delay), elapsed(panel.expert(), delay));
+        }
+
+        private static int elapsed(Lane lane, long delay) {
+            // A manual dock preview follows the same clock, without creating any receipts.
+            if (!lane.dock() || !lane.active()) return -1;
+            int time = lane.position(delay);
+            return time < FADE ? time : -1;
+        }
+
+        public int time(boolean fromExpert, long ageMs) {
+            int t = fromExpert ? expert : normal;
+            return t < 0 || ageMs >= FADE - t ? -1 : t + (int)Math.max(0, ageMs);
+        }
+
+        /** Keep the local clock through small packet jitter. Resync each lane independently. */
+        public Flights sync(Flights previous, long ageMs) {
+            return new Flights(sync(normal, previous.time(false, ageMs)), sync(expert, previous.time(true, ageMs)));
+        }
+
+        private static int sync(int sample, int predicted) {
+            return sample >= 0 && predicted >= 0 && Math.abs(sample - predicted) < 120 ? predicted : sample;
+        }
+    }
+
     public record Panel(boolean online,Lane normal,Lane expert,List<Cargo> cargo) {
         public Panel {
             Objects.requireNonNull(normal);

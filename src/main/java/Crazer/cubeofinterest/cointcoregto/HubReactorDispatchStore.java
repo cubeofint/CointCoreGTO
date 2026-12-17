@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import static Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.*;
@@ -66,7 +67,13 @@ final class HubReactorDispatchStore {
         }
     }
 
-    Panel read(UUID run) throws SQLException {
+    record Sample(Panel panel, long capturedNanos) {
+        Flights flights() {
+            return Flights.from(panel, Math.max(0, System.nanoTime() - capturedNanos) / 1_000_000);
+        }
+    }
+
+    Sample read(UUID run, boolean manifest) throws SQLException {
         try (Connection db=connections.open()) {
             initialize(db);
             Lane[] lanes=new Lane[2];
@@ -91,6 +98,8 @@ final class HubReactorDispatchStore {
             }
             boolean online=lanes[0]!=null && lanes[1]!=null;
             if (!online) lanes[0]=lanes[1]=IDLE;
+            long captured=System.nanoTime();
+            if (!manifest) return new Sample(new Panel(online,lanes[0],lanes[1],List.of()),captured);
             // Keep the first manifest line of each active load in view even during a burst.
             // LIMIT is applied before the union, using the existing (run_id,arrival_id) cursor.
             String fields="SELECT arrival_id,side,stage_key,player_name,"+(freight.teams()?"team_name":"''")+
@@ -109,7 +118,7 @@ final class HubReactorDispatchStore {
                             r.getString(6),r.getInt(7),r.getLong(8)));
                 }
             }
-            return new Panel(online,lanes[0],lanes[1],entries);
+            return new Sample(new Panel(online,lanes[0],lanes[1],entries),captured);
         }
     }
 }

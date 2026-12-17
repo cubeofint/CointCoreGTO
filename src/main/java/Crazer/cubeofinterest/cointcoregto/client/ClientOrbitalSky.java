@@ -81,7 +81,9 @@ public final class ClientOrbitalSky {
         var clip = new Matrix4f();
         boolean planetVisible = projection.mul(globe, clip).testSphere(0, 0, 0, ground.showsExpert() ? 2.06f : 1.24f);
         boolean stationVisible = projection.mul(station, clip).testSphere(0, 0, 0, .56f);
-        if (!planetVisible && !stationVisible) return;
+        int normal = ClientHub.flight(false), expert = ClientHub.flight(true);
+        boolean flying = normal >= 0 || expert >= 0;
+        if (!planetVisible && !stationVisible && !flying) return;
 
         var shader = RenderSystem.getShader();
         int texture = RenderSystem.getShaderTexture(0);
@@ -94,6 +96,16 @@ public final class ClientOrbitalSky {
             RenderSystem.setShaderColor(1, 1, 1, alpha);
             if (planetVisible) ClientHubLiftPlanet.sky(globe, ground.showsExpert(), view.spin());
             if (stationVisible) station(station, view.pulse());
+            if (flying) {
+                var out = Tesselator.getInstance().getBuilder();
+                var sky = new Matrix4f(camera).scale(DISTANCE);
+                RenderSystem.disableCull();
+                RenderSystem.setShader(GameRenderer::getPositionColorShader);
+                out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+                if (normal >= 0) ClientOrbitalFreight.NORMAL.draw(out, sky, ground, view, normal);
+                if (expert >= 0) ClientOrbitalFreight.EXPERT.draw(out, sky, ground, view, expert);
+                BufferUploader.drawWithShader(out.end());
+            }
         } finally {
             RenderSystem.depthMask(true);
             RenderSystem.enableCull();
@@ -123,8 +135,8 @@ public final class ClientOrbitalSky {
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
         if (view != null) workLights(out, lights, view, pulse);
-        glow(out, lights, 449, 363, 68, 0x7821baff);
-        glow(out, lights, 854, 336, 68, 0x78ff9631);
+        ClientOrbitalFreight.NORMAL.beacon(out, lights);
+        ClientOrbitalFreight.EXPERT.beacon(out, lights);
         int beacon = (int)(55 + 200 * pulse) << 24 | 0xff5232;
         glow(out, lights, 221, 111, 21, beacon);
         glow(out, lights, 543, 27, 21, beacon);
@@ -182,7 +194,7 @@ public final class ClientOrbitalSky {
         }
     }
 
-    private static void glow(BufferBuilder out, Matrix4f frame, int x, int y, int radius, int color) {
+    static void glow(BufferBuilder out, Matrix4f frame, int x, int y, int radius, int color) {
         int transparent = color & 0x00ffffff;
         float px = radius, py = 0;
         for (int i = 1; i <= 16; i++) {

@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubLogistics;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
@@ -29,6 +30,9 @@ public final class HubReactorDispatchNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID+":project_dispatch"),()->"1",
             HubReactorDispatchNetwork::compatible,HubReactorDispatchNetwork::compatible);
+    private static final SimpleChannel SKY=NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":orbital_freight"),()->"1",
+            HubReactorDispatchNetwork::compatible,HubReactorDispatchNetwork::compatible);
 
     private static boolean compatible(String v) { return "1".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
     public static boolean supported(Connection connection) { return CHANNEL.isRemotePresent(connection); }
@@ -40,7 +44,38 @@ public final class HubReactorDispatchNetwork {
                     Optional.of(NetworkDirection.PLAY_TO_SERVER));
             CHANNEL.registerMessage(1,Update.class,Update::encode,Update::decode,HubReactorDispatchNetwork::display,
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            SKY.registerMessage(0,Traffic.class,Traffic::encode,Traffic::decode,HubReactorDispatchNetwork::displayTraffic,
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         });
+    }
+
+    record Traffic(Flights flights) {
+        void encode(FriendlyByteBuf b) {
+            b.writeShort(flights.normal()).writeShort(flights.expert());
+        }
+
+        static Traffic decode(FriendlyByteBuf b) {
+            if (b.readableBytes()!=4) throw new DecoderException("Invalid orbital freight length");
+            try { return new Traffic(new Flights(b.readShort(),b.readShort())); }
+            catch (IllegalArgumentException error) { throw new DecoderException("Invalid orbital freight",error); }
+        }
+    }
+
+    static boolean supportsTraffic(ServerPlayer player) {
+        var connection=player.connection.connection;
+        return connection.isConnected() && SKY.isRemotePresent(connection);
+    }
+
+    static void sendTraffic(ServerPlayer player,Flights flights) {
+        SKY.send(PacketDistributor.PLAYER.with(()->player),new Traffic(flights));
+    }
+
+    private static void displayTraffic(Traffic data,Supplier<NetworkEvent.Context> context) {
+        var ctx=context.get();
+        var connection=ctx.getNetworkManager();
+        ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->
+                ClientHub.receiveTraffic(connection,data.flights())));
+        ctx.setPacketHandled(true);
     }
 
     record Watch(UUID window) {

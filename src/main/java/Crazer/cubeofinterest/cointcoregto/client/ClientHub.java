@@ -5,6 +5,7 @@ import Crazer.cubeofinterest.cointcoregto.HubNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubNetwork.Entry;
 import Crazer.cubeofinterest.cointcoregto.HubRoster;
 import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
+import Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.Flights;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -25,6 +26,8 @@ public final class ClientHub {
     private static ClientHubSky ground = ClientHubSky.NONE;
     private static HubReactorBuildView orbit;
     private static long receivedOrbit;
+    private static Flights traffic = Flights.EMPTY;
+    private static long receivedTraffic;
     private static Screen menuOrigin;
 
     private ClientHub() {}
@@ -49,6 +52,17 @@ public final class ClientHub {
 
     static ClientHubSky ground() {
         return available() ? ground : ClientHubSky.NONE;
+    }
+
+    public static void receiveTraffic(Connection connection, Flights flights) {
+        if (connection != connection() || !connection.isConnected() || HubNetwork.isLobby(connection)) return;
+        long now = System.nanoTime();
+        traffic = flights.sync(traffic, (now - receivedTraffic) / 1_000_000);
+        receivedTraffic = now;
+    }
+
+    static int flight(boolean expert) {
+        return traffic.time(expert, (System.nanoTime() - receivedTraffic) / 1_000_000);
     }
 
     public static void receiveOrbit(Connection connection, HubReactorBuildView view) {
@@ -113,6 +127,7 @@ public final class ClientHub {
         enabled = null;
         ground = ClientHubSky.NONE;
         orbit = null;
+        traffic = Flights.EMPTY;
         menuOrigin = null;
     }
 }
