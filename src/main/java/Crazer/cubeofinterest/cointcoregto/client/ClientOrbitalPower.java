@@ -19,9 +19,8 @@ final class ClientOrbitalPower {
         void vertex(VertexConsumer out, Matrix4f frame, ClientHubCircuits.Frame state) {
             float power=state.power(sector,radius);
             float reserve=(1-power)*(1-.83f*state.blackout());
-            out.vertex(frame,u-.5f,.25f-v*.5f,0)
-                    .color(power+.31f*reserve,power+.41f*reserve,power+.55f*reserve,1)
-                    .uv(u,v).endVertex();
+            out.vertex(frame,u-.5f,.25f-v*.5f,0).uv(u,v)
+                    .color(power+.31f*reserve,power+.41f*reserve,power+.55f*reserve,1).endVertex();
         }
     }
 

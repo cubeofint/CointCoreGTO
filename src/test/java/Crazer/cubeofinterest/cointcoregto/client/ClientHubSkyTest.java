@@ -57,6 +57,17 @@ class ClientHubSkyTest {
         }
     }
 
+    @Test void shaderExposureTamesNightBloomWithoutDimmingDaylight() {
+        assertEquals(.36f, shaderGain(.2f), .00001f);
+        assertEquals(1f, shaderGain(1f), .00001f);
+        assertEquals(shaderGain(.2f), shaderGain(0f));
+        assertEquals(shaderGain(1f), shaderGain(1.2f));
+        for (int step = 20; step < 100; step++) {
+            float delta = shaderGain((step+1)/100f) - shaderGain(step/100f);
+            assertTrue(delta > 0 && delta < .01f);
+        }
+    }
+
     @Test void weatherObscuresTheViewAndNightHasHigherContrast() {
         assertEquals(1, visibility(.2f, 0));
         assertTrue(visibility(1, 0) > .5f && visibility(1, 0) < 1);

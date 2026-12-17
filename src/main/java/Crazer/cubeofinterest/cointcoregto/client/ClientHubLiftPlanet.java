@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.SimpleTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -56,9 +57,16 @@ final class ClientHubLiftPlanet {
     }
 
     // Fixed latitude mesh and sunlight. Scroll the longitude continuously across the UV seam.
+    private enum Surface { LIT, FULL, SHADOW }
+
     private record Point(float x, float y, float z, float u, float v, int light) {
-        void emit(BufferBuilder out, Matrix4f matrix, float rotation, boolean expert) {
-            out.vertex(matrix, x, y, z).color(expert ? -1 : light).uv(u + rotation, v).endVertex();
+        void emit(BufferBuilder out, Matrix4f matrix, float rotation, Surface pass) {
+            if (pass == Surface.SHADOW) {
+                float daylight = ((light >> 16) & 255) / 255f;
+                out.vertex(matrix, x, y, z).uv(.25f + daylight * .5f, Gradients.row(Gradients.SHADOW)).endVertex();
+            } else {
+                out.vertex(matrix, x, y, z).uv(u + rotation, v).color(pass == Surface.FULL ? -1 : light).endVertex();
+            }
         }
     }
 
@@ -89,24 +97,25 @@ final class ClientHubLiftPlanet {
             }
         }
 
-        void surface(BufferBuilder out, Matrix4f matrix, float rotation, boolean expert) {
+        void surface(BufferBuilder out, Matrix4f matrix, float rotation, Surface pass) {
             for (int j = 1; j < rows.length; j++) {
                 Point[] top = rows[j-1], bottom = rows[j];
                 for (int i = 1; i <= count; i++) {
-                    top[i-1].emit(out, matrix, rotation, expert);
-                    bottom[i-1].emit(out, matrix, rotation, expert);
-                    bottom[i].emit(out, matrix, rotation, expert);
-                    top[i].emit(out, matrix, rotation, expert);
+                    top[i-1].emit(out, matrix, rotation, pass);
+                    bottom[i-1].emit(out, matrix, rotation, pass);
+                    bottom[i].emit(out, matrix, rotation, pass);
+                    top[i].emit(out, matrix, rotation, pass);
                 }
             }
         }
 
-        void band(BufferBuilder out, Matrix4f matrix, float r0, float h0, int c0, float r1, float h1, int c1) {
+        void band(BufferBuilder out, Matrix4f matrix, float r0, float h0, float r1, float h1, int gradient) {
+            float v = Gradients.row(gradient);
             for (int i = 1; i <= count; i++) {
-                out.vertex(matrix, r0*cos[i-1], h0, r0*sin[i-1]).color(c0).endVertex();
-                out.vertex(matrix, r0*cos[i], h0, r0*sin[i]).color(c0).endVertex();
-                out.vertex(matrix, r1*cos[i], h1, r1*sin[i]).color(c1).endVertex();
-                out.vertex(matrix, r1*cos[i-1], h1, r1*sin[i-1]).color(c1).endVertex();
+                out.vertex(matrix, r0*cos[i-1], h0, r0*sin[i-1]).uv(.25f, v).endVertex();
+                out.vertex(matrix, r0*cos[i], h0, r0*sin[i]).uv(.25f, v).endVertex();
+                out.vertex(matrix, r1*cos[i], h1, r1*sin[i]).uv(.75f, v).endVertex();
+                out.vertex(matrix, r1*cos[i-1], h1, r1*sin[i-1]).uv(.75f, v).endVertex();
             }
         }
     }
@@ -117,24 +126,32 @@ final class ClientHubLiftPlanet {
         RenderSystem.setShaderTexture(0, id);
     }
 
-    private static Matrix4f surface(Grid grid, BufferBuilder out, Matrix4f matrix, boolean expert, float turns) {
-        RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+    private static Matrix4f surface(Grid grid, BufferBuilder out, Matrix4f matrix, boolean expert, float turns,
+                                    boolean flat) {
+        // Oculus maps both textured color shaders to POSITION_TEX_COLOR. UV must precede color.
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
         bindFiltered(expert ? EXPERT : NORMAL);
         var frame = new Matrix4f(matrix).rotateZ(expert ? .37f : -.16f)
                 .rotateX(expert ? ClientHubSky.RING_TILT : .07f);
-        out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
-        grid.surface(out, frame, turns - (int)turns, expert);
+        out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        grid.surface(out, frame, turns - (int)turns, expert || flat ? Surface.FULL : Surface.LIT);
         BufferUploader.drawWithShader(out.end());
+        // A flat color per triangle produces a sawtooth along the terminator. Only the
+        // ocean planet needs a night side, sampled from the same ramp as its atmosphere.
+        if (flat && !expert) {
+            Gradients.begin(out);
+            grid.surface(out, frame, 0, Surface.SHADOW);
+            BufferUploader.drawWithShader(out.end());
+        }
         return frame;
     }
 
-    static void sky(Matrix4f matrix, boolean expert, float turns) {
+    static void sky(Matrix4f matrix, boolean expert, float turns, boolean flat) {
         var out = Tesselator.getInstance().getBuilder();
         RenderSystem.enableCull();
-        var frame = surface(NEAR, out, matrix, expert, turns);
+        var frame = surface(NEAR, out, matrix, expert, turns, flat);
         RenderSystem.disableCull();
-        RenderSystem.setShader(GameRenderer::getPositionColorShader);
-        out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        Gradients.begin(out);
         atmosphere(NEAR, out, new Matrix4f(matrix).rotateX((float)Math.PI/2), ClientHubSky.PLANET_RADIUS, expert);
         if (expert) SkyRings.draw(out, frame);
         BufferUploader.drawWithShader(out.end());
@@ -164,15 +181,14 @@ final class ClientHubLiftPlanet {
             RenderSystem.disableBlend();
             RenderSystem.setShaderColor(1,1,1,1);
             float turns = seconds / (expert ? 30f : 24f) + .35f*ride*ride;
-            var frame = surface(grid, out, pose.last().pose(), expert, turns);
+            var frame = surface(grid, out, pose.last().pose(), expert, turns, false);
 
             // Keep the planet's depth, so the far side of the rings disappears behind it.
-            RenderSystem.setShader(GameRenderer::getPositionColorShader);
             RenderSystem.disableCull();
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.depthMask(false);
-            out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            Gradients.begin(out);
             pose.mulPose(new Quaternionf().rotationTo(0, 1, 0, (float)dx, (float)dy, (float)dz));
             atmosphere(grid, out, pose.last().pose(), radius / distance, expert);
             if (expert) rings(grid, out, frame);
@@ -191,19 +207,18 @@ final class ClientHubLiftPlanet {
     // The apparent limb lies on the tangent circle, not on the equator when seen at arm's length.
     private static void atmosphere(Grid grid, BufferBuilder out, Matrix4f matrix, float h, boolean expert) {
         float r = (float)Math.sqrt(1-h*h);
-        int haze = expert ? 0xff400a : 0x126cff;
-        int rim = expert ? 0xffba57 : 0xaafaff;
+        int base = expert ? Gradients.ATMOSPHERE : 0;
         float inner = h + .42f*(1-h);
         float mid = h + .19f*(1-h);
         float r0 = (float)Math.sqrt(1-inner*inner);
         float r1 = (float)Math.sqrt(1-mid*mid);
         // Move the inner bands just ahead of the surface so their chords cannot clip into it.
         float offset = .038f*(1-h);
-        grid.band(out,matrix,r0,inner+offset,haze,r1,mid+offset,haze|0x58000000);
-        grid.band(out,matrix,r1,mid+offset,haze|0x58000000,r,h,rim|0xc8000000);
-        grid.band(out,matrix,r,h,rim|0xc8000000,r*1.019f,h,haze|0x93000000);
-        grid.band(out,matrix,r*1.019f,h,haze|0x93000000,r*1.086f,h,haze|0x38000000);
-        grid.band(out,matrix,r*1.086f,h,haze|0x38000000,r*1.23f,h,haze);
+        grid.band(out,matrix,r0,inner+offset,r1,mid+offset,base);
+        grid.band(out,matrix,r1,mid+offset,r,h,base+1);
+        grid.band(out,matrix,r,h,r*1.019f,h,base+2);
+        grid.band(out,matrix,r*1.019f,h,r*1.086f,h,base+3);
+        grid.band(out,matrix,r*1.086f,h,r*1.23f,h,base+4);
     }
 
     // Narrow bright edges, fine dust and a gap between the two outer belts.
@@ -225,22 +240,65 @@ final class ClientHubLiftPlanet {
 
     private record Belt(float inner, int innerColor, float outer, int outerColor) {}
 
+    // Some shader packs use flat vertex colors. Sample the two ends of each gradient
+    // at texel centres so the texture filter interpolates RGB and opacity across both triangles.
+    private static final class Gradients {
+        static final int ATMOSPHERE = 5, RINGS = 2 * ATMOSPHERE;
+        static final int SHADOW = RINGS + BELTS.length;
+        private static final int ROWS = SHADOW + 1;
+        private static ResourceLocation texture;
+
+        static float row(int index) { return (index + .5f) / ROWS; }
+
+        static void begin(BufferBuilder out) {
+            if (texture == null) {
+                var ramp = new DynamicTexture(2, ROWS, false);
+                fill(ramp, 0, 0x126cff, 0xaafaff);
+                fill(ramp, ATMOSPHERE, 0xff400a, 0xffba57);
+                for (int i = 0; i < BELTS.length; i++)
+                    put(ramp, RINGS + i, BELTS[i].innerColor, BELTS[i].outerColor);
+                put(ramp, SHADOW, 0xff020719, 0x00020719);
+                ramp.upload();
+                ramp.setFilter(true, false);
+                texture = Minecraft.getInstance().getTextureManager().register("coint_planet_gradients", ramp);
+            }
+            RenderSystem.setShader(GameRenderer::getPositionTexShader);
+            RenderSystem.setShaderTexture(0, texture);
+            out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+        }
+
+        private static void fill(DynamicTexture ramp, int start, int haze, int rim) {
+            int[] colors = {haze, haze|0x58000000, rim|0xc8000000, haze|0x93000000, haze|0x38000000, haze};
+            for (int i = 0; i < ATMOSPHERE; i++) put(ramp, start + i, colors[i], colors[i + 1]);
+        }
+
+        private static void put(DynamicTexture ramp, int row, int inner, int outer) {
+            var image = ramp.getPixels();
+            image.setPixelRGBA(0, row, abgr(inner));
+            image.setPixelRGBA(1, row, abgr(outer));
+        }
+
+        private static int abgr(int argb) {
+            return (argb & 0xff00ff00) | ((argb & 255) << 16) | ((argb >> 16) & 255);
+        }
+    }
+
     private static void rings(Grid grid, BufferBuilder out, Matrix4f frame) {
-        for (var belt : BELTS)
-            grid.band(out, frame, belt.inner, 0, belt.innerColor, belt.outer, 0, belt.outerColor);
+        for (int i = 0; i < BELTS.length; i++)
+            grid.band(out, frame, BELTS[i].inner, 0, BELTS[i].outer, 0, Gradients.RINGS + i);
     }
 
     // The sky is rendered before terrain, so it must never leave the sphere in the depth buffer.
     // The distant observer has a fixed angle to the rings; pre-clip their hidden arcs once.
-    private record Arc(float x, float z, int color) {
-        static Arc point(float radius, int color, int index) {
+    private record Arc(float x, float z, float u, float v) {
+        static Arc point(float radius, float u, float v, int index) {
             double start = ClientHubSky.arcStart(radius);
             double angle = start + (Math.PI - 2*start) * index / NEAR.count;
-            return new Arc((float)Math.cos(angle)*radius, (float)Math.sin(angle)*radius, color);
+            return new Arc((float)Math.cos(angle)*radius, (float)Math.sin(angle)*radius, u, v);
         }
 
         void emit(BufferBuilder out, Matrix4f frame) {
-            out.vertex(frame, x, 0, z).color(color).endVertex();
+            out.vertex(frame, x, 0, z).uv(u, v).endVertex();
         }
     }
 
@@ -250,12 +308,14 @@ final class ClientHubLiftPlanet {
         private static Arc[] make() {
             Arc[] points = new Arc[BELTS.length * NEAR.count * 4];
             int n = 0;
-            for (var b : BELTS) {
-                var inner = Arc.point(b.inner, b.innerColor, 0);
-                var outer = Arc.point(b.outer, b.outerColor, 0);
+            for (int k = 0; k < BELTS.length; k++) {
+                var b = BELTS[k];
+                float v = Gradients.row(Gradients.RINGS + k);
+                var inner = Arc.point(b.inner, .25f, v, 0);
+                var outer = Arc.point(b.outer, .75f, v, 0);
                 for (int i = 1; i <= NEAR.count; i++) {
-                    var nextInner = Arc.point(b.inner, b.innerColor, i);
-                    var nextOuter = Arc.point(b.outer, b.outerColor, i);
+                    var nextInner = Arc.point(b.inner, .25f, v, i);
+                    var nextOuter = Arc.point(b.outer, .75f, v, i);
                     points[n++] = inner;
                     points[n++] = nextInner;
                     points[n++] = nextOuter;

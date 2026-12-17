@@ -55,6 +55,12 @@ enum ClientHubSky {
         return (1 - .5f * (skyLight - .2f)) * clear * clear;
     }
 
+    // The shader pack adapts exposure at night. Keep daylight at full strength and
+    // use sky light directly so fading out in rain cannot increase the gain.
+    static float shaderGain(float skyLight) {
+        return Math.max(.36f, Math.min(1f, .36f + .8f * (skyLight - .2f)));
+    }
+
     // At the tangent to the sphere the distance from the sight line to the centre is 1.
     // End the back of each belt there so it never shines through a translucent daytime globe.
     static double arcStart(float radius) {

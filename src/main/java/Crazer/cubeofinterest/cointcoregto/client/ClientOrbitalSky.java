@@ -65,17 +65,19 @@ public final class ClientOrbitalSky {
                 && (eye.hasEffect(MobEffects.BLINDNESS) || eye.hasEffect(MobEffects.DARKNESS))) return;
 
         float partial = event.getPartialTick();
-        float alpha = ClientHubSky.visibility(level.getSkyDarken(partial), level.getRainLevel(partial));
+        float skyLight = level.getSkyDarken(partial);
+        float alpha = ClientHubSky.visibility(skyLight, level.getRainLevel(partial));
         if (alpha < .01f) return;
         draw(event.getPoseStack().last().pose(), event.getProjectionMatrix(), ground,
-                ground.at(level.getGameTime(), partial), alpha);
+                ground.at(level.getGameTime(), partial), alpha, skyLight);
     }
 
     private static Matrix4f place(Matrix4f camera, float yaw, float elevation) {
         return new Matrix4f(camera).rotateY(yaw).rotateX(elevation).translate(0, 0, -DISTANCE);
     }
 
-    private static void draw(Matrix4f camera, Matrix4f projection, ClientHubSky ground, ClientHubSky.View view, float alpha) {
+    private static void draw(Matrix4f camera, Matrix4f projection, ClientHubSky ground, ClientHubSky.View view,
+                             float alpha, float skyLight) {
         var globe = place(camera, view.planetYaw(), view.planetElevation()).scale(DISTANCE * ClientHubSky.PLANET_RADIUS);
         var station = place(camera, view.stationYaw(), view.stationElevation()).rotateZ(view.bank())
                 .scale(DISTANCE * ClientHubSky.STATION_WIDTH);
@@ -94,8 +96,12 @@ public final class ClientOrbitalSky {
             RenderSystem.depthMask(false);
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
-            RenderSystem.setShaderColor(1, 1, 1, alpha);
-            if (planetVisible) ClientHubLiftPlanet.sky(globe, ground.showsExpert(), view.spin());
+            // Oculus replaces both vanilla programs with one flat-color, HDR world program.
+            // Leave headroom for bloom, especially on the station's fully powered white hull.
+            boolean flat = GameRenderer.getPositionTexColorShader() == GameRenderer.getPositionColorTexShader();
+            float gain = flat ? ClientHubSky.shaderGain(skyLight) : 1f;
+            RenderSystem.setShaderColor(gain, gain, gain, alpha);
+            if (planetVisible) ClientHubLiftPlanet.sky(globe, ground.showsExpert(), view.spin(), flat);
             if (stationVisible) station(station, view.pulse());
             if (flying) {
                 var out = Tesselator.getInstance().getBuilder();
@@ -131,8 +137,8 @@ public final class ClientOrbitalSky {
             out.vertex(frame,  .5f, -.25f, 0).uv(1, 1).endVertex();
             out.vertex(frame,  .5f,  .25f, 0).uv(1, 0).endVertex();
         } else {
-            RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
-            out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX);
+            RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+            out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
             ClientOrbitalPower.station(out,frame,power);
         }
         BufferUploader.drawWithShader(out.end());
@@ -173,6 +179,7 @@ public final class ClientOrbitalSky {
             texture.setFilter(true, false);
         }
         painted = view;
+        RenderSystem.setShader(GameRenderer::getPositionTexShader);
         RenderSystem.setShaderTexture(0, HULL);
         out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
         out.vertex(frame, LEFT, TOP, 0).uv(0, 0).endVertex();
