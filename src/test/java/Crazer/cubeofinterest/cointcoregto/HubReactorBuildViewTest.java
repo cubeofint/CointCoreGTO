@@ -27,6 +27,52 @@ class HubReactorBuildViewTest {
                 mask,goals,NORMAL,EXPERT);
     }
 
+    @Test void orbitalViewCarriesTheActualBlocksAndCanClearThePreviousSeason() {
+        var buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            for (var shell : HubReactorShell.values()) {
+                var mask = new BitSet();
+                mask.set(0);
+                mask.set(shell.parts.size() - 1);
+                var expected = new Sky(sample(shell, mask, List.of(1, 2, -1, -1)));
+                buffer.clear();
+                expected.encode(buffer);
+                assertEquals(expected, Sky.decode(buffer));
+                assertFalse(buffer.isReadable());
+            }
+            buffer.clear();
+            new Sky(null).encode(buffer);
+            assertNull(Sky.decode(buffer).view());
+            buffer.clear().writeByte(1);
+            assertThrows(DecoderException.class, () -> Sky.decode(buffer));
+            buffer.clear().writeZero(MAX_BYTES + 1);
+            assertThrows(DecoderException.class, () -> Sky.decode(buffer));
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test void orbitTracksOccupancyAndIgnitionIndependentlyOfSupplies() {
+        var shell = HubReactorShell.AURORA_INDUSTRIAL;
+        var mask = new BitSet();
+        mask.set(1);
+        var first = sample(shell, mask, IDLE);
+        assertTrue(HubReactorOrbit.changed(null, first));
+        var supplied = new HubReactorBuildView(shell.layout, Phase.BUILDING, false, OPEN + 300, 10000,
+                10000, shell.parts.size(), mask, IDLE, NORMAL, NORMAL);
+        assertFalse(HubReactorOrbit.changed(first, supplied));
+        mask.clear(1);
+        mask.set(3);
+        assertTrue(HubReactorOrbit.changed(first, sample(shell, mask, IDLE)));
+        assertTrue(HubReactorOrbit.changed(first, sample(HubReactorShell.AURORA, first.owned(), IDLE)));
+        mask.set(0, shell.parts.size());
+        var built = sample(shell, mask, IDLE);
+        var online = new HubReactorBuildView(shell.layout, Phase.ONLINE, false, OPEN + 600, 10000,
+                10000, shell.parts.size(), mask, IDLE, NORMAL, NORMAL);
+        assertTrue(built.sameHull(online));
+        assertTrue(HubReactorOrbit.changed(built, online));
+    }
+
     @Test void allLayoutsPreserveExactNoncontiguousIndicesAndFreezeMutableInputs() {
         for (var hull:HubReactorShell.values()) {
             var mask=new BitSet();

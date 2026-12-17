@@ -1,6 +1,7 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubLogistics;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHub;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
@@ -29,6 +30,11 @@ public final class HubReactorBuildNetwork {
     private static final SimpleChannel CHANNEL=NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse(CointCoreGTO.MODID+":project_build_view_v2"),()->"2",
             HubReactorBuildNetwork::compatible,HubReactorBuildNetwork::compatible);
+    // The sky can be viewed without a dispatch window. Never send unsolicited data on the GUI channel.
+    private static final SimpleChannel SKY=NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse(CointCoreGTO.MODID+":project_sky"),()->"1",
+            HubReactorBuildNetwork::skyCompatible,HubReactorBuildNetwork::skyCompatible);
+    private static boolean skyCompatible(String v) { return "1".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
 
     private static boolean compatible(String v) { return "2".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
     public static boolean supported(Connection connection) { return CHANNEL.isRemotePresent(connection); }
@@ -39,6 +45,8 @@ public final class HubReactorBuildNetwork {
             CHANNEL.registerMessage(0,Watch.class,Watch::encode,Watch::decode,HubReactorBuildNetwork::handle,
                     Optional.of(NetworkDirection.PLAY_TO_SERVER));
             CHANNEL.registerMessage(1,Update.class,Update::encode,Update::decode,HubReactorBuildNetwork::display,
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            SKY.registerMessage(0,Sky.class,Sky::encode,Sky::decode,HubReactorBuildNetwork::displaySky,
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         });
     }
@@ -72,6 +80,41 @@ public final class HubReactorBuildNetwork {
                 throw new DecoderException("Invalid site data",error);
             }
         }
+    }
+
+    record Sky(HubReactorBuildView view) {
+        void encode(FriendlyByteBuf b) {
+            if (view!=null) b.writeBytes(HubReactorBuildStore.encode(view));
+        }
+
+        static Sky decode(FriendlyByteBuf b) {
+            int length=b.readableBytes();
+            if (length==0) return new Sky(null);
+            if (length>MAX_BYTES) throw new DecoderException("Oversized orbital view");
+            byte[] data=new byte[length];
+            b.readBytes(data);
+            try { return new Sky(HubReactorBuildStore.decode(data)); }
+            catch (IllegalArgumentException | IndexOutOfBoundsException error) {
+                throw new DecoderException("Invalid orbital view",error);
+            }
+        }
+    }
+
+    static boolean supportsSky(ServerPlayer p) {
+        var connection=p.connection.connection;
+        return connection.isConnected() && SKY.isRemotePresent(connection);
+    }
+
+    static void sendSky(ServerPlayer p,HubReactorBuildView view) {
+        SKY.send(PacketDistributor.PLAYER.with(()->p),new Sky(view));
+    }
+
+    private static void displaySky(Sky data,Supplier<NetworkEvent.Context> context) {
+        var ctx=context.get();
+        var connection=ctx.getNetworkManager();
+        ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->
+                ClientHub.receiveOrbit(connection,data.view())));
+        ctx.setPacketHandled(true);
     }
 
     public static void request(UUID window) { CHANNEL.sendToServer(new Watch(window)); }

@@ -18,6 +18,7 @@ final class HubReactorDispatchService {
     private long nextWrite,retry,nextRead;
     private boolean reading,writing;
     private final HubReactorBuildFeed feed;
+    private final HubReactorOrbit orbit=new HubReactorOrbit();
 
     HubReactorDispatchService(HubReactor core) {
         this.core=core;
@@ -66,15 +67,19 @@ final class HubReactorDispatchService {
     void tick() {
         long tick=core.clock();
         feed.publish();
-        if (viewers.isEmpty() || tick<nextRead && !feed.due()) return;
+        boolean sky=feed.due() && orbit.due(core);
+        if (!sky && (viewers.isEmpty() || tick<nextRead && !feed.due())) return;
         viewers.entrySet().removeIf(e->!eligible(e.getKey(),e.getValue()));
-        if (viewers.isEmpty() || core.progress()==null || !core.fresh()) return;
+        if ((!sky && viewers.isEmpty()) || core.progress()==null || !core.fresh()) return;
         UUID run=core.progress().run;
-        if (feed.due() && viewers.values().stream().anyMatch(Viewer::build)) {
-            feed.read(sample->viewers.forEach((p,v)->{
-                if (v.build() && eligible(p,v))
-                    HubReactorBuildNetwork.send(p,v.window(),core.installation!=null,sample);
-            }));
+        if (sky || feed.due() && viewers.values().stream().anyMatch(Viewer::build)) {
+            feed.read(sample->{
+                if (sky) orbit.update(core,sample);
+                viewers.forEach((p,v)->{
+                    if (v.build() && eligible(p,v))
+                        HubReactorBuildNetwork.send(p,v.window(),core.installation!=null,sample);
+                });
+            });
         }
         if (tick<nextRead || reading || viewers.values().stream().allMatch(Viewer::build)) return;
         reading=true;

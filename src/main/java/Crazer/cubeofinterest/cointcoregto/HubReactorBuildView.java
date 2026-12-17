@@ -57,6 +57,9 @@ public record HubReactorBuildView(int layout, Phase phase, boolean demo, long no
     }
 
     @Override public BitSet owned() { return (BitSet)owned.clone(); }
+    public boolean sameHull(HubReactorBuildView other) {
+        return other!=null && layout==other.layout && owned.equals(other.owned);
+    }
     public int built() { return owned.cardinality(); }
     public List<HubReactorBlueprint.Part> parts() {
         var shell=HubReactorShell.saved(layout);

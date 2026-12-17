@@ -16,7 +16,7 @@ final class HubReactorBuildFeed {
     HubReactorBuildFeed(HubReactor core) { this.core=core; }
 
     private static boolean same(HubReactorBuildView a, HubReactorBuildView b) {
-        return a.phase()==b.phase() && a.layout()==b.layout() && a.built()==b.built()
+        return a.phase()==b.phase() && a.sameHull(b)
                 && a.normal()==b.normal() && a.expert()==b.expert() && a.targets().equals(b.targets())
                 && a.normalSupply().equals(b.normalSupply()) && a.expertSupply().equals(b.expertSupply());
     }

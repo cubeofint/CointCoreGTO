@@ -4,6 +4,7 @@ import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubNetwork.Entry;
 import Crazer.cubeofinterest.cointcoregto.HubRoster;
+import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -22,6 +23,8 @@ import java.util.List;
 public final class ClientHub {
     private static Connection enabled;
     private static ClientHubSky ground = ClientHubSky.NONE;
+    private static HubReactorBuildView orbit;
+    private static long receivedOrbit;
     private static Screen menuOrigin;
 
     private ClientHub() {}
@@ -47,6 +50,15 @@ public final class ClientHub {
     static ClientHubSky ground() {
         return available() ? ground : ClientHubSky.NONE;
     }
+
+    public static void receiveOrbit(Connection connection, HubReactorBuildView view) {
+        if (connection != connection() || !connection.isConnected() || HubNetwork.isLobby(connection)) return;
+        orbit = view;
+        receivedOrbit = System.nanoTime();
+    }
+
+    static HubReactorBuildView orbit() { return orbit; }
+    static boolean recentOrbit() { return System.nanoTime() - receivedOrbit < 3_000_000_000L; }
 
     public static void open(Connection connection, List<Entry> entries, boolean travel) {
         Minecraft client = Minecraft.getInstance();
@@ -100,6 +112,7 @@ public final class ClientHub {
     public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
         enabled = null;
         ground = ClientHubSky.NONE;
+        orbit = null;
         menuOrigin = null;
     }
 }

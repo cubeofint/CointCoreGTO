@@ -1,6 +1,8 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
+import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView.Phase;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -10,6 +12,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffects;
@@ -17,18 +20,33 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FogType;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 
+import static Crazer.cubeofinterest.cointcoregto.client.ClientOrbitalReactor.*;
+
 /** Distant objects in the overworld sky. No camera translation, world geometry or depth writes. */
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, value = Dist.CLIENT)
 public final class ClientOrbitalSky {
     private static final ResourceLocation HORIZON = ResourceLocation.tryParse("cointcoregto:textures/horizon/station.png");
+    private static final ResourceLocation HULL = ResourceLocation.tryParse("cointcoregto:dynamic/orbital_reactor");
+    private static DynamicTexture texture;
+    private static ClientOrbitalReactor reactor;
+    private static HubReactorBuildView painted;
     private static final float DISTANCE = 16;
 
     private ClientOrbitalSky() {}
+
+    @SubscribeEvent
+    public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        if (texture != null) Minecraft.getInstance().getTextureManager().release(HULL);
+        texture = null;
+        reactor = null;
+        painted = null;
+    }
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
@@ -86,7 +104,7 @@ public final class ClientOrbitalSky {
         }
     }
 
-    // Orthographic view of the Horizon exhibit. Lights are anchored to its 1280 × 640 image.
+    // The station asset has an empty foundation. Only the small central layer changes.
     private static void station(Matrix4f frame, float pulse) {
         var out = Tesselator.getInstance().getBuilder();
         RenderSystem.disableCull();
@@ -100,10 +118,11 @@ public final class ClientOrbitalSky {
         BufferUploader.drawWithShader(out.end());
 
         var lights = frame.scale(1/1280f, -1/1280f, 1).translate(-640, -320, 0);
+        var view = ClientHub.orbit();
+        if (view != null && view.built() > 0) hull(out, lights, view);
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        glow(out, lights, 640, 262, 112, 0x614ad7ff);
-        glow(out, lights, 640, 262, 37, 0xc3ebffff);
+        if (view != null) workLights(out, lights, view, pulse);
         glow(out, lights, 449, 363, 68, 0x7821baff);
         glow(out, lights, 854, 336, 68, 0x78ff9631);
         int beacon = (int)(55 + 200 * pulse) << 24 | 0xff5232;
@@ -112,6 +131,55 @@ public final class ClientOrbitalSky {
         glow(out, lights, 923, 57, 21, beacon);
         glow(out, lights, 1136, 184, 21, beacon);
         BufferUploader.drawWithShader(out.end());
+    }
+
+    private static void hull(BufferBuilder out, Matrix4f frame, HubReactorBuildView view) {
+        if (painted != view && !view.sameHull(painted)) {
+            if (painted == null || painted.layout() != view.layout())
+                reactor = new ClientOrbitalReactor(view.parts());
+            if (texture == null) {
+                texture = new DynamicTexture(WIDTH, HEIGHT, false);
+                Minecraft.getInstance().getTextureManager().register(HULL, texture);
+            }
+            int[] pixels = reactor.paint(view.owned());
+            var image = texture.getPixels();
+            for (int i = 0; i < pixels.length; i++) {
+                int argb = pixels[i];
+                image.setPixelRGBA(i % WIDTH, i / WIDTH,
+                        (argb & 0xff00ff00) | ((argb & 255) << 16) | ((argb >> 16) & 255));
+            }
+            texture.upload();
+            texture.setFilter(true, false);
+        }
+        painted = view;
+        RenderSystem.setShaderTexture(0, HULL);
+        out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+        out.vertex(frame, LEFT, TOP, 0).uv(0, 0).endVertex();
+        out.vertex(frame, LEFT, TOP + HEIGHT, 0).uv(0, 1).endVertex();
+        out.vertex(frame, LEFT + WIDTH, TOP + HEIGHT, 0).uv(1, 1).endVertex();
+        out.vertex(frame, LEFT + WIDTH, TOP, 0).uv(1, 0).endVertex();
+        BufferUploader.drawWithShader(out.end());
+    }
+
+    private static void workLights(BufferBuilder out, Matrix4f frame, HubReactorBuildView view, float pulse) {
+        if (view.phase() == Phase.BUILDING && ClientHub.recentOrbit()) {
+            var parts = view.parts();
+            for (int index : view.targets()) {
+                if (index < 0) continue;
+                var part = parts.get(index);
+                int u = (int)Math.round(x(part)), v = (int)Math.round(y(part));
+                glow(out, frame, u, v, 14 + (int)(pulse * 10), part.side() == 1 ? 0xbaff9d32 : 0xba45dfff);
+                glow(out, frame, u, v, 6, 0xfaffffff);
+            }
+        }
+        if ((view.phase() == Phase.IGNITION || view.phase() == Phase.ONLINE)
+                && view.built() == view.parts().size()) {
+            int cy = (int)Math.round(y(0, view.coreY(), 0));
+            boolean starting = view.phase() == Phase.IGNITION;
+            glow(out, frame, 640, cy, starting ? 75 + (int)(pulse * 72) : 112, 0x614ad7ff);
+            glow(out, frame, 640, cy, 37, 0xc3ebffff);
+            glow(out, frame, 640, cy, 13, 0xffffffff);
+        }
     }
 
     private static void glow(BufferBuilder out, Matrix4f frame, int x, int y, int radius, int color) {
