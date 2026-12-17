@@ -266,7 +266,7 @@ public final class HubReactor {
         if (!b.loading && tick >= b.nextRead) {
             b.loading = true;
             b.nextRead = tick + 60;
-            async(() -> store.scores(snapshot), scores -> {
+            async(() -> store.scores(snapshot, installation!=null), scores -> {
                 b.loading = false;
                 b.scored = snapshot;
                 b.scores = scores;
@@ -279,6 +279,12 @@ public final class HubReactor {
         }
         // An older row index can refer to a different item after editing the manifest.
         return b.scored!=null && b.scored.rows.equals(snapshot.rows) ? b.scores : null;
+    }
+
+    HubHorizonArchive.Roll memorial(HubReactorPlan snapshot) {
+        var scores=standings(snapshot);
+        var board=boards.get(snapshot.site.id());
+        return scores!=null && board!=null && snapshot.sameBuild(board.scored) ? scores.memorial : null;
     }
 
     private void announceLaunch(HubReactorPlan plan) {

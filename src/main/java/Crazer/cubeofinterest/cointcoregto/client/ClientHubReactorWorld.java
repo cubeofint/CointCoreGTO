@@ -105,7 +105,8 @@ public final class ClientHubReactorWorld {
             float seconds = !s.built() || s.launch() < 0 ? 0 : (now-scene.ignition)/1000f;
             float clock = (now % 60000) * (float)(PI/30000);
             var model = new ClientHubReactorWorld(pose, buffers.getBuffer(RenderType.debugQuads()),s);
-            if (!s.built()) model.blueprint(s,clock);
+            if (!s.built() && !ClientHubHorizon.project(s,pose.last().pose(),event.getProjectionMatrix(),now))
+                model.blueprint(s,clock);
             int total = s.normal()+s.expert();
             if (s.built() && total >= 18000) model.core(seconds,clock,.53f+.47f*smooth((total-18000)/2000f),distance < 70*70);
             if (ceremony) model.ignition(seconds);

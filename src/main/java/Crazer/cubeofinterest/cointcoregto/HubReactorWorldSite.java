@@ -438,6 +438,7 @@ final class HubReactorWorldSite extends SavedData {
             }
             next = HubOrbitPower.installed(shell, owned, launch);
         }
+        HubHorizonArchive.get(level).tick(service,level,plan,next,center,turns,shell.layout,owned);
         // A small heartbeat also covers logins, respawns and returns from Umbra.
         if (next.equals(lighting) && (next.circuits()<0 || service.clock()%40!=0)) return;
         lighting = next;

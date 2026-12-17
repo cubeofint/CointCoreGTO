@@ -33,7 +33,7 @@ import static Crazer.cubeofinterest.cointcoregto.client.ClientHubBoardData.*;
 
 /** Suspended above the central aisle. Only the arrival side faces the player. */
 @Mod.EventBusSubscriber(modid=CointCoreGTO.MODID,value=Dist.CLIENT)
-public final class ClientHubBoard extends ClientHubBoardArt {
+public final class ClientHubBoard extends ClientHubBoardArt implements ClientHubHorizonArt.Canvas {
     private static final float UNIT=1/32f;
     private static final double X=.5,Y=HubOrbitLift.DECK+9.125,Z=122.75;
     private static final AABB BOUNDS=new AABB(X-WIDTH*UNIT/2,Y-HEIGHT*UNIT,Z-.1,X+WIDTH*UNIT/2,Y,Z+.1);
@@ -112,13 +112,19 @@ public final class ClientHubBoard extends ClientHubBoardArt {
             pose.translate(X-WIDTH*UNIT/2-eye.x,Y-eye.y,Z-eye.z);
             pose.scale(UNIT,-UNIT,UNIT);
             art.plane.set(pose.last().pose());
-            art.draw(current,now);
+            art.draw(current,now,null);
         } finally {
             pose.popPose();
         }
     }
 
-    private void draw(Frame frame,long now) {
+    static void panel(Matrix4f plane,ClientHubHorizonArt panel) {
+        if (art==null) art=new ClientHubBoard();
+        art.plane.set(plane);
+        art.draw(null,0,panel);
+    }
+
+    private void draw(Frame frame,long now,ClientHubHorizonArt panel) {
         var shader=RenderSystem.getShader();
         var color=RenderSystem.getShaderColor();
         float r=color[0],g=color[1],b=color[2],a=color[3];
@@ -131,7 +137,8 @@ public final class ClientHubBoard extends ClientHubBoardArt {
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
             mesh.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
-            glass(frame,now);
+            if (panel==null) glass(frame,now);
+            else panel.glass(this);
             BufferUploader.drawWithShader(mesh.end());
         } finally {
             RenderSystem.enableCull();
@@ -140,11 +147,12 @@ public final class ClientHubBoard extends ClientHubBoardArt {
             RenderSystem.setShaderColor(r,g,b,a);
             RenderSystem.setShader(()->shader);
         }
-        content(frame,now);
+        if (panel==null) content(frame,now);
+        else panel.ink(this);
         text.endBatch();
     }
 
-    @Override void quad(float x,float y,float a,float b,float c,float d,float u,float v,int color) {
+    @Override public void quad(float x,float y,float a,float b,float c,float d,float u,float v,int color) {
         mesh.vertex(plane,x,y,0).color(color).endVertex();
         mesh.vertex(plane,a,b,0).color(color).endVertex();
         mesh.vertex(plane,c,d,0).color(color).endVertex();
@@ -162,7 +170,22 @@ public final class ClientHubBoard extends ClientHubBoardArt {
         out.vertex(plane,x+radius,y-radius,.1f).color(-1).uv(r,v).uv2(light).endVertex();
     }
 
-    @Override void label(String value,int x,int y,int width,float size,int color,boolean bold,int align) {
+    @Override public void face(java.util.UUID player,int x,int y,int size) {
+        var connection=Minecraft.getInstance().getConnection();
+        var info=connection==null?null:connection.getPlayerInfo(player);
+        var skin=info==null?net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin(player):info.getSkinLocation();
+        var out=text.getBuffer(RenderType.text(skin));
+        for (int layer=0;layer<=1;layer++) {
+            float u=(8+32*layer)/64f, v=8/64f, z=.2f+layer*.02f;
+            int light=LightTexture.FULL_BRIGHT;
+            out.vertex(plane,x,y,z).color(-1).uv(u,v).uv2(light).endVertex();
+            out.vertex(plane,x,y+size,z).color(-1).uv(u,v+.125f).uv2(light).endVertex();
+            out.vertex(plane,x+size,y+size,z).color(-1).uv(u+.125f,v+.125f).uv2(light).endVertex();
+            out.vertex(plane,x+size,y,z).color(-1).uv(u+.125f,v).uv2(light).endVertex();
+        }
+    }
+
+    @Override public void label(String value,int x,int y,int width,float size,int color,boolean bold,int align) {
         if (value.isEmpty()) return;
         Font font=Minecraft.getInstance().font;
         var style=bold?ClientHubTabFonts.heading():ClientHubTabFonts.body();

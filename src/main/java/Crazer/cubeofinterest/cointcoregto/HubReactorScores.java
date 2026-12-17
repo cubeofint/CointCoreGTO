@@ -105,6 +105,28 @@ public final class HubReactorScores {
         players.computeIfAbsent(id,Player::new).amounts[mat][0]=amount;
     }
 
+    HubHorizonArchive.Roll memorial;
+    String firstShipment = "";
+
+    /** Materialize the permanent roll once on the worker, never once per nearby spectator. */
+    HubHorizonArchive.Roll roll() {
+        var people = new HashMap<UUID,HubHorizon.Personal>();
+        var bill = rules.bill(project);
+        for (var p : players.values()) {
+            int crystals=0;
+            for (int i=0;i<bill.size();i++) if (bill.get(i).resonance()) crystals+=p.amounts[i][0];
+            people.put(p.id,new HubHorizon.Personal(p.points[0],p.points[1],p.places[BOTH],p.payments.size(),crystals));
+        }
+        return new HubHorizonArchive.Roll(podium(playerBoards.get(BOTH)),podium(teamBoards.get(BOTH)),
+                firstShipment,Map.copyOf(people));
+    }
+
+    private List<HubHorizon.Entry> podium(List<Tally> board) {
+        return board.stream().limit(3).map(t -> new HubHorizon.Entry(t.id,
+                t.name.isBlank() ? "Инженер " + t.id.toString().substring(0,6) : t.name,
+                t.places[BOTH],t.total(BOTH),t.points[0]==0 ? 1 : t.points[1]==0 ? 0 : 2)).toList();
+    }
+
     HubReactorScores finish() {
         for (int scope = 0; scope <= BOTH; scope++) {
             playerBoards.add(board(players.values(), scope));

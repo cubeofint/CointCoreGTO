@@ -280,6 +280,10 @@ final class HubReactorStore {
     }
 
     HubReactorScores scores(HubReactorPlan plan) throws SQLException {
+        return scores(plan,false);
+    }
+
+    HubReactorScores scores(HubReactorPlan plan, boolean memorial) throws SQLException {
         return transaction(db -> {
             var scores = new HubReactorScores(plan.rules, plan.project);
             try (var p = db.prepareStatement("""
@@ -313,7 +317,24 @@ final class HubReactorStore {
                     }
                 }
             }
-            return scores.finish();
+            boolean archive=memorial && plan.phased() && !plan.site.demo();
+            if (archive) {
+                // The dock feed expires. The permanent cargo index only contains accepted Zenith flights.
+                try (var p=db.prepareStatement("""
+                        SELECT a.player_name FROM coint_gto_zenith_cargo z
+                        LEFT JOIN coint_gto_reactor_authors a ON a.operation_id=z.operation_id
+                        WHERE z.run_id=? AND z.stage_key=? ORDER BY z.arrival_id LIMIT 1
+                        """)) {
+                    p.setString(1,plan.run.toString());
+                    p.setString(2,plan.project.key);
+                    try (var r=p.executeQuery()) {
+                        if (r.next()) scores.firstShipment = new Author(r.getString(1),null,"").name();
+                    }
+                }
+            }
+            scores.finish();
+            if (archive) scores.memorial=scores.roll();
+            return scores;
         });
     }
 
