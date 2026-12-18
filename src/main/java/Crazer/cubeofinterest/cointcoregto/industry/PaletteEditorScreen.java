@@ -188,8 +188,8 @@ public final class PaletteEditorScreen extends Screen {
         }
         if (!inventory) {
             pin(entry(selected.active()));
-            pin(entry(selected.original()));
             pin(entry(selected.odyssey()));
+            pin(entry(selected.original()));
         }
         results.addAll(pinned.values());
         if (!inventory) catalog.forEach(this::match);
@@ -263,8 +263,8 @@ public final class PaletteEditorScreen extends Screen {
             }
             case PRESETS -> {
                 int space = (bottom-top-20)/3;
-                button("По умолчанию", left, top+20, 98, false, () -> preset(Row::original));
-                button("Одиссея", left, top+20+space, 98, false, () -> preset(Row::odyssey))
+                button("По умолчанию", left, top+20, 98, false, () -> preset(Row::odyssey));
+                button("Классика", left, top+20+space, 98, false, () -> preset(Row::original))
                         .active = hasOdyssey();
                 button("Как на сервере", left, top+20+space*2, 98, false, () -> preset(Row::active));
                 button("Отмена", left, footer, 72, false, this::onClose);
@@ -475,8 +475,8 @@ public final class PaletteEditorScreen extends Screen {
             if (under == i) {
                 tip(e.label(), "§7"+e.id());
                 if (selected.active().equals(e.id())) hover.add(Component.literal("§bНа сервере"));
-                if (selected.original().equals(e.id())) hover.add(Component.literal("§7По умолчанию"));
-                else if (selected.odyssey().equals(e.id())) hover.add(Component.literal("§7Обшивка «Одиссеи»"));
+                if (selected.odyssey().equals(e.id())) hover.add(Component.literal("§7По умолчанию"));
+                else if (selected.original().equals(e.id())) hover.add(Component.literal("§7Классика"));
             }
         }
         boolean scanning = !inventory && registry.hasNext();
@@ -519,8 +519,9 @@ public final class PaletteEditorScreen extends Screen {
             case PRESETS -> {
                 int space = (bottom-top-20)/3;
                 label(g, "Загрузить в черновик  /  "+name, left, top+2, span, CYAN);
-                label(g, "Исходные материалы машины", left+105, top+26, span-105, TEXT);
-                label(g, hasOdyssey() ? "Обшивка «Одиссеи»" : "Нет обшивки для этой схемы",
+                label(g, hasOdyssey() ? "Белая обшивка «Одиссеи»" : "Исходные материалы машины",
+                        left+105, top+26, span-105, TEXT);
+                label(g, hasOdyssey() ? "Прежние материалы корпуса" : "Нет второго набора для этой схемы",
                         left+105, top+26+space, span-105, hasOdyssey() ? TEXT : MUTED);
                 label(g, "Отменить все замены", left+105, top+26+space*2, span-105, TEXT);
             }

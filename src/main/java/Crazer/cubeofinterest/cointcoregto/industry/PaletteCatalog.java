@@ -153,7 +153,7 @@ final class PaletteCatalog {
 
     static Map<Character,String> defaults(String machine) {
         var defaults = new TreeMap<Character,String>();
-        spec(machine).materials.forEach((code, m) -> defaults.put(code, key(m.original())));
+        spec(machine).materials.forEach((code, m) -> defaults.put(code, key(m.defaults()[0])));
         return defaults;
     }
 

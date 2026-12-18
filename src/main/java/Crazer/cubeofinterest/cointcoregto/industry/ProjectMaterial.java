@@ -32,15 +32,14 @@ record ProjectMaterial(String slot, Block original, Block odyssey, Block[] defau
         if (block == null || block == Blocks.AIR) {
             throw new IllegalStateException("Missing " + replacement + " for " + machine + " (" + code + ")");
         }
-        // GT builds from the first candidate. Keep the optional skin valid on existing machines.
+        // GT builds from the first candidate. Older shells still match at the same positions.
         return new ProjectMaterial(machine + "/" + code, original, block,
-                block == original ? new Block[]{original} : new Block[]{original, block});
+                block == original ? new Block[]{original} : new Block[]{block, original});
     }
 
     PredicateBlocks selection(List<Block> newestFirst) {
         var ordered = new LinkedHashSet<>(newestFirst);
-        ordered.add(original);
-        ordered.add(odyssey);
+        java.util.Collections.addAll(ordered, defaults);
         return new PredicateBlocks(ordered.toArray(Block[]::new));
     }
 

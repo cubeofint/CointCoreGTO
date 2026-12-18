@@ -21,12 +21,12 @@ final class OdysseyPreviewCache {
                 if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 65536) continue;
                 // The binary item stream stores the namespace and path as separate UTF strings.
                 String ids = Files.readString(file, StandardCharsets.ISO_8859_1);
-                if (!ids.contains("cointcoregto") || !ids.contains(name) || !ids.contains("odyssey_casing")) continue;
+                if (!ids.contains("cointcoregto") || !ids.contains(name) || ids.contains("odyssey_casing")) continue;
                 long version = System.currentTimeMillis();
-                Files.move(file, directory.resolve(name + ".odyssey-" + version));
+                Files.move(file, directory.resolve(name + ".pre-odyssey-" + version));
                 var parts = directory.resolve(name + "_parts");
                 if (Files.isRegularFile(parts, LinkOption.NOFOLLOW_LINKS)) {
-                    Files.move(parts, directory.resolve(name + "_parts.odyssey-" + version));
+                    Files.move(parts, directory.resolve(name + "_parts.pre-odyssey-" + version));
                 }
             } catch (IOException ex) {
                 LogManager.getLogger("CointCoreGTO:EMI").warn("Cannot refresh GTO preview for {}", name, ex);

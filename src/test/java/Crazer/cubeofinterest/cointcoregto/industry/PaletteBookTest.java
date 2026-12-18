@@ -17,15 +17,17 @@ class PaletteBookTest {
     private static final String ID = "factory_blocks:sturdy";
     private static final Map<Character,String> STOCK = Map.of('D', ID);
 
-    @Test void odysseyIsAnExplicitChoiceAndResetKeepsCompatibility() {
-        var defaults = Map.of('D', ProjectWorksLayout.press().panels().get('D'));
+    @Test void classicCanBeSelectedAndResetToOdysseyWithoutLosingCompatibility() {
+        var classic = Map.of('D', ProjectWorksLayout.press().panels().get('D'));
         var skin = OdysseyPalette.replacement(PRESS, 'D');
-        assertEquals(STOCK, defaults);
+        assertEquals(STOCK, classic);
         assertEquals("cointcoregto:odyssey_casing", skin);
-        var selected = PaletteBook.EMPTY.apply(0, PRESS, defaults, Map.of('D', skin));
-        assertEquals(List.of(skin), selected.machines().get(PRESS).get('D'));
+        var defaults = Map.of('D', skin);
+        assertSame(PaletteBook.EMPTY, PaletteBook.EMPTY.apply(0, PRESS, defaults, defaults));
+        var selected = PaletteBook.EMPTY.apply(0, PRESS, defaults, classic);
+        assertEquals(List.of(ID), selected.machines().get(PRESS).get('D'));
         var reset = selected.apply(1, PRESS, defaults, defaults);
-        assertEquals(List.of(ID, skin), reset.machines().get(PRESS).get('D'));
+        assertEquals(List.of(skin, ID), reset.machines().get(PRESS).get('D'));
         assertSame(reset, reset.apply(2, PRESS, defaults, defaults));
     }
 

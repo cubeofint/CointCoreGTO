@@ -30,7 +30,7 @@ class OdysseyPaletteTest {
     }
 
     @Test
-    void onlyTheBaseOfZenithOffersOptionalPanelsAndTheReceiverStaysAReceiver() {
+    void onlyTheBaseOfZenithUsesOdysseyPanelsAndTheReceiverStaysAReceiver() {
         var base = ZenithLayout.build();
         assertEquals(1931201623, fingerprint(base));
         assertEquals(ZenithLayout.legacy().panels(), base.panels());
