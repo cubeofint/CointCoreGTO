@@ -18,6 +18,8 @@ import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 
 /** Replaces only the list overlay while a current server snapshot is available. */
@@ -29,12 +31,14 @@ public final class ClientHubTab {
     private static final int GAP = 3;
     private static final int NAME_MARGIN = 18;
     private static final int HEADER_MARGIN = 14;
-    private record Column(int width, FormattedCharSequence label, Component online, int onlineWidth,
-                          FormattedCharSequence[] names) {}
+    private record Column(int width, int[] lanes, FormattedCharSequence label, Component online, int onlineWidth,
+                          FormattedCharSequence[] names) {
+        int start(int lane) { return ClientHubTabLayout.start(names.length, lanes.length, lane); }
+    }
     private static Column[] columns;
     private static Component title, empty, footer;
     private static int footerStart, footerLines;
-    private static int measuredWidth;
+    private static int measuredWidth, measuredRows;
     private static double measuredScale;
     private static Connection origin;
     private static List<HubRoster.Node> nodes = List.of();
@@ -91,9 +95,12 @@ public final class ClientHubTab {
     }
 
     // Measure the styled text once per roster or GUI change. Keep the same font when clipping.
-    private static void measure(Font font, int width, double scale) {
+    private static void measure(Font font, int width, int maxRows, double scale) {
         int count = nodes.size(), total = 0;
-        int[] widths = new int[count];
+        int[] sizes = nodes.stream().mapToInt(node -> node.rows().size()).toArray();
+        int[] lanes = ClientHubTabLayout.lanes(sizes, width - 10, maxRows);
+        int[] widths = new int[Arrays.stream(lanes).sum()];
+        int index = 0;
         Component[] labels = new Component[count], online = new Component[count];
         Component[][] names = new Component[count][];
         for (int i = 0; i < count; i++) {
@@ -101,38 +108,54 @@ public final class ClientHubTab {
             total += node.rows().size();
             labels[i] = heading(node.label());
             online[i] = heading(node.rows().size() + "/" + node.slots());
-            int wanted = font.width(labels[i]) + font.width(online[i]) + HEADER_MARGIN;
+            int header = font.width(labels[i]) + font.width(online[i]) + HEADER_MARGIN;
             names[i] = new Component[node.rows().size()];
-            for (int j = 0; j < names[i].length; j++) {
-                names[i][j] = body(node.rows().get(j).display());
-                wanted = Math.max(wanted, font.width(names[i][j]) + NAME_MARGIN);
+            for (int lane = 0; lane < lanes[i]; lane++) {
+                int wanted = Math.max(64, (header + lanes[i] - 1) / lanes[i]);
+                int end = ClientHubTabLayout.start(sizes[i], lanes[i], lane + 1);
+                for (int j = ClientHubTabLayout.start(sizes[i], lanes[i], lane); j < end; j++) {
+                    names[i][j] = body(node.rows().get(j).display());
+                    wanted = Math.max(wanted, font.width(names[i][j]) + NAME_MARGIN);
+                }
+                widths[index++] = wanted;
             }
-            widths[i] = Math.max(wanted, 64);
         }
-        ClientHubTabLayout.fit(widths, width - 10 - GAP * (count - 1));
+        ClientHubTabLayout.fit(widths, width - 10 - GAP * (widths.length - 1));
         Column[] result = new Column[count];
+        index = 0;
         for (int i = 0; i < count; i++) {
-            int available = widths[i] - NAME_MARGIN;
-            var rows = new FormattedCharSequence[names[i].length];
-            for (int j = 0; j < rows.length; j++) {
-                Component name = names[i][j];
-                rows[j] = font.width(name) <= available ? name.getVisualOrderText()
-                        : fit(font, body(nodes.get(i).rows().get(j).name()), available);
-            }
+            int[] parts = Arrays.copyOfRange(widths, index, index + lanes[i]);
+            index += lanes[i];
+            int span = Arrays.stream(parts).sum() + GAP * (parts.length - 1);
             int counter = font.width(online[i]);
-            result[i] = new Column(widths[i], fit(font, labels[i], widths[i] - counter - HEADER_MARGIN),
+            var rows = new FormattedCharSequence[names[i].length];
+            var column = new Column(span, parts, fit(font, labels[i], span - counter - HEADER_MARGIN),
                     online[i], counter, rows);
+            for (int lane = 0; lane < parts.length; lane++) {
+                int available = parts[lane] - NAME_MARGIN;
+                for (int j = column.start(lane); j < column.start(lane + 1); j++) {
+                    Component name = names[i][j];
+                    rows[j] = font.width(name) <= available ? name.getVisualOrderText()
+                            : fit(font, body(nodes.get(i).rows().get(j).name()), available);
+                }
+            }
+            result[i] = column;
         }
         title = heading("COINT  GTO   §b•   §f" + total);
         empty = body("—");
         columns = result;
         measuredWidth = width;
+        measuredRows = maxRows;
         measuredScale = scale;
     }
 
     private static boolean active() {
         return !nodes.isEmpty() && origin != null && origin == ClientHub.connection()
                 && System.nanoTime() - received < 20_000_000_000L;
+    }
+
+    public static Collection<String> suggestions(Collection<String> local, String input) {
+        return active() ? ClientHubChatNames.merge(local, input, nodes) : local;
     }
 
     @SubscribeEvent
@@ -159,15 +182,18 @@ public final class ClientHubTab {
         var font = mc.font;
         int count = nodes.size(), width = g.guiWidth();
         double scale = mc.getWindow().getGuiScale();
-        if (columns == null || measuredWidth != width || measuredScale != scale) measure(font, width, scale);
+        var chat = mc.gui.getChat();
+        int maxRows = ClientHubTabLayout.visibleRows(g.guiHeight(), Mth.ceil(chat.getHeight() * chat.getScale()));
+        if (columns == null || measuredWidth != width || measuredRows != maxRows || measuredScale != scale)
+            measure(font, width, maxRows, scale);
         int span = GAP * (count - 1);
         int longest = 1;
         for (Column column : columns) {
             span += column.width();
-            longest = Math.max(longest, column.names().length);
+            longest = Math.max(longest, column.start(1));
         }
         int start = (width - span) / 2;
-        int lines = Math.min(longest, Math.max(1, (g.guiHeight() - 69) / 12));
+        int lines = Math.min(longest, maxRows);
         limit = longest - lines;
         offset = Math.min(offset, limit);
         roundedFill(g, start, 6, start + span, 24, 0xEF081A31, HEADER_INSETS);
@@ -178,24 +204,28 @@ public final class ClientHubTab {
             Column column = columns[i];
             int x = left, right = x + column.width();
             left = right + GAP;
-            int first = Math.min(offset, Math.max(0, node.rows().size() - lines));
-            int end = Math.min(node.rows().size(), first + lines);
             roundedFill(g, x, 26, right, 43, node.lobby() ? 0xED154558 : 0xED174895, HEADER_INSETS);
             g.drawString(font, column.label(), x + 5, 31, 0xFFFFFF, false);
             g.drawString(font, column.online(), right - column.onlineWidth() - 4, 31, 0x7DF5CE, false);
-            if (end == 0) {
+            if (node.rows().isEmpty()) {
                 roundedFill(g, x, 45, right, 56, PLAYER_ROW_BACKGROUND, ROW_INSETS);
                 g.drawCenteredString(font, empty, (x + right) / 2, 47, 0xE1EDFF);
             }
-            for (int j = first; j < end; j++) {
-                var row = node.rows().get(j);
-                int y = 47 + (j - first) * 12;
-                roundedFill(g, x, y - 2, right, y + 9, PLAYER_ROW_BACKGROUND, ROW_INSETS);
-                if (row.uuid().equals(mc.player.getUUID())) g.fill(x + 1, y - 1, x + 2, y + 8, 0xFF7DB9FF);
-                g.drawString(font, column.names()[j], x + 4, y, 0xFFFFFF, true);
-                int bars = row.ping() < 150 ? 3 : row.ping() < 300 ? 2 : 1;
-                for (int k = 0; k < bars; k++) g.fill(right - 10 + k * 3, y + 5 - k * 2,
-                        right - 8 + k * 3, y + 8, bars == 3 ? 0xFF40ECB6 : 0xFFFFBB54);
+            for (int lane = 0; lane < column.lanes().length; lane++) {
+                int end = column.start(lane + 1);
+                int first = Math.min(column.start(lane) + offset, Math.max(column.start(lane), end - lines));
+                int edge = x + column.lanes()[lane];
+                for (int j = first; j < Math.min(end, first + lines); j++) {
+                    var row = node.rows().get(j);
+                    int y = 47 + (j - first) * 12;
+                    roundedFill(g, x, y - 2, edge, y + 9, PLAYER_ROW_BACKGROUND, ROW_INSETS);
+                    if (row.uuid().equals(mc.player.getUUID())) g.fill(x + 1, y - 1, x + 2, y + 8, 0xFF7DB9FF);
+                    g.drawString(font, column.names()[j], x + 4, y, 0xFFFFFF, true);
+                    int bars = row.ping() < 150 ? 3 : row.ping() < 300 ? 2 : 1;
+                    for (int k = 0; k < bars; k++) g.fill(edge - 10 + k * 3, y + 5 - k * 2,
+                            edge - 8 + k * 3, y + 8, bars == 3 ? 0xFF40ECB6 : 0xFFFFBB54);
+                }
+                x = edge + GAP;
             }
         }
         if (limit > 0) {

@@ -15,7 +15,8 @@ import java.nio.file.Files;
 public final class HubLobbyDiscord {
     private static final Logger LOG = LogManager.getLogger("CointCoreGTO:HubDiscord");
     private record Settings(boolean enabled, String bot_token, String webhook_url, String avatar_url_template,
-                            String channel_id, String online_status_channel_id, int online_status_update_seconds) {}
+                            String channel_id, String online_status_channel_id, int online_status_update_seconds,
+                            String log_channel_id, boolean send_local_chat, boolean send_private_chat) {}
     private boolean started;
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -25,7 +26,8 @@ public final class HubLobbyDiscord {
         try {
             Settings config = new Gson().fromJson(Files.readString(path), Settings.class);
             if (!config.enabled) return;
-            if (!HubService.isLobby(event.getServer()) || HubChat.direct(event.getServer()) == null) {
+            HubPrivateChat chat = HubChat.direct(event.getServer());
+            if (!HubService.isLobby(event.getServer()) || chat == null) {
                 LOG.error("Discord requires a running lobby with shared chat enabled");
                 return;
             }
@@ -36,9 +38,19 @@ public final class HubLobbyDiscord {
                 LOG.error("Check the bot and channel settings in {}", path.getFileName());
                 return;
             }
+            String logChannel = "";
+            if (config.send_local_chat || config.send_private_chat) {
+                if (HubDiscordFeed.separateLogChannel(config.log_channel_id, config.channel_id, config.online_status_channel_id)) {
+                    logChannel = config.log_channel_id;
+                    chat.monitor.configure(config.send_local_chat, config.send_private_chat,
+                            CointCoreGTODiscordBridge::logReady, CointCoreGTODiscordBridge::sendToDiscordLog);
+                } else {
+                    LOG.error("Chat monitoring disabled. Set log_channel_id to a separate staff channel in {}", path.getFileName());
+                }
+            }
             started = true;
             CointCoreGTODiscordBridge.startLobby(event.getServer(), config.bot_token, config.webhook_url,
-                    config.avatar_url_template, config.channel_id, config.online_status_channel_id,
+                    config.avatar_url_template, config.channel_id, logChannel, config.online_status_channel_id,
                     Math.max(15, Math.min(3600, config.online_status_update_seconds)));
         } catch (Exception | LinkageError failure) {
             // Parser errors may contain private credentials.

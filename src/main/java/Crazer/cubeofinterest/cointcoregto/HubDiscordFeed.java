@@ -15,6 +15,17 @@ final class HubDiscordFeed {
 
     private HubDiscordFeed() {}
 
+    static boolean separateLogChannel(String id, String global, String online) {
+        if (id == null || !id.matches("[1-9][0-9]{14,19}") || global == null) return false;
+        try {
+            long log = Long.parseUnsignedLong(id);
+            return log != Long.parseUnsignedLong(global)
+                    && (online == null || online.isBlank() || log != Long.parseUnsignedLong(online));
+        } catch (NumberFormatException invalid) {
+            return false;
+        }
+    }
+
     static Online online(Snapshot snapshot, long now, String normal, String expert, String hub) {
         if (snapshot == null || now < snapshot.capturedAt || now - snapshot.capturedAt >= HubStore.LEASE_MS) return WAITING;
         List<String> lines = new ArrayList<>();

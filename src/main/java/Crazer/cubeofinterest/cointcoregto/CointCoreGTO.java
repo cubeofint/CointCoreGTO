@@ -2566,6 +2566,21 @@ public class CointCoreGTO {
         );
     }
 
+    private static void logLocalChat(ServerPlayer player, String line) {
+        HubPrivateChat chat = HubChat.direct(player.server);
+        if (chat != null) chat.monitor.local(line);
+        else if (DISCORD_SEND_LOCAL_CHAT.get()) CointCoreGTODiscordProxy.sendToDiscordLog(stripColor(line));
+    }
+
+    private static void logPrivateChat(ServerPlayer sender, ServerPlayer target, String text) {
+        HubPrivateChat chat = HubChat.direct(sender.server);
+        if (chat != null) chat.logPrivate(sender, target, text);
+        else if (DISCORD_SEND_PRIVATE_CHAT.get()) {
+            CointCoreGTODiscordProxy.sendToDiscordLog("[PM] " + sender.getGameProfile().getName()
+                    + " -> " + target.getGameProfile().getName() + ": " + text);
+        }
+    }
+
     private static void sendLocalChat(ServerPlayer player, String message) {
         if (blockCapsMessage(player, message)) {
             return;
@@ -2576,8 +2591,6 @@ public class CointCoreGTO {
                 + chatIdentity(player)
                 + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + plainMessage;
-
-        String discordFormatted = stripColor(withoutTime);
 
         int receivers = 0;
         double radius = LOCAL_RADIUS.get();
@@ -2612,9 +2625,7 @@ public class CointCoreGTO {
             player.displayClientMessage(Component.literal("§7Рядом никого нет. Для глобального чата используйте §e!сообщение §7или §e/g сообщение§7."), true);
         }
 
-        if (DISCORD_SEND_LOCAL_CHAT.get()) {
-            CointCoreGTODiscordProxy.sendToDiscordLog(discordFormatted);
-        }
+        logLocalChat(player, withoutTime);
 
         StaffStats.count(player, StaffActivity.Action.LOCAL);
         LOCAL_CHAT_LOGGER.info(stripColor(timePrefix(player) + withoutTime));
@@ -2776,9 +2787,7 @@ public class CointCoreGTO {
         LAST_PRIVATE.put(sender.getUUID(), target.getUUID());
         LAST_PRIVATE.put(target.getUUID(), sender.getUUID());
 
-        if (DISCORD_SEND_PRIVATE_CHAT.get()) {
-            CointCoreGTODiscordProxy.sendToDiscordLog("[PM] " + senderName + " -> " + targetName + ": " + plainMessage);
-        }
+        logPrivateChat(sender, target, plainMessage);
 
         PRIVATE_CHAT_LOGGER.info(senderName + " -> " + targetName + ": " + plainMessage);
     }
@@ -2880,7 +2889,6 @@ public class CointCoreGTO {
                 + chatIdentity(player)
                 + "§7: " + Cosmetics.chatColor(player);
         String withoutTime = withoutTimePrefix + plainItemText;
-        String discordFormatted = stripColor(withoutTime);
 
         int receivers = 0;
         double radius = LOCAL_RADIUS.get();
@@ -2920,9 +2928,7 @@ public class CointCoreGTO {
             player.displayClientMessage(Component.literal("§7Рядом никого нет. Для глобального чата используйте §e/g §7или выберите §6[G]§7."), true);
         }
 
-        if (DISCORD_SEND_LOCAL_CHAT.get()) {
-            CointCoreGTODiscordProxy.sendToDiscordLog(discordFormatted);
-        }
+        logLocalChat(player, withoutTime);
 
         LOCAL_CHAT_LOGGER.info(stripColor(timePrefix(player) + withoutTime));
     }
@@ -3029,6 +3035,7 @@ public class CointCoreGTO {
 
         LAST_PRIVATE.put(sender.getUUID(), target.getUUID());
         LAST_PRIVATE.put(target.getUUID(), sender.getUUID());
+        logPrivateChat(sender, target, cleanItemText);
         PRIVATE_CHAT_LOGGER.info(senderName + " -> " + targetName + ": " + stripColor(plainItemText));
     }
 
@@ -3153,9 +3160,7 @@ public class CointCoreGTO {
             player.displayClientMessage(Component.literal("§7Рядом никого нет. Для глобального чата используйте §e/g §7или выберите §6[G]§7."), true);
         }
 
-        if (DISCORD_SEND_LOCAL_CHAT.get()) {
-            CointCoreGTODiscordProxy.sendToDiscordLog(stripColor(withoutTime));
-        }
+        logLocalChat(player, withoutTime);
 
         LOCAL_CHAT_LOGGER.info(stripColor(timePrefix(player) + withoutTime));
     }
@@ -3231,6 +3236,7 @@ public class CointCoreGTO {
 
         LAST_PRIVATE.put(sender.getUUID(), target.getUUID());
         LAST_PRIVATE.put(target.getUUID(), sender.getUUID());
+        logPrivateChat(sender, target, questText);
         PRIVATE_CHAT_LOGGER.info(senderName + " -> " + targetName + ": " + stripColor(questText));
     }
 

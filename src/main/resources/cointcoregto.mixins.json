@@ -42,6 +42,7 @@
     "CointCoreGTOChatComponentMixin",
     "CointHideForgeServerListStatusMixin",
     "HubClientLoginMixin",
+    "HubChatSuggestionsMixin",
     "CointUiHubEntryMixin",
     "CointUiCaseShopMixin",
     "CointUiWardrobeEntryMixin",

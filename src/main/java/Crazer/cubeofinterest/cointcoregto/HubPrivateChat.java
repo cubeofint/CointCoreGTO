@@ -43,6 +43,8 @@ final class HubPrivateChat {
             line(to, "", from.getGameProfile().getName(), false, text);
             last.put(from.getUUID(), to.getUUID());
             last.put(to.getUUID(), from.getUUID());
+            HubPrivateChat chat = HubChat.direct(from.server);
+            if (chat != null) chat.logPrivate(from, to, text);
         }
         void line(ServerPlayer viewer, String tag, String name, boolean outgoing, String text) {
             viewer.sendSystemMessage(Component.literal(clock() + tag + "§d[PM] " + direction(name, outgoing) + text));
@@ -62,6 +64,7 @@ final class HubPrivateChat {
     private final MinecraftServer server;
     private final HubConfig.Settings settings;
     private final HubChatRelay relay;
+    final HubChatMonitor monitor;
     private final Map<UUID, Pending> waiting = new HashMap<>();
     // A late receipt must not change /r after a newer conversation has started.
     private final Map<UUID, UUID> pendingReply = new HashMap<>();
@@ -72,6 +75,7 @@ final class HubPrivateChat {
         this.server = server;
         this.settings = settings;
         this.relay = relay;
+        monitor = new HubChatMonitor(settings, relay::sendDirect);
     }
 
     static List<Contact> peers(HubRoster roster, HubConfig.Settings settings) {
@@ -83,10 +87,16 @@ final class HubPrivateChat {
     void update(HubRoster roster) {
         contacts = peers(roster, settings);
         refreshed = System.nanoTime();
+        monitor.refresh();
     }
 
     private List<Contact> current() {
         return System.nanoTime() - refreshed < TimeUnit.SECONDS.toNanos(20) ? contacts : List.of();
+    }
+
+    boolean hasContact(String name) {
+        for (Contact contact : current()) if (contact.name().equalsIgnoreCase(name)) return true;
+        return false;
     }
 
     static void register(RegisterCommandsEvent event, boolean lobby) {
@@ -159,6 +169,10 @@ final class HubPrivateChat {
         return 1;
     }
 
+    void logPrivate(ServerPlayer sender, ServerPlayer target, String text) {
+        monitor.message(settings.node(), sender.getGameProfile().getName(), target.getGameProfile().getName(), text);
+    }
+
     private static int send(ServerPlayer sender, String name, UUID reply, String text) {
         if (text.isBlank() || text.length() > 256) return error(sender, "Введите от 1 до 256 символов.");
         var online = sender.server.getPlayerList();
@@ -191,6 +205,7 @@ final class HubPrivateChat {
 
     void receive(HubChatRelay.Direct letter) {
         if (!settings.node().equals(letter.to())) return;
+        if (monitor.receive(letter, System.nanoTime())) return;
         ServerPlayer viewer = server.getPlayerList().getPlayer(letter.target());
         if (letter.kind() == HubChatRelay.Kind.TEXT) {
             boolean delivered = viewer != null && HubRoster.visible(viewer) && style.accepts(letter.sender());
@@ -200,6 +215,7 @@ final class HubPrivateChat {
                 last.put(viewer.getUUID(), letter.sender());
             }
             relay.sendDirect(letter.receipt(delivered));
+            if (delivered) monitor.message(letter.from(), letter.name(), viewer.getGameProfile().getName(), letter.body());
             return;
         }
         Pending sent = waiting.get(letter.id());

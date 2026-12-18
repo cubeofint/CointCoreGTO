@@ -181,6 +181,7 @@ final class HubChat {
             }
         }
 
-        return false;
+        HubPrivateChat chat = direct(player.server);
+        return chat != null && chat.hasContact(token);
     }
 }

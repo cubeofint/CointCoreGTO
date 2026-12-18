@@ -34,7 +34,7 @@ public class CointCoreGTODiscordBridge {
     private static volatile boolean lobby;
     private static volatile JDA jda;
     private static volatile TextChannel textChannel;
-    private static TextChannel logChannel;
+    private static volatile TextChannel logChannel;
     private static String botToken = "";
     private static volatile MinecraftServer server;
     private static boolean enabled = false;
@@ -58,9 +58,9 @@ public class CointCoreGTODiscordBridge {
     private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
 
     static void startLobby(MinecraftServer server, String token, String webhook, String avatar,
-                           String channel, String onlineChannel, int interval) {
+                           String channel, String logChannelId, String onlineChannel, int interval) {
         lobby = true;
-        start(server, true, token, webhook, avatar, channel, "", false, true, onlineChannel, interval);
+        start(server, true, token, webhook, avatar, channel, logChannelId, false, true, onlineChannel, interval);
     }
 
     public static void start(
@@ -78,6 +78,7 @@ public class CointCoreGTODiscordBridge {
     ) {
         server = minecraftServer;
         enabled = bridgeEnabled;
+        logChannel = null;
         sendServerStatus = statusMessages;
         botToken = token == null ? "" : token.trim();
         webhookUrl = configuredWebhookUrl == null ? "" : configuredWebhookUrl.trim();
@@ -132,10 +133,16 @@ public class CointCoreGTODiscordBridge {
                     if (logChannelId != null
                             && !logChannelId.isBlank()
                             && !logChannelId.equalsIgnoreCase("LOG_CHANNEL_ID_HERE")) {
-                        logChannel = jda.getTextChannelById(logChannelId);
+                        try {
+                            logChannel = connecting.getTextChannelById(logChannelId);
+                        } catch (IllegalArgumentException invalid) {
+                            logChannel = null;
+                        }
 
                         if (logChannel == null) {
                             System.out.println("[CointDiscord] Log channel not found: " + logChannelId);
+                        } else if (!logChannel.canTalk()) {
+                            System.out.println("[CointDiscord] No permission to send to log channel: " + logChannelId);
                         }
                     }
 
@@ -317,28 +324,28 @@ public class CointCoreGTODiscordBridge {
         sendPlayerMessageToDiscord(username, message, uuid, username);
     }
 
+    static boolean logReady() {
+        TextChannel channel = logChannel;
+        return isReady() && channel != null && channel.getJDA() == jda && channel.canTalk();
+    }
+
     public static void sendToDiscordLog(String message) {
-        if (!enabled) {
-            return;
-        }
-
-        if (logChannel == null) {
-            return;
-        }
-
-        if (message == null || message.isBlank()) {
-            return;
-        }
-
-        String safe = sanitizeMessageForDiscord(CointCoreGTOEmoji.minecraftToDiscord(message));
+        TextChannel channel = logChannel;
+        if (!enabled || channel == null || message == null || message.isBlank()) return;
 
         try {
-            logChannel
+            String safe = sanitizeMessageForDiscord(CointCoreGTOEmoji.minecraftToDiscord(message));
+            if (safe.length() > Message.MAX_CONTENT_LENGTH) {
+                int end = Message.MAX_CONTENT_LENGTH - 1;
+                if (Character.isHighSurrogate(safe.charAt(end - 1))) end--;
+                safe = safe.substring(0, end) + "…";
+            }
+            channel
                     .sendMessage(safe)
                     .setAllowedMentions(java.util.Collections.emptyList())
                     .queue();
         } catch (Throwable e) {
-            System.out.println("[CointDiscord] Failed to send log message: " + e.getMessage());
+            System.out.println("[CointDiscord] Failed to send log message: " + e.getClass().getSimpleName());
         }
     }
 

@@ -17,7 +17,7 @@ import java.util.function.Consumer;
 final class HubChatRelay implements AutoCloseable {
     enum Channel { GLOBAL, TRADE }
     record Message(Channel channel, UUID sender, String plain, String json) {}
-    enum Kind { TEXT, DELIVERED, UNAVAILABLE }
+    enum Kind { TEXT, DELIVERED, UNAVAILABLE, LOG_SETTINGS, LOG_LOCAL, LOG_PM }
     record Direct(UUID id, String from, String to, UUID sender, UUID target, String name, String body, Kind kind) {
         Direct receipt(boolean delivered) {
             return new Direct(id, to, from, target, sender, "", "", delivered ? Kind.DELIVERED : Kind.UNAVAILABLE);
@@ -74,6 +74,8 @@ final class HubChatRelay implements AutoCloseable {
     }
 
     boolean sendDirect(Direct direct) {
+        // A busy log channel must leave room for conversations and delivery receipts.
+        if (direct.target().equals(HubChatMonitor.INBOX) && queue.remainingCapacity() <= 32) return false;
         if (closed || !ready || !node.equals(direct.from()) || !peers.contains(direct.to())
                 || direct.target().equals(direct.sender()) || direct.body().length() > 8192
                 || direct.name().length() > 64 || (direct.kind() == Kind.TEXT

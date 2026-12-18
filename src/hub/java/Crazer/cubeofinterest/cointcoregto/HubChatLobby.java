@@ -119,6 +119,7 @@ public final class HubChatLobby {
         String rank = HubService.hasEvents(player) ? "§9[Ивенты] " : "";
         String plain = prefix + rank + "§f" + player.getGameProfile().getName() + "§7: §f" + body;
         deliver(player.server, view, plain);
+        if (view == View.LOCAL) HubChat.direct(player.server).monitor.local(plain);
         if (view == View.GLOBAL) {
             HubLobbyDiscord.forward(new HubChatRelay.Message(HubChatRelay.Channel.GLOBAL, player.getUUID(), plain, null));
         }
