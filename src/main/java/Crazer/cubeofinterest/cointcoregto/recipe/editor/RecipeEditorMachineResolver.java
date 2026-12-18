@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.recipe.editor;
 
+import Crazer.cubeofinterest.cointcoregto.industry.CustomWorks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.BlockGetter;
@@ -15,6 +16,11 @@ public final class RecipeEditorMachineResolver {
         if (level == null || pos == null) {
             return null;
         }
+
+        // A newly placed custom controller can be unformed or have no recipes yet.
+        // Its registered type is permanent and doesn't require GTOLib's dummy machine.
+        var customType = CustomWorks.recipeType(level.getBlockState(pos).getBlock());
+        if (customType != null) return customType;
 
         try {
             ClassLoader loader = RecipeEditorMachineResolver.class.getClassLoader();

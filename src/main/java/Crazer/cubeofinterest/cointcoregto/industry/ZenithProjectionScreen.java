@@ -13,9 +13,8 @@ import java.util.List;
 import static Crazer.cubeofinterest.cointcoregto.client.TravelUi.*;
 import static Crazer.cubeofinterest.cointcoregto.industry.ZenithProjectionPlan.State;
 
-/** Client-only floor plan. The controller is always at the bottom, facing the viewer. */
+/** Client-only floor plan, viewed along the controller's horizontal facing. */
 final class ZenithProjectionScreen extends Screen {
-    private static final int SIDE = 2 * ZenithLayout.EDGE + 1;
     private static final int CYAN = 0xff52e6ff;
     private final ZenithProjection view;
     private final BlockPos origin;
@@ -59,8 +58,8 @@ final class ZenithProjectionScreen extends Screen {
         h = Math.min(362, height - 10);
         x = (width - w) / 2;
         y = (height - h) / 2;
-        scale = Math.max(1, Math.min(4, Math.min(h - 132, w - 208) / SIDE));
-        table = x + Math.max(scale * SIDE + 28, Math.min(230, w * 2 / 5));
+        scale = Math.max(1, Math.min(12, Math.min((h - 132) / plan.depth, (w - 208) / plan.width)));
+        table = x + Math.max(scale * plan.width + 28, Math.min(230, w * 2 / 5));
         rows = Math.min(materials.size(), (h - 104) / 18);
         scroll = Math.max(0, Math.min(scroll, materials.size() - rows));
         control("×", x+w-32, y+9, 21, false, this::onClose);
@@ -123,7 +122,7 @@ final class ZenithProjectionScreen extends Screen {
         int bar = w - 24;
         g.fill(x+12, y+36, end, y+38, 0xff233957);
         g.fill(x+12, y+36, x+12+bar*(plan.correct+1)/(plan.materials+1), y+38, CYAN);
-        label(g, "Слой "+layer+" / "+plan.height()+"   ·   Y "+(origin.getY()+layer-1),
+        label(g, "Слой "+layer+" / "+plan.height()+"   ·   Y "+(origin.getY()-plan.anchor.getY()+layer-1),
                 x+13, y+45, table-x-20, CYAN);
         int col = w < 410 ? 34 : 50;
         label(g, "Материал", table+3, y+45, end-table-2*col-3, MUTED);
@@ -151,10 +150,10 @@ final class ZenithProjectionScreen extends Screen {
             g.fill(end+3, y+58+path*scroll/n, end+5, y+58+path*(scroll+rows)/n, BLUE);
         }
 
-        int size = scale*SIDE;
-        int mapX = x+(table-x-size)/2, mapY = y+58+(h-128-size)/2;
-        g.fill(mapX-2, mapY-2, mapX+size+2, mapY+size+2, 0xff203956);
-        g.fill(mapX, mapY, mapX+size, mapY+size, 0xff06101e);
+        int mapW = scale*plan.width, mapH = scale*plan.depth;
+        int mapX = x+(table-x-mapW)/2, mapY = y+58+(h-128-mapH)/2;
+        g.fill(mapX-2, mapY-2, mapX+mapW+2, mapY+mapH+2, 0xff203956);
+        g.fill(mapX, mapY, mapX+mapW, mapY+mapH, 0xff06101e);
         char highlight = plan.needed(layer, hovered) > 0 ? hovered : 0;
         hoveredCell = -1;
         g.drawManaged(() -> drawLayer(g, mapX, mapY, layer, highlight, mx, my));
@@ -188,18 +187,17 @@ final class ZenithProjectionScreen extends Screen {
 
     private void drawLayer(GuiGraphics g, int left, int top, int layer, char highlight, int mx, int my) {
         var right = front.getCounterClockWise();
-        for (int k = 0; k < SIDE; k += 4) {
-            int px = left+k*scale, py = top+k*scale;
-            g.fill(px, top, px+1, top+SIDE*scale, 0xff11243a);
-            g.fill(left, py, left+SIDE*scale, py+1, 0xff11243a);
-        }
+        for (int px = left; px < left+plan.width*scale; px += 4*scale)
+            g.fill(px, top, px+1, top+plan.depth*scale, 0xff11243a);
+        for (int py = top; py < top+plan.depth*scale; py += 4*scale)
+            g.fill(left, py, left+plan.width*scale, py+1, 0xff11243a);
         for (int i = plan.start(layer); i < plan.start(layer+1); i++) {
             var cell = plan.cells.get(i);
             var state = plan.state(i);
             if (state == State.CORRECT && cell.clearance()) continue;
             int dx = cell.pos().getX() - origin.getX(), dz = cell.pos().getZ() - origin.getZ();
-            int px = left+(ZenithLayout.EDGE + right.getStepX()*dx + right.getStepZ()*dz)*scale;
-            int py = top+(SIDE-1 + front.getStepX()*dx + front.getStepZ()*dz)*scale;
+            int px = left+(plan.anchor.getX() + right.getStepX()*dx + right.getStepZ()*dz)*scale;
+            int py = top+(plan.anchor.getZ() + front.getStepX()*dx + front.getStepZ()*dz)*scale;
             int color = switch (state) {
                 case UNKNOWN -> 0xff4c5870;
                 case WRONG -> 0xffff5467;
@@ -217,8 +215,8 @@ final class ZenithProjectionScreen extends Screen {
                 g.fill(px-2, py-2, px+span+2, py+span+2, 0xffffe7b5);
             g.fill(px, py, px+span, py+span, color);
         }
-        if (layer == 1) {
-            int px = left+ZenithLayout.EDGE*scale, py = top+(SIDE-1)*scale;
+        if (layer == 1 + plan.anchor.getY()) {
+            int px = left+plan.anchor.getX()*scale, py = top+plan.anchor.getZ()*scale;
             g.fill(px, py, px+scale, py+scale, GREEN);
         }
     }

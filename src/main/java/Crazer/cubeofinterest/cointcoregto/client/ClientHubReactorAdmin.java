@@ -36,6 +36,12 @@ import static Crazer.cubeofinterest.cointcoregto.client.ClientHubReactorDraft.se
 
 /** Keeps unsaved values local, including across resize and validation errors. */
 public final class ClientHubReactorAdmin extends Screen {
+    // Set only by a full game node. The lightweight hub has no GT registries.
+    private static Connection materialServer;
+    public static void materialServer(Connection connection) { materialServer=connection; }
+    private boolean materialEditor() {
+        return materialServer!=null && materialServer==ClientHub.connection() && materialServer.isConnected();
+    }
     private static volatile Connection granted;
     public static boolean available() { var c=granted; return c!=null && c.isConnected(); }
     static void reset() { granted=null; }
@@ -775,6 +781,12 @@ public final class ClientHubReactorAdmin extends Screen {
             button(end-99,y+h-30,99,21,mode==Mode.REMOVE?"Удалить":mode==Mode.PREVIEW?"Сохранить":"Продолжить",()->{if (mode==Mode.REMOVE) removeItem(); else execute(mode);},mode==Mode.REMOVE?5:1);
             return;
         }
+        if (materialEditor()) {
+            button(end-244,y+6,81,20,"Мультиблоки",()->{
+                if (materialEditor() && draft.changed.isEmpty() && minecraft.getConnection()!=null)
+                    minecraft.getConnection().sendCommand("projectmaterials");
+            },2).active=draft.changed.isEmpty();
+        }
         button(end-159,y+6,63,20,source.demo()?"Демо ⇄":"Сезон ⇄",()->confirm(Mode.SWITCH),0);
         button(end-92,y+6,66,20,"Обновить",()->confirm(Mode.RELOAD),0);
         button(end-22,y+6,22,20,"×",this::onClose,0);
@@ -862,7 +874,7 @@ public final class ClientHubReactorAdmin extends Screen {
             case EDIT -> phases()?"Смета  /  "+selectedPhase().label():"Настройки проектов";
             default -> "Настройки проектов   /   "+profile;
         };
-        label(g,header,x+11,y+12,mode==Mode.EDIT?w-184:w-24,TEXT,true);
+        label(g,header,x+11,y+12,mode==Mode.EDIT?w-(materialEditor()?269:184):w-24,TEXT,true);
         if (waitUntil!=0) {
             label(g,"Ждём ответ сервера…",x+w/2-60,y+h/2-4,120,CYAN,false);
             return;

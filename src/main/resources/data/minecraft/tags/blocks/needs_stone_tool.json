@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "cointcoregto:coint_radio"
+    "cointcoregto:coint_radio",
+    "#cointcoregto:odyssey"
   ]
 }

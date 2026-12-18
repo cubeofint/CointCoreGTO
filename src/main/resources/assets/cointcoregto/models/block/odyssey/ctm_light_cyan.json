@@ -1,0 +1,4 @@
+{
+  "parent": "cointcoregto:block/odyssey/lamp",
+  "textures": {"all": "cointcoregto:block/odyssey/ctm_light_cyan"}
+}

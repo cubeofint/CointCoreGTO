@@ -21,6 +21,7 @@ import net.minecraftforge.client.model.data.ModelData;
 import net.minecraftforge.client.model.data.ModelProperty;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +33,7 @@ public final class ClientHubConnectedLights extends BakedModelWrapper<BakedModel
     private static final ModelProperty<Long> CONNECTIONS = new ModelProperty<>();
     private static final long SIGN = -1;
     private static final List<String> STYLES = List.of("cyan", "amber", "white", "sea_lantern", "ochre_froglight");
+    private static final List<String> PANELS = List.of("glass", "light_cyan", "light_amber", "casing", "reinforced", "service");
     private final Sheet sheet;
     private final BakedModel signBacking;
 
@@ -45,9 +47,17 @@ public final class ClientHubConnectedLights extends BakedModelWrapper<BakedModel
         return ResourceLocation.tryParse(MOD + ":block/orbit_ctm_" + style);
     }
 
+    private static ResourceLocation panelAtlas(String panel) {
+        return ResourceLocation.tryParse(MOD + ":block/odyssey/ctm_" + panel);
+    }
+
     @SubscribeEvent
     public static void register(ModelEvent.RegisterAdditional event) {
         for (String style : STYLES) event.register(atlas(style));
+        // The lightweight hub has station lights but no industrial blocks or panel atlases.
+        if (ForgeRegistries.BLOCKS.containsKey(ResourceLocation.tryParse(MOD + ":odyssey_glass"))) {
+            for (String panel : PANELS) event.register(panelAtlas(panel));
+        }
     }
 
     @SubscribeEvent
@@ -59,7 +69,7 @@ public final class ClientHubConnectedLights extends BakedModelWrapper<BakedModel
             var template = models.get(id);
             if (template == null || !template.getParticleIcon().contents().name().equals(id)) continue;
             boolean lamp = style.equals("sea_lantern") || style.equals("ochre_froglight");
-            var sheet = Sheet.bake(template, lamp);
+            var sheet = Sheet.bake(template, lamp ? Mode.STATION_LAMP : Mode.STRIP);
             if (sheet == null) continue;
             var variants = style.equals("ochre_froglight") ? List.of("axis=x", "axis=y", "axis=z") : List.of("");
             for (String variant : variants) {
@@ -67,19 +77,28 @@ public final class ClientHubConnectedLights extends BakedModelWrapper<BakedModel
                 models.computeIfPresent(key, (k, base) -> new ClientHubConnectedLights(base, sheet, backing));
             }
         }
+        for (String panel : PANELS) {
+            var id = panelAtlas(panel);
+            var template = models.get(id);
+            if (template == null || !template.getParticleIcon().contents().name().equals(id)) continue;
+            var sheet = Sheet.bake(template, Mode.PANEL);
+            if (sheet == null) continue;
+            var key = new ModelResourceLocation(MOD, "odyssey_" + panel, "");
+            models.computeIfPresent(key, (k, base) -> new ClientHubConnectedLights(base, sheet, null));
+        }
     }
 
     @Override
     public ModelData getModelData(BlockAndTintGetter level, BlockPos pos, BlockState state, ModelData input) {
         var base = super.getModelData(level, pos, state, input);
-        if (sheet.lamp) {
+        if (sheet.mode == Mode.STATION_LAMP) {
             // Keep vanilla lamps everywhere outside the station, including on both planets.
             if (!HubOrbitLift.station(Minecraft.getInstance().level)) return base;
             if (signBacking != null && isLetter(pos)) return base.derive().with(CONNECTIONS, SIGN).build();
         }
         var near = new BlockPos.MutableBlockPos();
         long flags = 0;
-        for (var sample : sheet.lamp ? ClientHubLightPattern.LAMPS : ClientHubLightPattern.STRIPS) {
+        for (var sample : sheet.mode == Mode.STRIP ? ClientHubLightPattern.STRIPS : ClientHubLightPattern.LAMPS) {
             if (level.getBlockState(near.setWithOffset(pos, sample.offset())).is(state.getBlock())) flags |= sample.flags();
         }
         return flags == 0 ? base : base.derive().with(CONNECTIONS, flags).build();
@@ -99,24 +118,26 @@ public final class ClientHubConnectedLights extends BakedModelWrapper<BakedModel
             if (side != null) {
                 int tile = ClientHubLightPattern.tile(links, side);
                 // Joined lamps also use the diffuser on their end caps at stairs and corners.
-                if (tile != 0 || sheet.lamp) return sheet.faces.get(side.ordinal() * sheet.count + tile);
+                if (tile != 0 || sheet.mode == Mode.STATION_LAMP) return sheet.faces.get(side.ordinal() * sheet.count + tile);
             }
         }
         return super.getQuads(state, side, random, data, type);
     }
 
-    private record Sheet(boolean lamp, int count, List<List<BakedQuad>> faces) {
-        static Sheet bake(BakedModel model, boolean lamp) {
-            int count = lamp ? 16 : 47;
+    private enum Mode { STATION_LAMP, STRIP, PANEL }
+
+    private record Sheet(Mode mode, int count, List<List<BakedQuad>> faces) {
+        static Sheet bake(BakedModel model, Mode mode) {
+            int count = mode == Mode.STRIP ? 47 : 16;
             var result = new ArrayList<List<BakedQuad>>(6 * count);
             var rand = RandomSource.create(0);
             for (var face : Direction.values()) {
                 var quads = model.getQuads(null, face, rand);
                 if (quads.size() != 1) return null;
                 for (int tile = 0; tile < count; tile++)
-                    result.add(List.of(subtile(quads.get(0), tile, lamp ? 4 : 8)));
+                    result.add(List.of(subtile(quads.get(0), tile, mode == Mode.STRIP ? 8 : 4)));
             }
-            return new Sheet(lamp, count, List.copyOf(result));
+            return new Sheet(mode, count, List.copyOf(result));
         }
 
         private static BakedQuad subtile(BakedQuad face, int tile, int columns) {

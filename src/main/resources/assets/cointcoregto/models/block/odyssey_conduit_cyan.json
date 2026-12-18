@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "end": "cointcoregto:block/odyssey/pipe_end",
+    "side": "cointcoregto:block/odyssey/conduit_cyan"
+  }
+}

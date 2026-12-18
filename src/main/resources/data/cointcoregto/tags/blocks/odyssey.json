@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "cointcoregto:odyssey_casing",
+    "cointcoregto:odyssey_reinforced",
+    "cointcoregto:odyssey_frame",
+    "cointcoregto:odyssey_glass",
+    "cointcoregto:odyssey_pipe",
+    "cointcoregto:odyssey_conduit_cyan",
+    "cointcoregto:odyssey_conduit_amber",
+    "cointcoregto:odyssey_vent",
+    "cointcoregto:odyssey_service",
+    "cointcoregto:odyssey_light_cyan",
+    "cointcoregto:odyssey_light_amber"
+  ]
+}

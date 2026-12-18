@@ -32,17 +32,18 @@ abstract class ZenithProjectionRenderer extends RenderType {
     }
 
     static void draw(RenderLevelStageEvent event, ZenithProjectionPlan plan, AABB[] boxes, boolean layered, int focus,
-                     ItemStack held, ItemStack[] icons) {
+                     ItemStack held, ProjectMaterial[] materials) {
         var eye = event.getCamera().getPosition();
         var pose = event.getPoseStack();
         var faces = FACES.getBuffer(RenderType.entityTranslucentEmissive(PIXEL));
         var lines = EDGES.getBuffer(OUTLINE);
         var scene = new ProjectWorksRenderer.Scene(pose, faces, faces, false, 0, true);
         float pulse = (float) Math.sin((event.getRenderTick() + event.getPartialTick()) * .12);
-        for (int i = plan.from(), end = plan.to(); i < end; i++) {
+        for (int i = plan.from(layered), end = plan.to(layered); i < end; i++) {
             if (!plan.visible(i, layered) || !event.getFrustum().isVisible(boxes[i])) continue;
             var cell = plan.cells.get(i);
-            boolean matching = !held.isEmpty() && held.is(icons[cell.code()].getItem());
+            var material = materials[cell.code()];
+            boolean matching = material != null && !held.isEmpty() && material.matches(held);
             boolean wrong = plan.state(i) == ZenithProjectionPlan.State.WRONG;
             int color = wrong ? 0xff4657 : matching ? 0x4eff99
                     : cell.core() || cell.code() == 'R' ? 0xffb33e : 0x33dfff;

@@ -53,12 +53,14 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
         for (var machine : LOADED) {
             if (machine.getLevel() != level || machine.holder.isRemoved() || !machine.isFormed()) continue;
             var layout = machine.works.layout;
-            var pos = machine.getPos().relative(machine.getFrontFacing().getOpposite(), layout.depth()/2);
+            var design=machine.displayForm();
+            var pos = machine.displayCenter();
             if (!pos.closerToCenterThan(eye, 120)) continue;
             boolean acrossX = machine.getFrontFacing().getStepX() == 0;
-            int dx = (acrossX ? layout.width() : layout.depth()) / 2;
-            int dz = (acrossX ? layout.depth() : layout.width()) / 2;
-            var bounds = new AABB(pos).inflate(dx, 0, dz).expandTowards(0, layout.height()-1, 0);
+            int width=design==null?layout.width():design.width(), depth=design==null?layout.depth():design.depth();
+            int dx = (acrossX ? width : depth) / 2;
+            int dz = (acrossX ? depth : width) / 2;
+            var bounds = new AABB(pos).inflate(dx, 0, dz).expandTowards(0, (design==null?layout.height():design.height())-1, 0);
             if (!event.getFrustum().isVisible(bounds)) continue;
             drawChamber(machine, event.getPoseStack(), time, pos.getX()+.5-eye.x, pos.getY()-eye.y, pos.getZ()+.5-eye.z);
         }
@@ -82,6 +84,13 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
         try {
             pose.translate(x,y,z);
             pose.mulPose(Axis.YP.rotationDegrees(-front.toYRot()));
+            var design=machine.displayForm();
+            if (design!=null) {
+                var stock=machine.works.layout;
+                pose.translate(design.width()%2==0?-.5:0,0,design.depth()%2==0?-.5:0);
+                pose.scale((float)design.width()/stock.width(),(float)design.height()/stock.height(),
+                        (float)design.depth()/stock.depth());
+            }
             var draw = new Scene(pose, solids.getBuffer(RenderType.entityCutout(PIXEL)),
                     effects.getBuffer(RenderType.entityTranslucentEmissive(PIXEL)),
                     running, t, x*x + z*z + y*y < 55*55);

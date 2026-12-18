@@ -12,7 +12,7 @@ import net.minecraft.world.level.block.SoundType;
 import java.util.List;
 import java.util.Locale;
 
-/** A passive core for one section of the four corner towers. */
+/** A passive core for one Zenith stage. */
 public final class ZenithUpgrade extends Block {
     private final ZenithTier tier;
 
@@ -25,12 +25,17 @@ public final class ZenithUpgrade extends Block {
         this.tier = tier;
     }
 
+    public ZenithTier tier() { return tier; }
+
     @Override public void appendHoverText(ItemStack stack, BlockGetter level, List<Component> lines, TooltipFlag flag) {
-        int height = ZenithLayout.FIRST_CORE + ZenithLayout.STAGE_HEIGHT * (tier.ordinal() - 1);
-        lines.add(Component.translatable("project.zenith.upgrade.core", tier.ordinal(), height)
-                .withStyle(ChatFormatting.GRAY));
+        boolean stock = StructureForms.active(path(tier)) == null;
+        if (stock) {
+            int height = ZenithLayout.FIRST_CORE + ZenithLayout.STAGE_HEIGHT * (tier.ordinal() - 1);
+            lines.add(Component.translatable("project.zenith.upgrade.core", tier.ordinal(), height)
+                    .withStyle(ChatFormatting.GRAY));
+        }
         lines.add(Component.translatable("project.zenith.terminal.module", tier.ordinal()).withStyle(ChatFormatting.AQUA));
-        lines.add(Component.translatable("project.zenith.upgrade.position").withStyle(ChatFormatting.GRAY));
+        if (stock) lines.add(Component.translatable("project.zenith.upgrade.position").withStyle(ChatFormatting.GRAY));
         lines.add(Component.translatable("project.zenith.upgrade.flight", tier.label(), tier.ticks() / 20, tier.slots())
                 .withStyle(style -> style.withColor(tier.color())));
         lines.add(Component.translatable("project.zenith.upgrade.capacity", amount(tier.items()), amount(tier.fluid()))

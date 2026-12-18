@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["ABA", "BCB", "ABA"],
+  "key": {
+    "A": {"item": "ad_astra:steel_plating"},
+    "B": {"item": "factory_blocks:sturdy"},
+    "C": {"item": "gtceu:polyethylene_plate"}
+  },
+  "result": {"item": "cointcoregto:odyssey_casing", "count": 8}
+}

@@ -9,6 +9,7 @@ import com.gregtechceu.gtceu.api.machine.MultiblockMachineDefinition;
 import com.gregtechceu.gtceu.api.machine.multiblock.PartAbility;
 import com.gregtechceu.gtceu.api.machine.multiblock.WorkableElectricMultiblockMachine;
 import com.gregtechceu.gtceu.api.pattern.FactoryBlockPattern;
+import com.gregtechceu.gtceu.api.pattern.BlockPattern;
 import com.gregtechceu.gtceu.api.pattern.MultiblockShapeInfo;
 import com.gregtechceu.gtceu.api.pattern.Predicates;
 import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
@@ -69,8 +70,8 @@ public enum ProjectWorks {
         this.layout = layout;
     }
 
-    private Block material(char code) {
-        return switch (code) {
+    ProjectMaterial material(char code) {
+        Block original = switch (code) {
             case 'C' -> casing.get();
             case 'G' -> switch (this) {
                 case PRESS, COMPACTOR -> GTBlocks.CASING_STEEL_GEARBOX.get();
@@ -82,6 +83,7 @@ public enum ProjectWorks {
             case 'R' -> GTBlocks.CASING_GRATE.get();
             default -> panel(code);
         };
+        return ProjectMaterial.resolve(id, code, original);
     }
 
     // Defer pack lookups until GT builds its pattern/preview, after block registration.
@@ -101,6 +103,7 @@ public enum ProjectWorks {
 
     /** Called at the head of GTRecipeTypes.init, while GT's registry is still writable. */
     public static synchronized void registerTypes() {
+        CustomWorks.registerTypes();
         try {
             // GTO requires its concrete recipe type. The compile classpath contains only the GTCEu API.
             var constructor = Class.forName("com.gtolib.api.recipe.RecipeType").asSubclass(GTRecipeType.class)
@@ -124,6 +127,7 @@ public enum ProjectWorks {
         for (var works : values()) works.register(registry);
         ZenithMachine.register(registry);
         ParallaxMachine.register(registry);
+        CustomWorks.registerMachines(registry);
     }
 
     private void register(GTRegistrate registry) {
@@ -136,7 +140,7 @@ public enum ProjectWorks {
                 .pattern(definition -> {
                     var pattern = FactoryBlockPattern.start();
                     for (String[] layer : layout.aisles()) pattern.aisle(layer);
-                    for (char code : layout.materials()) pattern.where(code, Predicates.blocks(material(code)));
+                    for (char code : layout.materials()) pattern.where(code, material(code).predicate());
                     return pattern.where('X', Predicates.controller(definition))
                             .where(' ', Predicates.any())
                             .where('#', Predicates.air())
@@ -144,27 +148,62 @@ public enum ProjectWorks {
                             .where('O', Predicates.abilities(PartAbility.EXPORT_ITEMS).setExactLimit(1))
                             .where('E', Predicates.abilities(PartAbility.INPUT_ENERGY).setExactLimit(1)).build();
                 })
-                .shapeInfo(definition -> {
-                    var shape = MultiblockShapeInfo.builder();
-                    for (String[] layer : layout.aisles()) shape.aisle(layer);
-                    for (char code : layout.materials()) shape.where(code, material(code));
-                    return shape.where('X', definition, Direction.SOUTH)
-                            .where(' ', Blocks.AIR).where('#', Blocks.AIR)
-                            .where('I', GTMachines.ITEM_IMPORT_BUS[tier], Direction.SOUTH)
-                            .where('O', GTMachines.ITEM_EXPORT_BUS[tier], Direction.SOUTH)
-                            .where('E', GTMachines.ENERGY_INPUT_HATCH[tier], Direction.NORTH).build(definition);
-                })
+                .shapeInfo(this::preview)
                 .renderer(() -> new ProjectWorksRenderer(this))
                 .tooltips(Component.translatable("project.works." + id))
                 .register();
         type.setIconSupplier(machine::asStack);
     }
 
+    MultiblockShapeInfo preview(MultiblockMachineDefinition definition) {
+        var shape = MultiblockShapeInfo.builder();
+        for (String[] layer : layout.aisles()) shape.aisle(layer);
+        for (char code : layout.materials()) shape.where(code, material(code).primary());
+        return shape.where('X', definition, Direction.SOUTH)
+                .where(' ', Blocks.AIR).where('#', Blocks.AIR)
+                .where('I', GTMachines.ITEM_IMPORT_BUS[tier], Direction.SOUTH)
+                .where('O', GTMachines.ITEM_EXPORT_BUS[tier], Direction.SOUTH)
+                .where('E', GTMachines.ENERGY_INPUT_HATCH[tier], Direction.NORTH).build(definition);
+    }
+
     public static final class Controller extends WorkableElectricMultiblockMachine {
         public final ProjectWorks works;
+        private StructureForm displayed;
+        private net.minecraft.core.BlockPos offset;
+        private long nextSample;
+
+        net.minecraft.core.BlockPos displayCenter() {
+            if (displayForm()==null) return getPos().relative(getFrontFacing().getOpposite(),works.layout.depth()/2);
+            return StructureForm.world(getPos(),getFrontFacing(),offset);
+        }
+
+        StructureForm displayForm() {
+            long now=getLevel().getGameTime();
+            if (now<nextSample) return displayed;
+            nextSample=now+20;
+            displayed=null;
+            for (var form:StructureForms.forms(works.id)) {
+                var offset=form.find('E').subtract(form.anchor());
+                var pos=StructureForm.world(getPos(),getFrontFacing(),offset);
+                if (getLevel().hasChunkAt(pos) && PartAbility.INPUT_ENERGY.isApplicable(getLevel().getBlockState(pos).getBlock())) {
+                    displayed=form;
+                    this.offset=new net.minecraft.core.BlockPos(form.width()/2,0,form.depth()/2).subtract(form.anchor());
+                    break;
+                }
+            }
+            return displayed;
+        }
         public Controller(MetaMachineBlockEntity holder, ProjectWorks works) {
             super(holder);
             this.works = works;
+        }
+
+        @Override public boolean checkPattern() {
+            return StructureForms.check(super::checkPattern);
+        }
+
+        @Override public Supplier<BlockPattern>[] getPattern() {
+            return works==null ? super.getPattern() : StructureForms.matchers(works.id,super.getPattern());
         }
 
         @Override public void onLoad() {

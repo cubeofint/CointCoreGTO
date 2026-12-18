@@ -71,7 +71,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
         var port = machine.receiverPos();
         if (machine.getLevel()!=level || !level.hasChunkAt(port)
                 || !(level.getBlockEntity(port) instanceof Device device) || device.zenith()!=machine) {
-            player.sendSystemMessage(Component.literal("Зенит · Проверь конструкцию и МЭ-приёмник справа от контроллера."));
+            player.sendSystemMessage(Component.literal("Зенит · Проверь конструкцию и позицию МЭ-приёмника по схеме."));
             return;
         }
         device.interact(player,null);
@@ -136,12 +136,7 @@ public final class ProjectReceiver extends Block implements EntityBlock {
         Device(BlockPos pos,BlockState state) { super(ProjectContent.TYPE.get(),pos,state); }
 
         private ZenithMachine zenith() {
-            for (var dir:Direction.Plane.HORIZONTAL) {
-                var pos=worldPosition.relative(dir);
-                if (level.hasChunkAt(pos) && MetaMachine.getMachine(level.getBlockEntity(pos)) instanceof ZenithMachine machine
-                        && machine.receiverPos().equals(worldPosition)) return machine;
-            }
-            return null;
+            return ZenithMachine.atReceiver(level,worldPosition);
         }
 
         int flightTicks() {

@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 
 import static Crazer.cubeofinterest.cointcoregto.HubReactorAdminNetwork.*;
 
-final class HubReactorAdmin {
+public final class HubReactorAdmin {
     static final String PERMISSION="cointcoregto.project.admin";
     private enum Action { START, PAUSE, RESUME, ADVANCE, RESET_DEMO }
     private record Menu(UUID stage,boolean demo,List<Action> actions,Options display) {}
@@ -28,7 +28,7 @@ final class HubReactorAdmin {
     }
     private final Map<ServerPlayer,Session> sessions=new HashMap<>();
 
-    static boolean allowed(ServerPlayer player) {
+    public static boolean allowed(ServerPlayer player) {
         return allowed(player,PERMISSION);
     }
 

@@ -64,6 +64,24 @@ final class ZenithLayout {
     // Both the MAX preview and the runtime check consume this exact ordered list. No
     // additional GT air predicates: missing or partial towers never disable the base.
     static ProjectWorksLayout upgraded(ProjectWorksLayout base, IntFunction<String> coreId) {
+        return upgraded(base, coreId, false);
+    }
+
+    // The full terminal page includes both the LuV base and eight modules. They used
+    // to share letters. Give module materials their own keys so swapping a base panel
+    // cannot also change an upgrade or make the projection disagree with the scanner.
+    static ProjectWorksLayout upgraded(ProjectWorksLayout base, IntFunction<String> coreId, boolean splitModules) {
+        return upgraded(base, coreId, splitModules, false);
+    }
+
+    // Keep distinct GT symbols for identical-looking materials on different tower levels.
+    // The human-readable plans, module cores, controller and receiver keep their usual keys.
+    static char stageCode(int stage, char code) {
+        return Character.isDigit(code) ? code : (char) (stage * 128 + code);
+    }
+
+    static ProjectWorksLayout upgraded(ProjectWorksLayout base, IntFunction<String> coreId, boolean splitModules,
+                                       boolean perStage) {
         var panels = new HashMap<>(PANELS);
         for (int stage = 1; stage <= STAGES; stage++) panels.put((char) ('0' + stage), coreId.apply(stage));
         String[][] aisles = base.aisles().clone();
@@ -73,7 +91,10 @@ final class ZenithLayout {
             var row = new StringBuilder(aisle[part.y]);
             int x = part.x + EDGE;
             if (row.charAt(x) != ' ') throw new IllegalStateException("Zenith module collision " + part);
-            row.setCharAt(x, part.code);
+            char code = perStage ? stageCode(part.stage, part.code)
+                    : splitModules ? Character.toLowerCase(part.code) : part.code;
+            if (code != part.code) panels.putIfAbsent(code, PANELS.get(part.code));
+            row.setCharAt(x, code);
             aisle[part.y] = row.toString();
         }
         var frozen = Map.copyOf(panels);
@@ -94,9 +115,10 @@ final class ZenithLayout {
             if (part.stage != stage) continue;
             var aisle = aisles[part.z + EDGE];
             var row = new StringBuilder(aisle[part.y]);
-            row.setCharAt(part.x + EDGE, part.code);
+            char code = full.aisles()[part.z + EDGE][part.y].charAt(part.x + EDGE);
+            row.setCharAt(part.x + EDGE, code);
             aisle[part.y] = row.toString();
-            panels.put(part.code, full.panels().get(part.code));
+            panels.put(code, full.panels().get(code));
         }
         var frozen = Map.copyOf(panels);
         return new ProjectWorksLayout(full.width(), height, full.depth(), aisles, frozen.keySet(), frozen);

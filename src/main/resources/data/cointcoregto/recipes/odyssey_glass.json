@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": ["AAA", "ACA", "AAA"],
+  "key": {
+    "A": {"item": "gtocore:industrial_frameless_glass"},
+    "C": {"item": "gtceu:polyethylene_plate"}
+  },
+  "result": {"item": "cointcoregto:odyssey_glass", "count": 8}
+}

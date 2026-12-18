@@ -27,6 +27,8 @@ public final class ProjectContent {
             net.minecraft.core.registries.Registries.CREATIVE_MODE_TAB,MOD);
     static final RegistryObject<Block> BLOCK=BLOCKS.register(RECEIVER,ProjectReceiver::new);
     static final RegistryObject<Item> ITEM=ITEMS.register(RECEIVER,()->new BlockItem(BLOCK.get(),new Item.Properties()));
+    private static final RegistryObject<Item> STRUCTURE_WAND=ITEMS.register("structure_wand",
+            Crazer.cubeofinterest.cointcoregto.industry.StructureWand::new);
     static final RegistryObject<Block> UMBRA_ORE=BLOCKS.register("umbra_ore",UmbraTransit::oreBlock);
     static final RegistryObject<Block> UMBRA_RETURN=BLOCKS.register("umbra_return",UmbraTransit::returnBlock);
     static final RegistryObject<Item> UMBRA_CRYSTAL=ITEMS.register("umbra_crystal",()->new Item(new Item.Properties()) {
@@ -74,6 +76,8 @@ public final class ProjectContent {
                 if (!d.description().isBlank()) lines.add(Component.literal(d.description()).withStyle(net.minecraft.ChatFormatting.GRAY));
             }
         }));
+        var panels=OdysseyPanels.register(BLOCKS,ITEMS);
+        OdysseyPreviewCache.refresh(FMLPaths.GAMEDIR.get());
         TABS.register("world_projects",()->CreativeModeTab.builder()
                 .title(Component.translatable("itemGroup.cointcoregto.projects"))
                 .icon(()->new ItemStack(ITEM.get()))
@@ -83,6 +87,7 @@ public final class ProjectContent {
                     for (var upgrade:upgrades) out.accept(upgrade.get());
                     for (var works : Crazer.cubeofinterest.cointcoregto.industry.ProjectWorks.values())
                         out.accept(works.machine().asStack());
+                    for (var panel:panels) out.accept(panel.get());
                     for (var item:entries) out.accept(item.get());
                 }).build());
         BLOCKS.register(bus);
@@ -90,5 +95,7 @@ public final class ProjectContent {
         ENTITIES.register(bus);
         TABS.register(bus);
         bus.addListener(ProjectReceiverNetwork::setup);
+        Crazer.cubeofinterest.cointcoregto.industry.PaletteNetwork.install(bus);
+        Crazer.cubeofinterest.cointcoregto.industry.StructureNetwork.install(bus);
     }
 }

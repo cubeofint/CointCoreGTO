@@ -17,9 +17,12 @@ final class ZenithProjectionPlan {
     }
 
     final List<Cell> cells;
-    final BlockPos origin;
+    final BlockPos anchor;
+    final int width, depth;
+    final int minChunkX, minChunkZ, chunksX, chunksZ;
     final int materials;
-    // The base is stored floor by floor, so rendering and picking never traverse all 64 floors.
+    private final boolean base;
+    // The base and drawn modules use floor slices. Stock modules advance their four towers independently.
     private final int[] starts;
     private final int[][] remaining;
     private int pinned;
@@ -29,35 +32,49 @@ final class ZenithProjectionPlan {
     int correct, wrong, unknown;
 
     ZenithProjectionPlan(BlockPos controller, Direction front, int stage) {
+        this(controller, front, stage, null);
+    }
+
+    ZenithProjectionPlan(BlockPos controller, Direction front, int stage, StructureForm design) {
         if (stage < 0 || stage > ZenithLayout.STAGES || front.getAxis().isVertical())
             throw new IllegalArgumentException("Invalid Zenith projection");
-        origin = controller.relative(front, -ZenithLayout.EDGE);
+        base = stage == 0;
+        width = design == null ? 2 * ZenithLayout.EDGE + 1 : design.width();
+        depth = design == null ? 2 * ZenithLayout.EDGE + 1 : design.depth();
+        anchor = design == null ? new BlockPos(ZenithLayout.EDGE, 0, depth - 1) : design.anchor();
         var right = front.getCounterClockWise();
+        var first = controller.relative(right, -anchor.getX()).relative(front, -anchor.getZ()).below(anchor.getY());
+        var last = first.relative(right, width - 1).relative(front, depth - 1);
+        minChunkX = Math.min(first.getX(), last.getX()) >> 4;
+        minChunkZ = Math.min(first.getZ(), last.getZ()) >> 4;
+        chunksX = (Math.max(first.getX(), last.getX()) >> 4) - minChunkX + 1;
+        chunksZ = (Math.max(first.getZ(), last.getZ()) >> 4) - minChunkZ + 1;
         var result = new ArrayList<Cell>();
-        if (stage == 0) {
-            var base = ZenithLayout.build();
-            starts = new int[base.height() + 2];
-            remaining = new int[base.height() + 1][128];
+        if (base || design != null) {
+            var aisles = design == null ? StructureForms.baseAisles() : design.aisles();
+            int height = aisles[0].length;
+            starts = new int[height + 2];
+            remaining = new int[height + 1][128];
             int count = 0;
-            for (int y = 0; y < base.height(); y++) {
+            for (int y = 0; y < height; y++) {
                 starts[y + 1] = result.size();
-                for (int z = 0; z < base.depth(); z++) {
-                    var row = base.aisles()[z][y];
+                for (int z = 0; z < depth; z++) {
+                    var row = aisles[z][y];
                     for (int x = 0; x < row.length(); x++) {
                         char code = row.charAt(x);
                         if (code == ' ' || code == 'X') continue;
-                        var pos = origin.relative(right, x - ZenithLayout.EDGE)
-                                .relative(front, z - ZenithLayout.EDGE).above(y);
+                        var pos = first.relative(right, x).relative(front, z).above(y);
                         result.add(new Cell(pos, code, 0, y + 1));
                         if (code != '#') count++;
                     }
                 }
             }
-            starts[base.height() + 1] = result.size();
+            starts[height + 1] = result.size();
             materials = count;
         } else {
             starts = null;
             remaining = null;
+            var origin = controller.relative(front, -ZenithLayout.EDGE);
             for (var part : ZenithLayout.MODULES) {
                 if (part.stage() != stage) continue;
                 var pos = origin.relative(right, part.x()).relative(front, part.z()).above(part.y());
@@ -76,7 +93,7 @@ final class ZenithProjectionPlan {
         correct = wrong = unknown = 0;
         Arrays.fill(bottom, Integer.MAX_VALUE);
         Arrays.fill(needed, 0);
-        if (base()) for (int[] row : remaining) Arrays.fill(row, 0);
+        if (remaining != null) for (int[] row : remaining) Arrays.fill(row, 0);
         for (int i = 0; i < cells.size(); i++) {
             Cell cell = cells.get(i);
             State state = states[i] = sample.apply(cell);
@@ -87,21 +104,21 @@ final class ZenithProjectionPlan {
             if (state == State.UNKNOWN) {
                 unknown++;
                 // A section can straddle two chunks. Do not advance it past a hidden layer.
-                bottom[cell.corner()] = base() ? Math.min(bottom[0], cell.layer()) : 0;
+                bottom[cell.corner()] = starts != null ? Math.min(bottom[0], cell.layer()) : 0;
                 continue;
             }
             if (state == State.WRONG) wrong++;
             if (!cell.clearance()) {
                 needed[cell.code()]++;
-                if (base()) remaining[cell.layer()][cell.code()]++;
+                if (remaining != null) remaining[cell.layer()][cell.code()]++;
             }
             bottom[cell.corner()] = Math.min(bottom[cell.corner()], cell.layer());
         }
     }
 
     boolean complete() { return correct == materials && wrong == 0 && unknown == 0; }
-    boolean base() { return starts != null; }
-    int height() { return base() ? starts.length - 2 : ZenithLayout.STAGE_HEIGHT; }
+    boolean base() { return base; }
+    int height() { return starts != null ? starts.length - 2 : ZenithLayout.STAGE_HEIGHT; }
     int automaticLayer() { return Math.max(1, Math.min(bottom[0], height())); }
     int pinned() { return pinned; }
     void pin(int layer) {
@@ -110,8 +127,10 @@ final class ZenithProjectionPlan {
     }
     int layer() { return pinned == 0 ? automaticLayer() : pinned; }
     int start(int layer) { return starts[layer]; }
-    int from() { return base() ? starts[layer()] : 0; }
-    int to() { return base() ? starts[layer() + 1] : cells.size(); }
+    int from() { return starts == null ? 0 : starts[layer()]; }
+    int to() { return starts == null ? cells.size() : starts[layer() + 1]; }
+    int from(boolean layered) { return base || layered ? from() : 0; }
+    int to(boolean layered) { return base || layered ? to() : cells.size(); }
     int needed(int layer, char code) { return remaining[layer][code]; }
     int nextError(int after) {
         if (wrong == 0) return -1;
@@ -127,6 +146,6 @@ final class ZenithProjectionPlan {
     boolean visible(int index, boolean layered) {
         var cell = cells.get(index);
         return (states[index] == State.MISSING || states[index] == State.WRONG)
-                && (!layered || cell.layer() == (base() ? layer() : bottom[cell.corner()]));
+                && (!layered || cell.layer() == (starts != null ? layer() : bottom[cell.corner()]));
     }
 }

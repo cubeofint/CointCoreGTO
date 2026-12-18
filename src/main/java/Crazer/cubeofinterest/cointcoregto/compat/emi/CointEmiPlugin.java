@@ -273,7 +273,7 @@ public final class CointEmiPlugin implements EmiPlugin {
     }
 
     public static DirectSyncResult injectSyncedRecipesIntoLiveManager() {
-        EmiRecipeManager current = EmiApi.getRecipeManager();
+        EmiRecipeManager current = AuroraRecipeView.unfiltered(EmiApi.getRecipeManager());
         if (current == null) {
             throw new IllegalStateException("EMI recipe manager is unavailable");
         }
@@ -445,7 +445,7 @@ public final class CointEmiPlugin implements EmiPlugin {
 
             Class<?> recipesClass = Class.forName("dev.emi.emi.registry.EmiRecipes", false, loader);
             Field managerField = recipesClass.getField("manager");
-            managerField.set(null, replacement);
+            managerField.set(null, AuroraRecipeView.filter((EmiRecipeManager) replacement));
         } catch (Throwable throwable) {
             throw new IllegalStateException("Unable to replace the live EMI recipe manager", throwable);
         }
