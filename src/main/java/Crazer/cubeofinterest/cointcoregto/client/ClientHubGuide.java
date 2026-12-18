@@ -62,7 +62,7 @@ public final class ClientHubGuide extends Screen {
         if (mc.player != null && mc.level != null) mc.setScreen(new ClientHubGuide(null));
     }
 
-    private static HubGuide.Progress progress() {
+    static HubGuide.Progress progress() {
         return origin == ClientHub.connection() ? current : null;
     }
 

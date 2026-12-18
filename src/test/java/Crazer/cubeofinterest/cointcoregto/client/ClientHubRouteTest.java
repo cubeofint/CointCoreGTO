@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubArchiveTerminal;
 import org.junit.jupiter.api.Test;
 
 import static Crazer.cubeofinterest.cointcoregto.client.ClientHubGuidance.*;
@@ -10,6 +11,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ClientHubRouteTest {
     private static final Probe OPEN=(x,z)->Tile.CLEAR;
+
+    @Test void archiveKeepsTheMainAisleAndBothLiftRoutesClearFromSpawn() {
+        assertTrue(HubArchiveTerminal.obstructs(-4,139));
+        assertFalse(walkable(cell(-4,139)));
+        for (int z=136;z<=145;z++) assertTrue(walkable(cell(0,z)));
+        var graph=new ClientHubRoute();
+        for (var destination:new Target[]{NORMAL,EXPERT,HELIOS,REACTOR}) {
+            var path=graph.find(cell(0,145),destination);
+            assertNotNull(path,destination.title);
+            for (int i=0;i<=path.last();i++)
+                assertFalse(HubArchiveTerminal.obstructs(path.x(i),path.z(i)));
+        }
+    }
 
     @Test void allDestinationsUseConnectedDeckAndStayOutOfBoardingZones() {
         var graph=new ClientHubRoute();

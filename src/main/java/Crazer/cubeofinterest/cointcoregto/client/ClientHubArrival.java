@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubArchivePage.Field;
 import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
 import Crazer.cubeofinterest.cointcoregto.HubHorizonNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubHorizonStory;
@@ -162,9 +163,8 @@ public final class ClientHubArrival extends Screen {
         }
         if (ticket==null && ClientHubNavigation.current()!=null) return;
         ClientHubNavigation.start(stage==9?ClientHubRoute.Target.MEMORIAL:ClientHubRoute.Target.REACTOR);
-        minecraft.player.displayClientMessage(Component.literal(stage==9?
-                "Горизонт · Стена инженеров   /   Архив «Гелиоса» — /helios":
-                "Горизонт · Следуйте за дорожкой к «Авроре»   /   Обучение — /stationguide   /   Смета — /project"),false);
+        minecraft.player.displayClientMessage(Component.literal(
+                ClientHubArchiveBook.hall(stage==9 ? Field.FINALE : Field.ARRIVAL)),false);
     }
 
     @Override public void onClose() { finish(); }

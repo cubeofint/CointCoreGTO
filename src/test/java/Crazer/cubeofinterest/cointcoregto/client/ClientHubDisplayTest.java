@@ -11,6 +11,17 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientHubDisplayTest {
+    @Test void arrivalArchiveIsInReachButDoesNotInterceptTheCentralAisle() {
+        var eye=new Vec3(.5,113.62,145.5);
+        var center=new Vec3(-3.5,113.65,139.5);
+        var forward=new Vec3(0,0,-1);
+        assertFalse(Double.isFinite(ClientHubArchiveTerminal.distance(eye,forward)));
+        assertTrue(ClientHubArchiveTerminal.distance(eye,center.subtract(eye).normalize())<8);
+        assertTrue(ClientHubArchiveTerminal.distance(eye,center.add(0,-.8,0).subtract(eye).normalize())<8);
+        assertTrue(ClientHubArchiveTerminal.distance(center.add(0,0,-4),forward.reverse())<4);
+        assertFalse(Double.isFinite(ClientHubArchiveTerminal.distance(center.add(0,0,9),forward)));
+    }
+
     @Test void liftGuideReservesSpaceForDepartureControlsOnShortScreens() {
         for (int height : new int[]{200,240,270,350}) for (int rows=4;rows<=12;rows++) {
             int h=Math.min(height-16,Math.max(202,132+12*rows));

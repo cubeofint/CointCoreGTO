@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubArchiveTerminal;
 import Crazer.cubeofinterest.cointcoregto.HubRailLine;
 import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import java.io.IOException;
@@ -69,7 +70,12 @@ final class ClientHubRoute {
             if (in==null) throw new IOException("Missing Horizon deck");
             byte[] data=in.readAllBytes();
             if (data.length!=(W*W+7)/8) throw new IOException("Invalid Horizon deck length");
-            return BitSet.valueOf(data);
+            var deck=BitSet.valueOf(data);
+            var area=HubArchiveTerminal.BOUNDS;
+            for (int x=(int)floor(area.minX);x<=area.maxX;x++)
+                for (int z=(int)floor(area.minZ);z<=area.maxZ;z++)
+                    if (HubArchiveTerminal.obstructs(x,z)) deck.clear(cell(x,z));
+            return deck;
         } catch (IOException e) {
             System.getLogger("Horizon").log(System.Logger.Level.WARNING,"Navigation unavailable",e);
             return new BitSet();
