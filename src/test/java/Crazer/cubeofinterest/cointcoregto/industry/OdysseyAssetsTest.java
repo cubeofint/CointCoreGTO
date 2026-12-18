@@ -25,7 +25,7 @@ class OdysseyAssetsTest {
     @Test
     void everyNewMaterialHasARecipeDropTranslationAndItemModel() throws IOException {
         var ids = new HashSet<String>();
-        for (String machine : new String[]{"project_press", "project_compactor", "project_zenith"}) {
+        for (String machine : OdysseyPalette.previewMachines()) {
             for (char code = 'A'; code <= 'Z'; code++) {
                 var id = OdysseyPalette.replacement(machine, code);
                 if (id != null) ids.add(id);

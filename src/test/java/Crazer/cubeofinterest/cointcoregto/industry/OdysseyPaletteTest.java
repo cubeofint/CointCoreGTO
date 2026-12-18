@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,7 +31,7 @@ class OdysseyPaletteTest {
     }
 
     @Test
-    void onlyTheBaseOfZenithUsesOdysseyPanelsAndTheReceiverStaysAReceiver() {
+    void zenithBaseKeepsItsReceiverAndLuVTechnology() {
         var base = ZenithLayout.build();
         assertEquals(1931201623, fingerprint(base));
         assertEquals(ZenithLayout.legacy().panels(), base.panels());
@@ -44,33 +45,74 @@ class OdysseyPaletteTest {
     }
 
     @Test
-    void maxPreviewAndAllEightTerminalStagesKeepOriginalUpgradeMaterials() {
+    void maxPreviewAndTerminalUseWhiteSectionsWithoutChangingCoresOrClassicMaterials() {
         var base = ZenithLayout.build();
         var original = ZenithLayout.upgraded(base, i -> "core_" + i);
-        var full = ZenithLayout.upgraded(base, i -> "core_" + i, true);
+        var full = ZenithLayout.upgraded(base, i -> "core_" + i, true, true);
         assertEquals(bill(ZENITH, base), bill(ZENITH, full));
+        String[] tiers = {"zpm", "uv", "uhv", "uev", "uiv", "uxv", "opv", "max"};
         for (int i = 1; i <= 8; i++) {
+            String id = ZENITH + "_" + tiers[i - 1];
             var module = ZenithLayout.module(full, i);
             assertEquals('X', module.aisles()[48][0].charAt(24));
-            assertTrue(bill(ZENITH, module).isEmpty());
+            var panels = new HashMap<String, Integer>();
+            int cores = 0;
             for (var part : ZenithLayout.MODULES) {
                 if (part.stage() != i) continue;
                 int z = part.z() + 24, x = part.x() + 24;
                 char code = module.aisles()[z][part.y()].charAt(x);
                 assertEquals(code, full.aisles()[z][part.y()].charAt(x));
+                assertEquals(ZenithLayout.stageCode(i, part.code()), code);
+                if (Character.isDigit(code)) {
+                    assertEquals('0' + i, (int) code);
+                    assertNull(OdysseyPalette.replacement(id, code));
+                    cores++;
+                } else {
+                    assertEquals(i, code / 128);
+                    var skin = OdysseyPalette.replacement(id, (char) (code % 128));
+                    assertNotNull(skin);
+                    assertEquals(OdysseyPalette.replacement(ZENITH, part.code()), skin);
+                    panels.merge(skin.substring(PREFIX.length()), 1, Integer::sum);
+                }
                 String originalId = original.panels().get(part.code());
                 assertNotNull(originalId);
                 assertEquals(originalId, module.panels().get(code));
                 assertEquals(originalId, full.panels().get(code));
             }
+            assertEquals(4, cores);
+            assertEquals(Map.of("casing", 16, "pipe", 24, "frame", 8, "vent", 32, "conduit_cyan", 32,
+                    "conduit_amber", 32, "service", i == 1 ? 64 : 48, "light_cyan", i == 8 ? 40 : 24), panels);
         }
     }
 
     @Test
-    void otherMachineTiersAreNotRecolouredByReusedLetters() {
-        for (String id : new String[]{"project_laser", "project_field", "project_loom", "project_forge",
-                "project_centrifuge", "project_collider", "project_heliosphere", "project_architect",
-                "project_parallax"}) {
+    void allLaterWorkshopsKeepTheirFootprintAndTechnology() {
+        verify("project_laser", ProjectWorksLayout.laser(), 1170317161, 1343);
+        verify("project_field", ProjectWorksLayout.field(), 732698529, 2390);
+        verify("project_loom", WeavingLayouts.loom(), 832973157, 2048);
+        verify("project_forge", WeavingLayouts.forge(), -1291859273, 2294);
+        verify("project_centrifuge", OrbitalLayouts.centrifuge(), 249457906, 3654);
+        verify("project_collider", OrbitalLayouts.collider(), 124313768, 3146);
+        verify("project_heliosphere", HorizonLayouts.heliosphere(), -310072255, 2987);
+        verify("project_architect", HorizonLayouts.architect(), 1693274158, 3617);
+    }
+
+    private static void verify(String id, ProjectWorksLayout layout, int hash, int total) {
+        assertTrue(OdysseyPalette.previewMachines().contains(id));
+        assertEquals(hash, fingerprint(layout), id);
+        var panels = bill(id, layout);
+        assertEquals(total, panels.values().stream().mapToInt(Integer::intValue).sum(), id);
+        for (char code : "XIOEGHU".toCharArray()) assertNull(OdysseyPalette.replacement(id, code), id);
+        for (char code : layout.materials()) {
+            if ("GHU".indexOf(code) < 0) assertNotNull(OdysseyPalette.replacement(id, code), id + " " + code);
+        }
+        assertEquals(layout.materials().stream().filter(c -> "GHU".indexOf(c) < 0).count(), panels.size(),
+                "The designer needs a distinct block for each editable exterior material on " + id);
+    }
+
+    @Test
+    void independentSchematicsNeverInheritFactoryColours() {
+        for (String id : Set.of("project_parallax", "project_custom_01", "project_zenith_custom")) {
             for (char code = 'A'; code <= 'Z'; code++) assertNull(OdysseyPalette.replacement(id, code), id);
         }
     }
