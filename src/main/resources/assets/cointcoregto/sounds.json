@@ -12,23 +12,59 @@
   },
   "zenith_lock": {
     "subtitle": "subtitles.cointcoregto.zenith_lock",
-    "sounds": ["cointcoregto:zenith_lock"]
+    "sounds": [{ "name": "cointcoregto:zenith_lock", "attenuation_distance": 96 }]
   },
   "zenith_winch": {
     "subtitle": "subtitles.cointcoregto.zenith_winch",
-    "sounds": ["cointcoregto:zenith_winch"]
+    "sounds": [{ "name": "cointcoregto:zenith_winch", "attenuation_distance": 96 }]
   },
   "zenith_climb": {
     "subtitle": "subtitles.cointcoregto.zenith_climb",
-    "sounds": ["cointcoregto:zenith_climb"]
+    "sounds": [{ "name": "cointcoregto:zenith_climb", "attenuation_distance": 96 }]
   },
   "zenith_release": {
     "subtitle": "subtitles.cointcoregto.zenith_release",
-    "sounds": ["cointcoregto:zenith_release"]
+    "sounds": [{ "name": "cointcoregto:zenith_release", "attenuation_distance": 96 }]
   },
   "zenith_brake": {
     "subtitle": "subtitles.cointcoregto.zenith_brake",
-    "sounds": ["cointcoregto:zenith_brake"]
+    "sounds": [{ "name": "cointcoregto:zenith_brake", "attenuation_distance": 96 }]
+  },
+  "zenith_motor": {
+    "subtitle": "subtitles.cointcoregto.zenith_motor",
+    "sounds": [{ "name": "cointcoregto:zenith_motor", "attenuation_distance": 96 }]
+  },
+  "zenith_air": {
+    "subtitle": "subtitles.cointcoregto.zenith_air",
+    "sounds": [{ "name": "cointcoregto:zenith_air", "attenuation_distance": 96 }]
+  },
+  "zenith_note_220": {
+    "subtitle": "subtitles.cointcoregto.zenith_signal",
+    "sounds": [{ "name": "cointcoregto:zenith_note_220", "attenuation_distance": 96 }]
+  },
+  "zenith_note_330": {
+    "subtitle": "subtitles.cointcoregto.zenith_signal",
+    "sounds": [{ "name": "cointcoregto:zenith_note_330", "attenuation_distance": 96 }]
+  },
+  "zenith_note_440": {
+    "subtitle": "subtitles.cointcoregto.zenith_signal",
+    "sounds": [{ "name": "cointcoregto:zenith_note_440", "attenuation_distance": 96 }]
+  },
+  "zenith_note_660": {
+    "subtitle": "subtitles.cointcoregto.zenith_signal",
+    "sounds": [{ "name": "cointcoregto:zenith_note_660", "attenuation_distance": 96 }]
+  },
+  "zenith_service": {
+    "subtitle": "subtitles.cointcoregto.zenith_service",
+    "sounds": [{ "name": "cointcoregto:zenith_service", "attenuation_distance": 24 }]
+  },
+  "zenith_boost": {
+    "subtitle": "subtitles.cointcoregto.zenith_climb",
+    "sounds": [{ "name": "cointcoregto:zenith_boost", "attenuation_distance": 96 }]
+  },
+  "zenith_detach": {
+    "subtitle": "subtitles.cointcoregto.zenith_release",
+    "sounds": [{ "name": "cointcoregto:zenith_detach", "attenuation_distance": 96 }]
   },
   "mention": {
     "subtitle": "subtitles.cointcoregto.mention",

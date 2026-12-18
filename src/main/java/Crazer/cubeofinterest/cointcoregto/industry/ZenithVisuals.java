@@ -6,6 +6,8 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -20,20 +22,16 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import java.util.ArrayList;
 import java.util.WeakHashMap;
 
 /** All effects are local. The receiver supplies the deadline, tier and cargo count for a flight. */
 @Mod.EventBusSubscriber(modid="cointcoregto", value=Dist.CLIENT)
 public final class ZenithVisuals {
     private static final WeakHashMap<ZenithMachine, ZenithVisuals> LOADED = new WeakHashMap<>();
-    private static final SoundEvent WINCH = cue("winch"), LOCK = cue("lock"), CLIMB = cue("climb"),
-            RELEASE = cue("release"), BRAKE = cue("brake");
-    private static final int LOW = ZenithFlight.crossingTick(16), MIDDLE = ZenithFlight.crossingTick(37),
-            HIGH = ZenithFlight.crossingTick(55);
-
-    private static SoundEvent cue(String name) {
-        return SoundEvent.createVariableRangeEvent(new ResourceLocation("cointcoregto", "zenith_" + name));
-    }
+    private final ZenithAudio.Cursor audio = new ZenithAudio.Cursor();
+    private final ArrayList<SoundInstance> playing = new ArrayList<>();
+    private long lastService = Long.MIN_VALUE;
     private final ZenithActivation activation = new ZenithActivation();
     private final ZenithAnimation.FlightClock clock = new ZenithAnimation.FlightClock();
     private long deadline;
@@ -69,7 +67,10 @@ public final class ZenithVisuals {
 
     static boolean isEmpty() { return LOADED.isEmpty(); }
     static void track(ZenithMachine machine) { LOADED.put(machine, new ZenithVisuals()); }
-    static void untrack(ZenithMachine machine) { LOADED.remove(machine); }
+    static void untrack(ZenithMachine machine) {
+        var fx=LOADED.remove(machine);
+        if (fx!=null) fx.silence();
+    }
 
     static void render(RenderLevelStageEvent event, float time, VertexConsumer solid, VertexConsumer glow, VertexConsumer panels) {
         var eye=event.getCamera().getPosition();
@@ -111,9 +112,9 @@ public final class ZenithVisuals {
         if (client.level==null || client.player==null || client.isPaused()) return;
         for (var entry:LOADED.entrySet()) {
             var machine=entry.getKey();
-            if (machine.getLevel()!=client.level || machine.holder.isRemoved()) continue;
             var fx=entry.getValue();
-            if (!machine.isFormed()) {
+            if (machine.getLevel()!=client.level || machine.holder.isRemoved() || !machine.isFormed()) {
+                fx.silence();
                 fx.age=-1;
                 fx.tier=null;
                 fx.nextScan=0;
@@ -141,12 +142,15 @@ public final class ZenithVisuals {
                 // Reset airborne colour on arrival without changing the last mechanical observation.
                 if (fx.age>=0) fx.tier=ProjectReceiver.flightTier(machine);
                 fx.age=-1;
+                if (fx.stationHardware) fx.service(client.level.getGameTime());
                 continue;
             }
             int prior=fx.age;
             // A time correction can increase remaining without starting another flight.
             long deadline=client.level.getGameTime()+remaining;
             if (prior<0 || deadline!=fx.deadline) {
+                fx.silence();
+                fx.audio.reset();
                 fx.deadline=deadline;
                 fx.tier=ProjectReceiver.flightTier(machine);
                 if (fx.tier==null) {
@@ -160,13 +164,17 @@ public final class ZenithVisuals {
             int age=Math.max(0,duration-remaining);
             fx.clock.tick(age,duration,prior<0);
             fx.age=age;
+            int frame=Math.round(fx.clock.at(0));
+            ZenithAudio.Cue cue;
+            while ((cue=fx.audio.poll(fx.tier,frame,fx.stationHardware))!=null)
+                fx.play(cue.sound(),cue.x(),cue.height(),0,cue.volume(),cue.pitch(),96);
             if (prior==age) continue;
             var pos=fx.center;
             if (!pos.closerToCenterThan(client.gameRenderer.getMainCamera().getPosition(),112)) continue;
-            // Do not play old sounds when a viewer enters in the middle of a launch.
+            // Avoid a burst of old particles when a viewer joins mid-flight.
             int previous=Math.max(prior,age-(duration<=120?2:5));
-            fx.effects(client.level,pos,machine.getFrontFacing(),Math.floorDiv(previous*600,duration),
-                    age*600/duration,age,fx.tier);
+            fx.vapour(client.level,pos,Math.floorDiv(previous*600,duration),
+                    age*600/duration,age);
         }
     }
 
@@ -179,34 +187,41 @@ public final class ZenithVisuals {
         level.playLocalSound(ear.x+x/3,ear.y+y/3,ear.z+z/3,sound,SoundSource.BLOCKS,volume,pitch,false);
     }
 
-    private void effects(ClientLevel level,BlockPos pos,Direction front,int prior,int t,int tick,ZenithTier tier) {
-        boolean fast=tier.ticks()<=120;
-        // The MAX cycle lasts three seconds. Use short cues instead of overlapping
-        // full-length motors, including during uninterrupted automatic deliveries.
-        if (!fast) {
-            float pitch = Math.min(1.65f, 600f / tier.ticks());
-            if (prior < 10 && t >= 10) sound(level,pos,22,WINCH,.54f,pitch);
-            if (prior < 34 && t >= 34)
-                sound(level,pos.relative(front.getClockWise(),Math.round(13*radiusScale)),7,SoundEvents.PISTON_EXTEND,.42f,.68f);
-            if (prior < 40 && t >= 40)
-                sound(level,pos.relative(front.getCounterClockWise(),Math.round(13*radiusScale)),7,SoundEvents.PISTON_EXTEND,.42f,.83f);
-            if (prior < 116 && t >= 116) sound(level,pos,5,SoundEvents.IRON_TRAPDOOR_CLOSE,.42f,.55f);
-            if (prior < 185 && t >= 185) sound(level,pos,6,SoundEvents.FIRE_EXTINGUISH,.26f,.64f);
-            if (prior < 197 && t >= 197) sound(level,pos,11,CLIMB,.62f,pitch);
-            if (prior < LOW && t >= LOW) sound(level,pos,16,SoundEvents.BEACON_POWER_SELECT,.34f,.78f);
-            if (prior < MIDDLE && t >= MIDDLE) sound(level,pos,37,SoundEvents.BEACON_POWER_SELECT,.34f,1.02f);
-            if (prior < HIGH && t >= HIGH) sound(level,pos,55,SoundEvents.BEACON_POWER_SELECT,.34f,1.27f);
-            if (prior < 350 && t >= 350) sound(level,pos,63,LOCK,.56f,1.23f);
-            if (prior < 539 && t >= 539) sound(level,pos,9,BRAKE,.54f,pitch);
-            if (prior < 573 && t >= 573) sound(level,pos,4,LOCK,.37f,.78f);
+    private void play(ResourceLocation event, int right, int height, int forward, float volume, float pitch, int range) {
+        var client=Minecraft.getInstance();
+        var side=facing.getCounterClockWise();
+        double x=center.getX()+centerX+(side.getStepX()*right+facing.getStepX()*forward)*radiusScale;
+        double y=center.getY()+height*heightScale;
+        double z=center.getZ()+centerZ+(side.getStepZ()*right+facing.getStepZ()*forward)*radiusScale;
+        if (client.gameRenderer.getMainCamera().getPosition().distanceToSqr(x,y,z)>=range*range) return;
+        var manager=client.getSoundManager();
+        var instance=new SimpleSoundInstance(event,SoundSource.BLOCKS,volume,pitch,
+                SoundInstance.createUnseededRandom(),false,0,SoundInstance.Attenuation.LINEAR,x,y,z,false);
+        playing.removeIf(sound -> !manager.isActive(sound));
+        manager.play(instance);
+        playing.add(instance);
+    }
+
+    private void silence() {
+        if (playing.isEmpty()) return;
+        var manager=Minecraft.getInstance().getSoundManager();
+        for (var instance : playing) manager.stop(instance);
+        playing.clear();
+    }
+
+    private void service(long time) {
+        // ZenithTower offsets opposite cars by half a cycle. The relay clicks
+        // 56 ticks into the clip, just as a car reaches the top or bottom.
+        if (time==lastService || time%100!=17) return;
+        lastService=time;
+        for (int x : ProjectWorksRenderer.Scene.SIDES) for (int z : ProjectWorksRenderer.Scene.SIDES) {
+            int phase=(int)(time%400)+(x>0 ? 200 : 0)+(x==z ? 100 : 0);
+            if (phase%200==117)
+                play(ZenithAudio.SERVICE, x*(x==z?12:14), phase%400==117?51:43, z*(x==z?14:12),.28f,1,24);
         }
-        if (prior < 149 && t >= 149) sound(level,pos,8,LOCK,fast ? .32f : .89f,fast ? 1.24f : .92f);
-        if (fast && prior < 200 && t >= 200) sound(level,pos,7,SoundEvents.BEACON_ACTIVATE,.29f,1.42f);
-        if (prior < 364 && t >= 364) {
-            // The structure transmits the separation thump down its columns to the pad.
-            sound(level,pos,63,RELEASE,fast ? .23f : .66f,fast ? 1.7f : 1);
-            sound(level,pos,8,LOCK,fast ? .15f : .44f,.61f);
-        }
+    }
+
+    private void vapour(ClientLevel level,BlockPos pos,int prior,int t,int tick) {
         if ((t >= 189 && t < 223 && tick % 3 == 0) || (prior < 571 && t >= 571)) {
             for (int x : ProjectWorksRenderer.Scene.SIDES) for (int z : ProjectWorksRenderer.Scene.SIDES) {
                 level.addParticle(ParticleTypes.CLOUD,pos.getX()+centerX+x*3.4*radiusScale,pos.getY()+3.48*heightScale,pos.getZ()+centerZ+z*4.87*radiusScale,
