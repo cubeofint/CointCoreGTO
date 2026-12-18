@@ -168,7 +168,7 @@ dependencies {
 
     // JDA is visible in dev through implementation.extendsFrom(shade),
     // and packed into release jar through shadowJar + relocations.
-    shade 'net.dv8tion:JDA:5.0.0'
+    hubShade 'net.dv8tion:JDA:5.0.0'
     hubShade 'javazoom:jlayer:1.0.1'
     testImplementation 'javazoom:jlayer:1.0.1'
     hubShade('com.mysql:mysql-connector-j:9.7.0') {
@@ -200,6 +200,21 @@ jar {
     }
 }
 
+def relocateDiscord = { task ->
+    task.relocate 'net.dv8tion.jda', 'crazer.cubeofinterest.cointcoregto.shadow.jda'
+    task.relocate 'okhttp3', 'crazer.cubeofinterest.cointcoregto.shadow.okhttp3'
+    task.relocate 'okio', 'crazer.cubeofinterest.cointcoregto.shadow.okio'
+    task.relocate 'kotlin', 'crazer.cubeofinterest.cointcoregto.shadow.kotlin'
+    task.relocate 'kotlinx', 'crazer.cubeofinterest.cointcoregto.shadow.kotlinx'
+    task.relocate 'org.slf4j', 'crazer.cubeofinterest.cointcoregto.shadow.slf4j'
+    task.relocate 'com.neovisionaries', 'crazer.cubeofinterest.cointcoregto.shadow.neovisionaries'
+    task.relocate 'com.fasterxml', 'crazer.cubeofinterest.cointcoregto.shadow.fasterxml'
+    task.relocate 'gnu.trove', 'crazer.cubeofinterest.cointcoregto.shadow.trove'
+    task.relocate 'org.jetbrains', 'crazer.cubeofinterest.cointcoregto.shadow.jetbrains'
+    task.relocate 'org.intellij', 'crazer.cubeofinterest.cointcoregto.shadow.intellij'
+    task.relocate 'com.sun.jna', 'crazer.cubeofinterest.cointcoregto.shadow.jna'
+}
+
 shadowJar {
     archiveClassifier.set('')
     configurations = [project.configurations.shade]
@@ -223,18 +238,7 @@ shadowJar {
     exclude 'module-info.class'
     exclude 'META-INF/versions/**'
 
-    relocate 'net.dv8tion.jda', 'crazer.cubeofinterest.cointcoregto.shadow.jda'
-    relocate 'okhttp3', 'crazer.cubeofinterest.cointcoregto.shadow.okhttp3'
-    relocate 'okio', 'crazer.cubeofinterest.cointcoregto.shadow.okio'
-    relocate 'kotlin', 'crazer.cubeofinterest.cointcoregto.shadow.kotlin'
-    relocate 'kotlinx', 'crazer.cubeofinterest.cointcoregto.shadow.kotlinx'
-    relocate 'org.slf4j', 'crazer.cubeofinterest.cointcoregto.shadow.slf4j'
-    relocate 'com.neovisionaries', 'crazer.cubeofinterest.cointcoregto.shadow.neovisionaries'
-    relocate 'com.fasterxml', 'crazer.cubeofinterest.cointcoregto.shadow.fasterxml'
-    relocate 'gnu.trove', 'crazer.cubeofinterest.cointcoregto.shadow.trove'
-    relocate 'org.jetbrains', 'crazer.cubeofinterest.cointcoregto.shadow.jetbrains'
-    relocate 'org.intellij', 'crazer.cubeofinterest.cointcoregto.shadow.intellij'
-    relocate 'com.sun.jna', 'crazer.cubeofinterest.cointcoregto.shadow.jna'
+    relocateDiscord(delegate)
     relocate 'javazoom', 'crazer.cubeofinterest.cointcoregto.shadow.javazoom'
     relocate 'com.mysql', 'crazer.cubeofinterest.cointcoregto.shadow.mysql'
 
@@ -247,6 +251,9 @@ tasks.register('hubJar', com.github.jengelman.gradle.plugins.shadow.tasks.Shadow
     from(sourceSets.hub.output)
     from(sourceSets.main.output) {
         include 'Crazer/cubeofinterest/cointcoregto/Hub*.class',
+                'Crazer/cubeofinterest/cointcoregto/CointCoreGTODiscordBridge*.class',
+                'Crazer/cubeofinterest/cointcoregto/CointCoreGTOEmoji.class',
+                'Crazer/cubeofinterest/cointcoregto/CointCoreGTOEmoji$*.class',
                 'Crazer/cubeofinterest/cointcoregto/mixin/HubRailCollisionMixin.class',
                 'Crazer/cubeofinterest/cointcoregto/UmbraIsland*.class',
                 'Crazer/cubeofinterest/cointcoregto/industry/HubResonanceWorldLayout*.class',
@@ -277,6 +284,7 @@ tasks.register('hubJar', com.github.jengelman.gradle.plugins.shadow.tasks.Shadow
                 'pack.mcmeta'
     }
     configurations = [project.configurations.hubShade]
+    relocateDiscord(delegate)
     relocate 'javazoom', 'crazer.cubeofinterest.cointcoregto.shadow.javazoom'
     exclude 'META-INF/*.RSA', 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/INDEX.LIST',
             'module-info.class', 'META-INF/versions/**'
@@ -418,6 +426,8 @@ def verifyHubJars = tasks.register('verifyHubJars') {
                         prefix + 'mixin/CointUiPurchasedCosmeticsMixin.class', prefix + 'mixin/CointUiPurchasedBattlepassMixin.class',
                         'cointcoregto.mixins.json'],
                 hubJar: sharedEntries + [prefix + 'CointHubBootstrap.class',
+                        prefix + 'CointCoreGTODiscordBridge.class', prefix + 'CointCoreGTOEmoji.class',
+                        'crazer/cubeofinterest/cointcoregto/shadow/jda/api/JDABuilder.class',
                         prefix + 'mixin/HubMenuStatusMixin.class', 'cointcoregto.hub.mixins.json']
         ]
         artifacts.each { name, requiredEntries ->

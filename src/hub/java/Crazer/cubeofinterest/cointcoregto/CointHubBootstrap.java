@@ -35,6 +35,7 @@ public final class CointHubBootstrap {
         HubChatLobby chat = new HubChatLobby();
         HubChat.bind(chat::receive);
         MinecraftForge.EVENT_BUS.register(chat);
+        MinecraftForge.EVENT_BUS.register(new HubLobbyDiscord());
         MinecraftForge.EVENT_BUS.addListener(CointHubBootstrap::registerCommands);
         MinecraftForge.EVENT_BUS.addListener(CointHubBootstrap::skipRecipeBookSync);
         HubProtocol.registerMarker();

@@ -31,11 +31,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class CointCoreGTODiscordBridge {
-    private static JDA jda;
-    private static TextChannel textChannel;
+    private static volatile boolean lobby;
+    private static volatile JDA jda;
+    private static volatile TextChannel textChannel;
     private static TextChannel logChannel;
     private static String botToken = "";
-    private static MinecraftServer server;
+    private static volatile MinecraftServer server;
     private static boolean enabled = false;
     private static boolean sendServerStatus = true;
     private static long lastOnlineStatusErrorLogMillis = 0L;
@@ -55,6 +56,12 @@ public class CointCoreGTODiscordBridge {
     private static volatile String lastBotPresenceText = "";
     private static volatile long onlineStatusRetryNotBeforeMillis = 0L;
     private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
+
+    static void startLobby(MinecraftServer server, String token, String webhook, String avatar,
+                           String channel, String onlineChannel, int interval) {
+        lobby = true;
+        start(server, true, token, webhook, avatar, channel, "", false, true, onlineChannel, interval);
+    }
 
     public static void start(
             MinecraftServer minecraftServer,
@@ -114,9 +121,11 @@ public class CointCoreGTODiscordBridge {
             ensureOnlineStatusUpdater();
             requestOnlineStatusUpdate();
 
+            JDA connecting = jda;
             new Thread(() -> {
                 try {
-                    jda.awaitReady();
+                    connecting.awaitReady();
+                    if (connecting != jda) return;
 
                     textChannel = jda.getTextChannelById(channelId);
 
@@ -205,7 +214,10 @@ public class CointCoreGTODiscordBridge {
         textChannel = null;
         logChannel = null;
         server = null;
+        lobby = false;
+        enabled = false;
         botToken = "";
+        webhookUrl = "";
 
         if (sendServerStatus && oldTextChannel != null) {
             try {
@@ -360,7 +372,7 @@ public class CointCoreGTODiscordBridge {
             return;
         }
 
-        if (event.getAuthor().isBot()) {
+        if (event.getAuthor().isBot() || event.isWebhookMessage() || event.getJDA() != jda) {
             return;
         }
 
@@ -407,7 +419,18 @@ public class CointCoreGTODiscordBridge {
         String finalMessage = message;
         String finalReplyToMinecraftPlayer = replyToMinecraftPlayer;
 
-        server.execute(() -> CointCoreGTO.broadcastDiscordMessage(author, finalMessage, finalReplyToMinecraftPlayer));
+        MinecraftServer current = server;
+        if (current == null) return;
+        current.execute(() -> {
+            if (server != current || event.getJDA() != jda) return;
+            if (lobby) {
+                if (!HubChat.fromDiscord(current, HubDiscordFeed.inbound(author, finalMessage, finalReplyToMinecraftPlayer))) {
+                    System.err.println("[CointDiscord] Shared global chat unavailable, message could not be relayed.");
+                }
+            } else {
+                CointCoreGTO.broadcastDiscordMessage(author, finalMessage, finalReplyToMinecraftPlayer);
+            }
+        });
     }
 
     public static void requestOnlineStatusUpdate() {
@@ -805,12 +828,14 @@ public class CointCoreGTODiscordBridge {
             return;
         }
 
-        int online = (int) minecraftServer.getPlayerList().getPlayers()
-                .stream()
-                .filter(CointCoreGTO::shouldShowInDiscordOnlineStatus)
-                .count();
-        int max = minecraftServer.getPlayerList().getMaxPlayers();
-        String presenceText = "Онлайн [" + online + "/" + max + "]";
+        String presenceText;
+        if (lobby) {
+            presenceText = HubService.discordStatus(minecraftServer).presence();
+        } else {
+            long online = minecraftServer.getPlayerList().getPlayers().stream()
+                    .filter(CointCoreGTO::shouldShowInDiscordOnlineStatus).count();
+            presenceText = "Онлайн [" + online + "/" + minecraftServer.getPlayerList().getMaxPlayers() + "]";
+        }
 
         if (presenceText.equals(lastBotPresenceText)) {
             return;
@@ -831,6 +856,7 @@ public class CointCoreGTODiscordBridge {
             return "🔴 **Cube Of Interest** — сервер выключен";
         }
 
+        if (lobby) return HubService.discordStatus(minecraftServer).message();
         List<ServerPlayer> players = minecraftServer.getPlayerList().getPlayers()
                 .stream()
                 .filter(CointCoreGTO::shouldShowInDiscordOnlineStatus)

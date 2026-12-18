@@ -23,13 +23,8 @@ import java.util.regex.Pattern;
 
 public final class CointCoreGTOEmoji {
     private static final String NETWORK_PROTOCOL_VERSION = "1";
-    @SuppressWarnings({"deprecation", "removal"})
-    private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-            new ResourceLocation(CointCoreGTO.MODID, "emoji"),
-            () -> NETWORK_PROTOCOL_VERSION,
-            NETWORK_PROTOCOL_VERSION::equals,
-            NETWORK_PROTOCOL_VERSION::equals
-    );
+    // The dedicated lobby uses the text codec without registering a client channel.
+    private static SimpleChannel channel;
 
     private static final Pattern DISCORD_CUSTOM_EMOJI_PATTERN = Pattern.compile("<a?:([A-Za-z0-9_]{2,64}):(\\d{10,32})>");
     private static final Pattern MINECRAFT_EMOJI_TOKEN_PATTERN = Pattern.compile(":([A-Za-z0-9_]{2,64}):");
@@ -39,12 +34,15 @@ public final class CointCoreGTOEmoji {
     private CointCoreGTOEmoji() {
     }
 
+    @SuppressWarnings({"deprecation", "removal"})
     public static void registerNetwork() {
         if (registered) {
             return;
         }
 
-        CHANNEL.messageBuilder(EmojiRegistryPacket.class, 0, NetworkDirection.PLAY_TO_CLIENT)
+        channel = NetworkRegistry.newSimpleChannel(new ResourceLocation(CointCoreGTO.MODID, "emoji"),
+                () -> NETWORK_PROTOCOL_VERSION, NETWORK_PROTOCOL_VERSION::equals, NETWORK_PROTOCOL_VERSION::equals);
+        channel.messageBuilder(EmojiRegistryPacket.class, 0, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(EmojiRegistryPacket::encode)
                 .decoder(EmojiRegistryPacket::decode)
                 .consumerMainThread(EmojiRegistryPacket::handle)
@@ -152,16 +150,17 @@ public final class CointCoreGTOEmoji {
     }
 
     public static void sendEmojiRegistry(ServerPlayer player) {
-        if (player == null || SERVER_EMOJIS_BY_NAME.isEmpty()) {
+        if (!registered || player == null || SERVER_EMOJIS_BY_NAME.isEmpty()) {
             return;
         }
-        CHANNEL.send(
+        channel.send(
                 PacketDistributor.PLAYER.with(() -> player),
                 new EmojiRegistryPacket(new ArrayList<>(SERVER_EMOJIS_BY_NAME.values()))
         );
     }
 
     public static void broadcastEmojiRegistry() {
+        if (!registered) return;
         try {
             net.minecraft.server.MinecraftServer server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
             if (server == null || SERVER_EMOJIS_BY_NAME.isEmpty()) {

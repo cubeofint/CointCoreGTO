@@ -78,6 +78,14 @@ final class HubChat {
         return chat != null && chat.server == server ? chat.prefix : "";
     }
 
+    static boolean fromDiscord(MinecraftServer server, HubChatRelay.Message message) {
+        HubChat chat = current;
+        if (chat == null || chat.server != server || !HubService.isLobby(server)) return false;
+        // The relay excludes its own node. Deliver to the lobby once, using the same view filters.
+        receiver.accept(server, message);
+        return chat.relay.publish(message);
+    }
+
     static void publish(ServerPlayer sender, HubChatRelay.Channel channel, String plain, String json) {
         HubChat chat = current;
         if (chat == null || chat.server != sender.server) return;

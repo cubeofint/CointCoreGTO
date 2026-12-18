@@ -220,7 +220,10 @@ public final class HubService {
             session.refreshShopRewards(now);
             HubRoster.Node local = HubRoster.capture(session.settings, status.slots(), session.server.getPlayerList().getPlayers());
             session.submit(() -> session.store.exchangeRoster(local), roster -> {
-                if (session.settings.lobby()) session.menuSnapshot = roster.menuSnapshot(now);
+                if (session.settings.lobby()) {
+                    session.menuSnapshot = roster.menuSnapshot(now);
+                    session.discordRoster = new HubDiscordFeed.Snapshot(roster, now);
+                }
                 if (chat != null) chat.update(roster);
                 // Attach the live lobby clock only after the SQL exchange. Never persist board state.
                 var outgoing = session.settings.lobby() && !session.server.getPlayerList().getPlayers().isEmpty()
@@ -242,6 +245,13 @@ public final class HubService {
                 session.refreshCosmetics(view);
             }
         }, error -> session.refreshing = false);
+    }
+
+    static HubDiscordFeed.Online discordStatus(MinecraftServer server) {
+        Session s = session(server);
+        if (s == null || !s.settings.lobby()) return HubDiscordFeed.WAITING;
+        return HubDiscordFeed.online(s.discordRoster, System.currentTimeMillis(),
+                s.settings.defaultGame(), s.settings.expert(), s.settings.hub());
     }
 
     public static String menuStatus(MinecraftServer server) {
@@ -551,6 +561,7 @@ public final class HubService {
         final HubStore store;
         final HubConfig.Settings settings;
         volatile HubRoster.MenuSnapshot menuSnapshot;
+        volatile HubDiscordFeed.Snapshot discordRoster;
         final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(128), runnable -> {
                     Thread thread = new Thread(runnable, "CointCoreGTO-Hub");

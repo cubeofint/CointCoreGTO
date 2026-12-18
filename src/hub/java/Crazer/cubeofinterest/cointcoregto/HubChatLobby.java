@@ -119,6 +119,9 @@ public final class HubChatLobby {
         String rank = HubService.hasEvents(player) ? "§9[Ивенты] " : "";
         String plain = prefix + rank + "§f" + player.getGameProfile().getName() + "§7: §f" + body;
         deliver(player.server, view, plain);
+        if (view == View.GLOBAL) {
+            HubLobbyDiscord.forward(new HubChatRelay.Message(HubChatRelay.Channel.GLOBAL, player.getUUID(), plain, null));
+        }
         if (view == View.GLOBAL || view == View.TRADE) {
             HubChat.publish(player, view == View.GLOBAL ? HubChatRelay.Channel.GLOBAL : HubChatRelay.Channel.TRADE,
                     plain, null);
@@ -129,6 +132,7 @@ public final class HubChatLobby {
     void receive(MinecraftServer server, HubChatRelay.Message message) {
         // The lite server does not have the item or quest registries of the two modpacks.
         deliver(server, message.channel() == HubChatRelay.Channel.TRADE ? View.TRADE : View.GLOBAL, message.plain());
+        HubLobbyDiscord.forward(message);
     }
 
     private void deliver(MinecraftServer server, View channel, String plain) {
