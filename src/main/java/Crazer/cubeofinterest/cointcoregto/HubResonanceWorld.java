@@ -160,7 +160,7 @@ public final class HubResonanceWorld {
             if (!admits(player)) leave(player);
         }
         if (!open && trials.isEmpty()) prepared=false;
-        mining.tick(); // Advance the shared soundtrack even between openings.
+        mining.tick(active,open); // Advance the shared soundtrack even between openings.
         if (!open && !charging && trials.isEmpty()) return;
         long tick = reactor.clock();
         if (open && !visitors.isEmpty() && tick % 10 == 0) {

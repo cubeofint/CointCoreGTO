@@ -4,6 +4,8 @@ import Crazer.cubeofinterest.cointcoregto.HubReactorBlockbench;
 import Crazer.cubeofinterest.cointcoregto.HubReactorMotion;
 import Crazer.cubeofinterest.cointcoregto.HubReactorSequence.Frame;
 import Crazer.cubeofinterest.cointcoregto.UmbraTransit;
+import Crazer.cubeofinterest.cointcoregto.HubResonanceSession;
+import Crazer.cubeofinterest.cointcoregto.HubResonanceNetwork.Beat;
 import Crazer.cubeofinterest.cointcoregto.industry.ParallaxMachine;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -90,6 +92,9 @@ public final class ParallaxVisuals {
         float time=((level.getGameTime()%36000)+event.getPartialTick())*.05f;
         if(lobby) {
             var center=resonance.center();
+            int shared=ClientHubResonance.shared(now);
+            if (shared>0 && resonance.open() && ClientHubResonance.destination()!=null)
+                transfer(event,center,ClientHubResonance.destination(),(HubResonanceSession.SURGE_MS-shared)*.001f);
             if(center.distToCenterSqr(eye)<=192*192 && level.hasChunkAt(center)
                     && event.getFrustum().isVisible(new AABB(center).inflate(19,0,19).expandTowards(0,28,0))
                     && prepare()) {
@@ -115,6 +120,8 @@ public final class ParallaxVisuals {
         }
         var beat=umbra?ClientHubRhythm.current():null;
         var seam=beat==null?UmbraTransit.seam():beat.target();
+        boolean surge=beat!=null && ClientHubResonance.boosted(now)>0;
+        if (beat!=null) island(event,now,time,seam,surge);
         if(umbra && (resonance==null || beat!=null) && eye.distanceToSqr(seam.getCenter())<10000 && level.hasChunkAt(seam) && !level.isEmptyBlock(seam)){
             pose.pushPose();
             try {
@@ -127,7 +134,7 @@ public final class ParallaxVisuals {
                     sparkTarget(pose.last().pose(),time);
                     pose.popPose();
                 }
-                float energy=resonance==null?0:ease((resonance.factor()-10)/30f);
+                float energy=surge?1:resonance==null?0:ease((resonance.factor()-10)/30f);
                 float pulse=ClientHubRhythm.flash(now);
                 float size=1+.22f*energy+.2f*pulse;
                 shards(pose.last().pose(),time,size);
@@ -151,6 +158,103 @@ public final class ParallaxVisuals {
                 draw(pose,age,time);
             }finally{pose.popPose();buffers.endBatch();}
         }
+    }
+
+    // Each wave travels from the real portal to the bound construction site, without spawning entities.
+    private static void transfer(RenderLevelStageEvent event,net.minecraft.core.BlockPos gate,
+                                 net.minecraft.core.BlockPos target,float age) {
+        var a=gate.getCenter().add(0,H,0);
+        var b=target.getCenter();
+        var eye=event.getCamera().getPosition();
+        var pose=event.getPoseStack();
+        float u=age%6/4.8f;
+        var fx=buffers.getBuffer(RenderType.entityTranslucentEmissive(GLOW));
+        for(int i=0;i<42;i++) {
+            double f=u-i*.005;
+            if (f<0 || f>1) continue;
+            double rise=Math.sin(f*Math.PI);
+            var pos=a.lerp(b,f).add(0,rise*24,0).subtract(eye);
+            if (pos.lengthSqr()>256*256) continue;
+            pose.pushPose();
+            pose.translate(pos.x,pos.y,pos.z);
+            pose.mulPose(event.getCamera().rotation());
+            float strength=1-i/42f;
+            var m=pose.last().pose();
+            flare(fx,m,0,0,0,1.35f*strength,0x84edff,(int)(215*strength));
+            for(int s=-1;s<=1;s+=2) {
+                double spin=f*44-age*5;
+                flare(fx,m,(float)(s*rise*Math.cos(spin)*1.6),(float)(s*rise*Math.sin(spin)*1.6),0,
+                        .75f*strength,0xcb99ff,(int)(186*strength));
+            }
+            if (i==0) flare(fx,m,0,0,0,4.7f,0x9861ff,175);
+            pose.popPose();
+        }
+        buffers.endBatch();
+    }
+
+    private static void island(RenderLevelStageEvent event,long now,float time,net.minecraft.core.BlockPos target,boolean surge) {
+        var meter=ClientHubResonance.meter(now);
+        if (meter==null) return;
+        var mc=Minecraft.getInstance();
+        var player=mc.player;
+        if (player==null) return;
+        var eye=event.getCamera().getPosition();
+        var pose=event.getPoseStack();
+        var pos=player.getPosition(event.getPartialTick()).subtract(eye);
+        if (surge) {
+            for(var ore:Beat.VEINS) {
+                if (ore.equals(target) || !mc.level.hasChunkAt(ore) || mc.level.isEmptyBlock(ore)) continue;
+                pose.pushPose();
+                pose.translate(ore.getX()+.5-eye.x,ore.getY()+1.04-eye.y,ore.getZ()+.5-eye.z);
+                shards(pose.last().pose(),time,.76f);
+                pose.mulPose(event.getCamera().rotation());
+                flare(buffers.getBuffer(RenderType.entityTranslucentEmissive(GLOW)),pose.last().pose(),0,1,0,2,0xffac55,145);
+                pose.popPose();
+            }
+        }
+        var fx=buffers.getBuffer(RenderType.entityTranslucentEmissive(GLOW));
+        float shock=ClientHubResonance.shockAge(now)/1850f;
+        if (shock<1) {
+            for(int i=0;i<144;i++) {
+                double a=i*TAU/144;
+                float r=1+21*shock;
+                pose.pushPose();
+                pose.translate(pos.x+r*Math.cos(a),pos.y+.55+Math.sin(8*a+time)*.18,pos.z+r*Math.sin(a));
+                pose.mulPose(event.getCamera().rotation());
+                flare(fx,pose.last().pose(),0,0,0,1.2f,i%3==0?0xffbf62:0xa6ffff,(int)(225*(1-shock)));
+                pose.popPose();
+            }
+        }
+        if (meter.combo()>=HubResonanceSession.SPARKS) {
+            for(int i=0;i<20;i++) {
+                double a=i*2.4+time*1.6;
+                double h=(i*.618+time*.53)%1;
+                pose.pushPose();
+                pose.translate(pos.x+Math.cos(a)*1.05,pos.y+.13+h*1.33,pos.z+Math.sin(a)*1.05);
+                pose.mulPose(event.getCamera().rotation());
+                flare(fx,pose.last().pose(),0,0,0,.115f,surge?0xffbd63:0x9fe5ff,(int)(210*Math.sin(h*Math.PI)));
+                pose.popPose();
+            }
+        }
+        int shared=ClientHubResonance.shared(now);
+        if(shared>0) {
+            // Lens in cosmos.png sits above the northern horizon. Follow the camera translation only.
+            pose.pushPose();
+            pose.mulPose(Axis.XP.rotationDegrees(25));
+            var m=pose.last().pose();
+            float phase=(HubResonanceSession.SURGE_MS-shared)%5000/5000f;
+            for(int layer=0;layer<2;layer++) {
+                float f=(phase+layer*.5f)%1;
+                float r=7.6f+36*f;
+                for(int i=0;i<176;i++) {
+                    float a=TAU*i/176f;
+                    flare(fx,m,r*(float)Math.cos(a),r*(float)Math.sin(a),-34,
+                            1.3f+f*2,layer==0?0x9ef5ff:0xb484ff,(int)(155*(1-f)*(1-f)));
+                }
+            }
+            pose.popPose();
+        }
+        buffers.endBatch();
     }
 
     private static void draw(PoseStack pose,float age,float time) {

@@ -7,6 +7,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubResonanceRhythm.*;
 /** A single operator's rehearsal. No database or season references, even for crafting. */
 final class HubResonanceTrial {
     final UUID token = UUID.randomUUID();
+    HubResonanceSession session=new HubResonanceSession(token,0);
     private final long deadline;
     private Profile tool = Profile.START;
     private int carry, crystals;
@@ -24,6 +25,7 @@ final class HubResonanceTrial {
     int crystals() { return crystals; }
 
     void reset() {
+        session=new HubResonanceSession(token,0);
         tool = Profile.START;
         carry = crystals = 0;
     }
@@ -39,8 +41,12 @@ final class HubResonanceTrial {
     }
 
     int mine(HubResonanceRules rules, Score score) {
+        return mine(rules,score,HubResonanceSession.Boost.NONE);
+    }
+
+    int mine(HubResonanceRules rules, Score score,HubResonanceSession.Boost boost) {
         if (!score.success()) return 0;
-        var yield = rules.yieldFor(1, carry, Integer.MAX_VALUE, tool.bonus() + score.bonus());
+        var yield = rules.yieldFor(1, carry, Integer.MAX_VALUE, tool.bonus() + score.bonus(),boost);
         carry = yield.carry();
         crystals += yield.paid();
         tool = tool.earn(yield.paid(), score);

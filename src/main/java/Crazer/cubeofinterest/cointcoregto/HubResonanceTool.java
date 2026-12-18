@@ -25,7 +25,19 @@ public final class HubResonanceTool extends Item {
     private HubResonanceTool(Rarity rarity) { super(new Properties().stacksTo(1).rarity(rarity)); }
     @Override public boolean onDroppedByPlayer(ItemStack stack, Player player) { return !loan(stack); }
     @Override public boolean canFitInsideContainerItems() { return false; }
-    @Override public boolean isFoil(ItemStack stack) { return stack.hasTag() && stack.getTag().getInt("Mastery")>=5; }
+    @Override public boolean isFoil(ItemStack stack) {
+        return stack.hasTag() && (stack.getTag().getInt("Mastery")>=5 || stack.getTag().getBoolean("UmbraCharged"));
+    }
+    static void glow(ServerPlayer player,boolean on) {
+        var inv=player.getInventory();
+        for (int i=0;i<inv.getContainerSize();i++) {
+            var stack=inv.getItem(i);
+            if (!loan(stack) || stack.getTag().getBoolean("UmbraCharged")==on) continue;
+            if (on) stack.getTag().putBoolean("UmbraCharged",true);
+            else stack.getTag().remove("UmbraCharged");
+            player.inventoryMenu.broadcastChanges();
+        }
+    }
 
     public static ItemStack stack(Profile profile) {
         var stack=new ItemStack((profile.forged()?TUNED:PRACTICE).get());

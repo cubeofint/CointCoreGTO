@@ -220,7 +220,8 @@ final class HubResonanceStore {
         });
     }
 
-    Hit mine(UUID run,int expectedPhase,long event,UUID id,String name,int active,Score score) throws SQLException {
+    Hit mine(UUID run,int expectedPhase,long event,UUID id,String name,int active,Score score,
+             HubResonanceSession.Boost boost) throws SQLException {
         if (!score.success()) return new Hit("Слишком мало попаданий");
         return store.transaction(db -> {
             var plan=store.read(db,true);
@@ -250,7 +251,7 @@ final class HubResonanceStore {
                 }
             }
             var tool=profile(db,run,id,true);
-            var yield=o.rules().yieldFor(active,carry,plan.remaining(0,index),tool.bonus()+score.bonus());
+            var yield=o.rules().yieldFor(active,carry,plan.remaining(0,index),tool.bonus()+score.bonus(),boost);
             var earned=tool.earn(yield.paid(),score);
             writeProfile(db,run,id,earned);
             var author=new Author(name,null,"");

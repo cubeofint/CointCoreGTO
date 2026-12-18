@@ -2,6 +2,9 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubResonanceNetwork.State;
 import Crazer.cubeofinterest.cointcoregto.UmbraTransit;
+import Crazer.cubeofinterest.cointcoregto.HubResonanceSession;
+import Crazer.cubeofinterest.cointcoregto.HubResonanceSession.Pulse;
+import net.minecraft.core.BlockPos;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -38,8 +41,35 @@ public final class ClientHubResonance {
     private static long received, opened, closed, pulse;
     private static float from;
     private static long changed;
+    private static Pulse meter;
+    private static BlockPos destination;
+    private static long synced,shock,impact;
+    private static Connection meterConnection;
+
+    public static void meter(Pulse value,BlockPos reactor) {
+        long now=Util.getMillis();
+        var old=meter(now);
+        if (value.combo()>=HubResonanceSession.WAVE && (old==null || old.combo()<HubResonanceSession.WAVE)) shock=now;
+        if (old!=null && value.combo()>old.combo()) impact=now;
+        meterConnection=ClientHub.connection();
+        meter=value;
+        destination=reactor;
+        synced=now;
+    }
+
+    static Pulse meter(long now) {
+        return meter!=null && meterConnection==ClientHub.connection() && now-synced<2200?meter:null;
+    }
+    static BlockPos destination() { return destination; }
+    static long shockAge(long now) { return shock==0?Long.MAX_VALUE:now-shock; }
+    static int shared(long now) { return meter(now)==null?0:(int)Math.max(0,meter.sharedMs()-(now-synced)); }
+    static int boosted(long now) {
+        return meter(now)==null?0:(int)Math.max(shared(now),meter.personalMs()-(now-synced));
+    }
 
     private ClientHubResonance() {}
+    private static final boolean INFO_HUD=net.minecraftforge.fml.ModList.get().isLoaded("infohud");
+    static boolean sideHud() { return INFO_HUD; }
 
     public static void receive(State s) {
         long now=Util.getMillis();
@@ -69,6 +99,12 @@ public final class ClientHubResonance {
     }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        if (event.getConnection()==null || event.getConnection()==meterConnection) {
+            meterConnection=null;
+            meter=null;
+            destination=null;
+            shock=impact=0;
+        }
         if (event.getConnection()==null || event.getConnection()==repairSource) {
             repairSource=null;
             points=-1;
@@ -117,19 +153,41 @@ public final class ClientHubResonance {
         var pose=g.pose();
         // Keep the crosshair, map, TAB and hotbar clear at the largest GUI scale.
         if (inside && s.open()) ClientHubRhythm.render(g,now);
-        int width=184, height=repair ? 149 : inside ? 104 : 40;
+        var meter=inside && s.open()?meter(now):null;
+        int width=184, height=repair ? 149 : inside ? meter==null?104:148 : 40;
         float scale=Math.min(1f,Math.min((g.guiWidth()/2f-22)/width,(g.guiHeight()-82f)/height));
         if (scale<=0) return;
         pose.pushPose();
         try {
             float y=(g.guiHeight()-height*scale)*.5f;
-            if (inside && s.open() && ClientHubRhythm.current()!=null) {
+            float x=6;
+            if (sideHud()) {
+                // InfoHUD occupies the upper left and the minimap the upper right.
+                boolean survival=mc.gameMode!=null && mc.gameMode.canHurtPlayer();
+                float gap=g.guiWidth()*.5f-136*ClientHubRhythm.scale(g.guiWidth(),g.guiHeight(),survival)-12;
+                int safeTop=Math.min(122,g.guiHeight()/2);
+                if (inside && meter!=null && gap<width*.72f) {
+                    float small=Math.min(1,Math.min(gap/102f,(g.guiHeight()-safeTop-6)/121f));
+                    if(small<=0)return;
+                    pose.translate(g.guiWidth()-6-102*small,safeTop,0);
+                    pose.scale(small,small,1);
+                    compact(g,mc.font,s,meter,now);
+                    return;
+                }
+                scale=Math.min(scale,(g.guiHeight()-safeTop-6f)/height);
+                if(inside) scale=Math.min(scale,gap/width);
+                if(scale<=0)return;
+                x=g.guiWidth()-width*scale-6;
+                y=Math.max(safeTop,(g.guiHeight()-height*scale)*.5f);
+            } else if (inside && s.open() && ClientHubRhythm.current()!=null) {
                 boolean survival=mc.gameMode!=null && mc.gameMode.canHurtPlayer();
                 float top=ClientHubRhythm.bottom(g.guiHeight(),survival)
                         -45*ClientHubRhythm.scale(g.guiWidth(),g.guiHeight(),survival);
+                scale=Math.min(scale,(top-10)/height);
+                if (scale<=0) return;
                 y=Math.min(y,top-height*scale-5);
             }
-            pose.translate(6, Math.max(5,Math.round(y)), 0);
+            pose.translate(Math.round(x), Math.max(5,Math.round(y)), 0);
             pose.scale(scale,scale,1);
             ClientHubReactor.box(g,0,0,width,height,0xdc071226);
             g.fillGradient(0,3,2,height-3,LILAC,CYAN);
@@ -174,7 +232,7 @@ public final class ClientHubResonance {
                 g.fill(7+fill,51,8+fill,54,CYAN);
             }
             var beat=ClientHubRhythm.current();
-            String action=s.goal()>0 && s.total()>=s.goal() ? "Цель достигнута" : !s.open() ? "Проход закрыт"
+            String action=s.phase().startsWith("Тест")?"Без зачёта":s.goal()>0 && s.total()>=s.goal() ? "Цель достигнута" : !s.open() ? "Проход закрыт"
                     : beat==null?"Загрузка…":beat.tool().forged()?"Личная кирка":"Учебная кирка";
             row(g,mc.font,8,60,width-8,"Мой вклад  "+s.personal(),TEXT,action,CYAN,false);
             if (beat!=null) {
@@ -188,7 +246,52 @@ public final class ClientHubResonance {
                     row(g,mc.font,8,90,width-8,tool.canForge()?"Пора в кузницу":"Кузница в хабе",GOLD,tool.canForge()?"/umbra return":"Камертон",CYAN,false);
                 }
             }
+            if (meter!=null) {
+                g.fill(7,102,width-7,103,0xff293c55);
+                int left=boosted(now);
+                boolean shared=shared(now)>0;
+                int tint=shared?GOLD:LILAC;
+                row(g,mc.font,8,107,width-8,shared?"Сверхрезонанс":"Общий заряд",tint,
+                        shared?"×2 · "+((shared(now)+999)/1000)+" с":meter.charge()/10+"%",tint,true);
+                float fraction=shared?shared(now)/(float)HubResonanceSession.SURGE_MS:meter.charge()/1000f;
+                int end=8+Math.round((width-16)*fraction);
+                g.fill(8,119,width-8,124,0xff233957);
+                if (end>8) {
+                    g.fillGradient(8,119,end,124,tint,shared?0xffff8838:0xff824ddd);
+                    g.fill(end-1,119,end,124,0xfff0fcff);
+                }
+                for(int i=1;i<10;i++) {
+                    int marker=8+(width-16)*i/10;
+                    g.fill(marker,119,marker+1,124,0xb0071226);
+                }
+                String bonus=!shared && left>0?"×2 · "+((left+999)/1000)+" с":
+                        meter.combo()>=HubResonanceSession.BONUS?"+15%":"Рекорд  "+meter.best();
+                row(g,mc.font,8,131,width-8,"Комбо  "+meter.combo(),now-impact<220?GOLD:CYAN,
+                        bonus,left>0 || meter.combo()>=HubResonanceSession.BONUS?GOLD:TEXT,true);
+            }
         } finally { pose.popPose(); }
+    }
+
+    private static void compact(GuiGraphics g,Font font,State s,Pulse m,long now) {
+        ClientHubReactor.box(g,0,0,102,121,0xe1071226);
+        g.fillGradient(0,3,2,118,LILAC,CYAN);
+        int sec=(int)((remaining(now)+999)/1000);
+        row(g,font,6,6,96,"Умбра",TEXT,sec/60+":"+(sec%60<10?"0":"")+sec%60,CYAN,true);
+        row(g,font,6,20,96,"Активны "+s.active(),MUTED,"×"+s.factor()/10+","+(s.factor()%10),CYAN,false);
+        row(g,font,6,32,96,"",MUTED,s.total()+" / "+s.goal(),TEXT,false);
+        row(g,font,6,44,96,s.phase().startsWith("Тест")?"Тест":"Вклад",LILAC,""+s.personal(),TEXT,false);
+        var beat=ClientHubRhythm.current();
+        if(beat!=null) {
+            var tool=beat.tool();
+            row(g,font,6,57,96,tool.forged()?"Ур. "+tool.level():"Осколки",MUTED,
+                    tool.forged()?"+"+tool.bonus()+"%":tool.shards()+" / "+Crazer.cubeofinterest.cointcoregto.HubResonanceRhythm.COST,GOLD,false);
+            row(g,font,6,69,96,"Опыт",TEXT,""+tool.xp(),CYAN,false);
+        }
+        int ms=boosted(now);
+        row(g,font,6,83,96,ms>0?"Добыча ×2":"Заряд",ms>0?GOLD:LILAC,ms>0?(ms+999)/1000+" с":m.charge()/10+"%",TEXT,true);
+        g.fill(6,95,96,99,0xff293c55);
+        g.fill(6,95,6+(ms>0?90*ms/HubResonanceSession.SURGE_MS:90*m.charge()/1000),99,ms>0?GOLD:LILAC);
+        row(g,font,6,106,96,"Комбо "+m.combo(),CYAN,m.combo()>=HubResonanceSession.BONUS?"+15%":"",GOLD,true);
     }
 
     private static void row(GuiGraphics g,Font font,int x,int y,int end,String left,int tint,

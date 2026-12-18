@@ -84,7 +84,8 @@ public final class ClientHubRhythm {
     }
     private static boolean aimed(Minecraft mc,BlockPos target) {
         return mc.player.pick(5,1,false) instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK
-                && hit.getBlockPos().equals(target);
+                && (hit.getBlockPos().equals(target) || ClientHubResonance.boosted(Util.getMillis())>0
+                && Beat.VEINS.contains(hit.getBlockPos()));
     }
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void drag(PlayerInteractEvent.LeftClickBlock e) {
@@ -101,9 +102,10 @@ public final class ClientHubRhythm {
     private static void label(GuiGraphics g,String line,int y,int tint) {
         g.drawCenteredString(Minecraft.getInstance().font,Component.literal(line).withStyle(ClientHubTabFonts.body()),0,y,tint);
     }
-    static int bottom(int height,boolean survival) { return height-(survival?65:35); }
+    static int bottom(int height,boolean survival) { return height-(survival || height>=290?76:35); }
     static float scale(int width,int height,boolean survival) {
-        return Math.max(0,Math.min(1f,Math.min((width-12)/272f,(bottom(height,survival)-height/2f-6)/48f)));
+        int room=ClientHubResonance.sideHud()?Math.max(164,width-216):width-12;
+        return Math.max(0,Math.min(1f,Math.min(room/272f,(bottom(height,survival)-height/2f-6)/48f)));
     }
 
     private static void spark(GuiGraphics g,int x,int side,int tint,long now) {
@@ -151,9 +153,10 @@ public final class ClientHubRhythm {
                 var delta=b.target().getCenter().subtract(mc.player.position());
                 double angle=Math.atan2(-delta.x,delta.z)-Math.toRadians(mc.player.getYRot());
                 boolean aimed=aimed(mc,b.target());
-                label(g,aimed?"ЛКМ по жиле  ·  Начать серию":"Жила  ·  "+(int)Math.ceil(delta.length())+" м",8,aimed?GOLD:SKY);
-                label(g,"Попади в такт хотя бы 3 раза из 5",26,TEXT);
-                if (!aimed) {
+                boolean boosted=ClientHubResonance.boosted(now)>0;
+                label(g,boosted?"Сверхрезонанс  ·  Добыча ×2":aimed?"ЛКМ по жиле  ·  Начать серию":"Жила  ·  "+(int)Math.ceil(delta.length())+" м",8,boosted || aimed?GOLD:SKY);
+                label(g,boosted?"ЛКМ по любой светящейся жиле":"Попади в такт хотя бы 3 раза из 5",26,TEXT);
+                if (!aimed && !boosted) {
                     pose.pushPose();
                     pose.translate(-96,14,0);
                     pose.mulPose(Axis.ZP.rotation((float)angle));

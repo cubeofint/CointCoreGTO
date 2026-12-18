@@ -5,10 +5,14 @@ import Crazer.cubeofinterest.cointcoregto.client.ClientHubResonanceSettings;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubSmithy;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubRhythm;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubMusic;
+import Crazer.cubeofinterest.cointcoregto.client.ClientHubResonanceResults;
+import Crazer.cubeofinterest.cointcoregto.HubResonanceSession.Pulse;
+import Crazer.cubeofinterest.cointcoregto.HubResonanceSession.Results;
 import Crazer.cubeofinterest.cointcoregto.HubResonanceRhythm.Profile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,6 +37,31 @@ public final class HubResonanceNetwork {
             ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"5",
             HubResonanceNetwork::compatible,HubResonanceNetwork::compatible);
     private static boolean compatible(String v) { return "5".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
+    // Optional, clientbound only. Older rhythm clients can still play during a rolling update.
+    private static final SimpleChannel EFFECTS=NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse("cointcoregto:umbra_pulse"),()->"1",
+            v->"1".equals(v) || NetworkRegistry.ABSENT.version().equals(v),
+            v->"1".equals(v) || NetworkRegistry.ABSENT.version().equals(v));
+    record Meter(Pulse value,BlockPos reactor) {
+        void write(FriendlyByteBuf b) {
+            b.writeVarInt(value.charge()).writeVarInt(value.sharedMs()).writeVarInt(value.personalMs());
+            b.writeVarInt(value.combo()).writeVarInt(value.best()).writeVarInt(value.bursts());
+            b.writeNullable(reactor,FriendlyByteBuf::writeBlockPos);
+        }
+        static Meter read(FriendlyByteBuf b) {
+            return new Meter(new Pulse(b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),
+                    b.readVarInt(),b.readVarInt()),b.readNullable(FriendlyByteBuf::readBlockPos));
+        }
+    }
+    static void sendPulse(ServerPlayer p,Pulse value,BlockPos reactor) {
+        if (EFFECTS.isRemotePresent(p.connection.connection))
+            EFFECTS.send(PacketDistributor.PLAYER.with(()->p),new Meter(value,reactor));
+    }
+    static void report(ServerPlayer p,Results result) {
+        if (EFFECTS.isRemotePresent(p.connection.connection))
+            EFFECTS.send(PacketDistributor.PLAYER.with(()->p),result);
+        else p.sendSystemMessage(Component.literal("Умбра · Кристаллы "+result.crystals()+" · Лучшая серия "+result.best()));
+    }
     public static boolean supported(Connection c) { return c!=null && CHANNEL.isRemotePresent(c); }
     private HubResonanceNetwork() {}
 
@@ -66,6 +95,8 @@ public final class HubResonanceNetwork {
         b.writeVarInt(p.xp());b.writeVarInt(p.shards());b.writeBoolean(p.forged());
     }
     public record Beat(int serial,BlockPos target,int pattern,int marks,Profile tool,java.util.List<Integer> notes) {
+        public static final java.util.List<BlockPos> VEINS=UmbraIsland.VEINS.stream()
+                .map(c->new BlockPos(c.x(),c.y(),c.z())).toList();
         public static final int IDLE=-1, SAVING=-2, SPHERE=-3, TARGET_MS=4000;
         public static net.minecraft.world.phys.Vec3 sphere(BlockPos target,int serial) {
             double a=serial*2.39996323;
@@ -97,6 +128,17 @@ public final class HubResonanceNetwork {
 
     @SubscribeEvent public static void setup(FMLCommonSetupEvent event) {
         event.enqueueWork(()->{
+            EFFECTS.registerMessage(0,Meter.class,Meter::write,Meter::read,
+                    (s,c)->clientPacket(c,()->ClientHubResonance.meter(s.value,s.reactor)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            EFFECTS.registerMessage(1,Results.class,(s,b)->{
+                b.writeBoolean(s.trial()).writeBoolean(s.ended());
+                b.writeVarInt(s.participants()).writeVarInt(s.total()).writeVarInt(s.bursts());
+                b.writeVarInt(s.crystals()).writeVarInt(s.rank()).writeVarInt(s.attempts()).writeVarInt(s.hits());
+                b.writeVarInt(s.perfect()).writeVarInt(s.best()).writeVarInt(s.xp()).writeVarInt(s.spheres());
+            },b->new Results(b.readBoolean(),b.readBoolean(),b.readVarInt(),b.readVarInt(),b.readVarInt(),
+                    b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),b.readVarInt(),
+                    b.readVarInt(),b.readVarInt()),
+                    (s,c)->clientPacket(c,()->ClientHubResonanceResults.queue(s)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(0,State.class,State::write,State::read,HubResonanceNetwork::receive,
                     Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(1,Settings.class,Settings::write,Settings::read,HubResonanceNetwork::show,
@@ -115,12 +157,12 @@ public final class HubResonanceNetwork {
                         b.writeVarInt(s.duration).writeUtf(s.nextHash,64).writeVarInt(s.nextBytes);
                     },
                     b->new Track(b.readUtf(64),b.readVarInt(),b.readVarInt(),b.readFloat(),b.readVarInt(),b.readUtf(64),b.readVarInt()),
-                    (s,c)->musicPacket(c,()->ClientHubMusic.offer(s)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+                    (s,c)->clientPacket(c,()->ClientHubMusic.offer(s)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             CHANNEL.registerMessage(8,Download.class,(s,b)->b.writeUtf(s.hash,64),b->new Download(b.readUtf(64)),
                     (s,c)->action(c,(m,p)->m.requestMusic(p,s.hash)),Optional.of(NetworkDirection.PLAY_TO_SERVER));
             CHANNEL.registerMessage(9,Slice.class,(s,b)->b.writeUtf(s.hash,64).writeVarInt(s.offset).writeByteArray(s.data),
                     b->new Slice(b.readUtf(64),b.readVarInt(),b.readByteArray(HubUmbraAudio.CHUNK)),
-                    (s,c)->musicPacket(c,()->ClientHubMusic.append(s)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+                    (s,c)->clientPacket(c,()->ClientHubMusic.append(s)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         });
     }
     static void send(ServerPlayer p,State s) {
@@ -137,7 +179,7 @@ public final class HubResonanceNetwork {
     static void music(ServerPlayer p,Object packet) {
         if (supported(p.connection.connection)) CHANNEL.send(PacketDistributor.PLAYER.with(()->p),packet);
     }
-    private static void musicPacket(Supplier<NetworkEvent.Context> context,Runnable task) {
+    private static void clientPacket(Supplier<NetworkEvent.Context> context,Runnable task) {
         var ctx=context.get();
         ctx.enqueueWork(()->DistExecutor.unsafeRunWhenOn(Dist.CLIENT,()->()->{
             if (ctx.getNetworkManager()==Crazer.cubeofinterest.cointcoregto.client.ClientHub.connection()) task.run();

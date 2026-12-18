@@ -71,6 +71,7 @@ final class HubResonance {
                     recent.clear();
                     recent.putAll(board.players());
                     session=board.start();
+                    world.mining.merge(run,board);
                 }
             }
         },()->{reading=false;nextRead=r.clock()+160;});
@@ -144,18 +145,24 @@ final class HubResonance {
                 board=snap.board();
                 int participants=board.start()==ended?board.players().size():0;
                 int total=participants==0?0:board.total();
-                announce("Врата закрыты · Участников "+participants+" · Кристаллов "+total+" · /resonance top");
+                announce("Врата закрыты · Добытчиков "+participants+" · Кристаллов "+total+" · /resonance top");
+                if(world!=null && participants>0) for(var user:r.server.getPlayerList().getPlayers()) {
+                    if (board.players().containsKey(user.getUUID()))
+                        user.sendSystemMessage(HubReactorAnnouncements.link("Итоги Умбры","/resonance results"));
+                }
             },()->{});
         }
         wasOpen=open;
         if (world==null) return;
         active=open?active(clock,null):0;
+        if (open) world.mining.open(run,session,board);
         world.tick(charging,open,active);
         if (r.clock()%100!=0 && !charging && !open && !lastSentOpen) return;
         lastSentOpen=charging || open;
         var rules=options==null?DEFAULT:options.rules();
         for (var player:r.server.getPlayerList().getPlayers()) {
             if (world.trial(player)!=null) continue;
+            if (open && player.serverLevel()==r.server.overworld()) world.mining.station(player,p);
             var miner=recent.get(player.getUUID());
             HubResonanceNetwork.send(player,new HubResonanceNetwork.State(world.center(),world.facing(),charging,open,
                     w.left(clock),active,rules.factor(active),rules.next(active),i<0?0:p.total(0,i),i<0?0:p.rows.get(i).normal(),
@@ -189,7 +196,7 @@ final class HubResonance {
         return open && enabled(p,i,clock) && window().open(clock) && window().start()==session;
     }
 
-    void mine(ServerPlayer user,HubResonanceRhythm.Score score,Consumer<Hit> done) {
+    void mine(ServerPlayer user,HubResonanceRhythm.Score score,HubResonanceSession.Boost boost,Consumer<Hit> done) {
         if (world==null || world.trial(user)!=null || !world.inside(user) || !available() || !score.success()) { done.accept(null);return; }
         var p=r.progress();
         int i=p.resonanceIndex();
@@ -199,7 +206,7 @@ final class HubResonance {
         String name=user.getGameProfile().getName();
         int players=active(clock,id), phase=p.phase();
         long event=session;
-        r.async(()->store.mine(expected,phase,event,id,name,players,score),hit->{
+        r.async(()->store.mine(expected,phase,event,id,name,players,score,boost),hit->{
             busy.remove(id);
             if (!expected.equals(run)) { done.accept(null);return; }
             if (hit.plan()==null) {
@@ -283,6 +290,12 @@ final class HubResonance {
         var root=Commands.literal("resonance").requires(s->HubReactor.get(s.getServer())!=null)
                 .executes(c->reply(c.getSource(),service(c.getSource()).status()))
                 .then(Commands.literal("status").executes(c->reply(c.getSource(),service(c.getSource()).status())))
+                .then(Commands.literal("results").requires(s->s.getEntity() instanceof ServerPlayer && service(s).world!=null)
+                        .executes(c->{
+                            var source=c.getSource();
+                            String error=service(source).world.mining.results(source.getPlayerOrException());
+                            return error==null?1:reply(source,error);
+                        }))
                 .then(Commands.literal("repair").executes(c->reply(c.getSource(),service(c.getSource()).r.gate.status())))
                 .then(Commands.literal("test").requires(s -> s.hasPermission(3) && s.getEntity() instanceof ServerPlayer player
                         && player.hasPermissions(3) && service(s).world!=null)
