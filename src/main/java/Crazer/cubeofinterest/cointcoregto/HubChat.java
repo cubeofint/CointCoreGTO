@@ -60,9 +60,14 @@ final class HubChat {
         if (current == this) privateChat.receive(message);
     }
 
-    static HubPrivateChat direct(MinecraftServer server) {
+    static HubChat forServer(MinecraftServer server) {
         HubChat chat = current;
-        return chat != null && chat.server == server ? chat.privateChat : null;
+        return chat != null && chat.server == server ? chat : null;
+    }
+
+    static HubPrivateChat direct(MinecraftServer server) {
+        HubChat chat = forServer(server);
+        return chat == null ? null : chat.privateChat;
     }
 
     static void stop(MinecraftServer server) {
@@ -74,8 +79,12 @@ final class HubChat {
     }
 
     static String prefix(MinecraftServer server) {
-        HubChat chat = current;
-        return chat != null && chat.server == server ? chat.prefix : "";
+        HubChat chat = forServer(server);
+        return chat == null ? "" : chat.prefix;
+    }
+
+    boolean announce(String plain) {
+        return relay.publish(HubDiscordFeed.announcement(prefix, plain));
     }
 
     static boolean fromDiscord(MinecraftServer server, HubChatRelay.Message message) {

@@ -7,6 +7,32 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HubDiscordFeedTest {
+    @Test void eraAnnouncementsKeepTheirNodeAndBypassThePlayerWebhook() {
+        var settings = new HubConfig.Settings("hub", "normal", "normal", "Normal", "", 30,
+                "expert", "normal", false, List.of(), false);
+        String text = "Поздравляем Player_1 с переходом в эпоху Каменный век!";
+        for (String id : List.of("normal", "expert")) {
+            var message = HubDiscordFeed.announcement(HubChat.label(settings, id), text);
+            assertEquals(HubChatRelay.Channel.ANNOUNCE, message.channel());
+            assertEquals((id.equals("normal") ? "[Normal] " : "[Expert] ") + text, message.plain());
+            assertNull(message.json());
+            assertNull(HubDiscordFeed.outbound(message));
+        }
+        var safe = HubDiscordFeed.announcement("[Normal] ", "§aSteam!\n@everyone");
+        assertEquals("[Normal] Steam! @\u200Beveryone", safe.plain());
+    }
+
+    @Test void onlyLobbyConsumesDiscordAnnouncements() {
+        assertEquals(HubChatRelay.Channel.ANNOUNCE, HubChatRelay.Channel.incoming("ANNOUNCE", true));
+        assertNull(HubChatRelay.Channel.incoming("ANNOUNCE", false));
+        for (boolean lobby : List.of(false, true)) {
+            assertEquals(HubChatRelay.Channel.GLOBAL, HubChatRelay.Channel.incoming("GLOBAL", lobby));
+            assertEquals(HubChatRelay.Channel.TRADE, HubChatRelay.Channel.incoming("TRADE", lobby));
+            assertNull(HubChatRelay.Channel.incoming("LOG_PM", lobby));
+            assertNull(HubChatRelay.Channel.incoming("UNKNOWN", lobby));
+        }
+    }
+
     @Test void onlyGlobalPlayerMessagesGoOut() {
         for (String node : List.of("§bNormal", "§dExpert", "§aХаб")) {
             UUID user = UUID.randomUUID();

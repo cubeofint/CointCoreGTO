@@ -15,7 +15,18 @@ import java.util.function.Consumer;
 
 /** One single-writer node per Hub ID and node ID. No JDBC work runs on the tick thread. */
 final class HubChatRelay implements AutoCloseable {
-    enum Channel { GLOBAL, TRADE }
+    enum Channel {
+        GLOBAL, TRADE, ANNOUNCE;
+
+        static Channel incoming(String name, boolean lobby) {
+            return switch (name) {
+                case "GLOBAL" -> GLOBAL;
+                case "TRADE" -> TRADE;
+                case "ANNOUNCE" -> lobby ? ANNOUNCE : null;
+                default -> null;
+            };
+        }
+    }
     record Message(Channel channel, UUID sender, String plain, String json) {}
     enum Kind { TEXT, DELIVERED, UNAVAILABLE, LOG_SETTINGS, LOG_LOCAL, LOG_PM }
     record Direct(UUID id, String from, String to, UUID sender, UUID target, String name, String body, Kind kind) {
@@ -276,15 +287,15 @@ final class HubChatRelay implements AutoCloseable {
             try (ResultSet rs = sql.executeQuery()) {
                 while (!closed && rs.next()) {
                     cursors.put(peer, rs.getLong(1));
-                    String channel = rs.getString(2);
-                    if (!"GLOBAL".equals(channel) && !"TRADE".equals(channel)) continue;
+                    Channel channel = Channel.incoming(rs.getString(2), node.equals(hub));
+                    if (channel == null) continue;
                     UUID sender;
                     try {
                         sender = UUID.fromString(rs.getString(3));
                     } catch (IllegalArgumentException invalid) {
                         continue;
                     }
-                    receive.accept(new Message(Channel.valueOf(channel), sender, rs.getString(4), rs.getString(5)));
+                    receive.accept(new Message(channel, sender, rs.getString(4), rs.getString(5)));
                 }
             }
         }

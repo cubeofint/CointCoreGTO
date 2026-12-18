@@ -6,7 +6,7 @@ import java.util.UUID;
 
 /** Adapt the already moderated shared chat and the public TAB snapshot to Discord. */
 final class HubDiscordFeed {
-    private static final UUID DISCORD = new UUID(0, 0);
+    private static final UUID SYSTEM = new UUID(0, 0);
     static final Online WAITING = new Online("GTO · синхронизация",
             "🟡 **Cube Of Interest** — онлайн: ожидаем данные GTO");
     record Snapshot(HubRoster roster, long capturedAt) {}
@@ -74,7 +74,12 @@ final class HubDiscordFeed {
     static HubChatRelay.Message inbound(String author, String message, String reply) {
         String target = reply != null && reply.matches("[a-zA-Z0-9_]{1,16}") ? " §7→ §e" + reply : "";
         String plain = "§9[D] §f" + clean(author) + target + "§7: §f" + clean(message);
-        return new HubChatRelay.Message(HubChatRelay.Channel.GLOBAL, DISCORD, plain, null);
+        return new HubChatRelay.Message(HubChatRelay.Channel.GLOBAL, SYSTEM, plain, null);
+    }
+
+    static HubChatRelay.Message announcement(String prefix, String text) {
+        String plain = clean((prefix + text).replaceAll("§.", ""));
+        return new HubChatRelay.Message(HubChatRelay.Channel.ANNOUNCE, SYSTEM, plain, null);
     }
 
     private static String clean(String value) {
@@ -85,7 +90,7 @@ final class HubDiscordFeed {
     // Consume the same public line that both game nodes already send to the lobby.
     // Never use component JSON (may contain item NBT), trade ads or the PM inbox.
     static Post outbound(HubChatRelay.Message line) {
-        if (line.channel() != HubChatRelay.Channel.GLOBAL || DISCORD.equals(line.sender())) return null;
+        if (line.channel() != HubChatRelay.Channel.GLOBAL || SYSTEM.equals(line.sender())) return null;
         String raw = line.plain();
         int split = raw.indexOf("§7: ");
         if (split <= 0) return null;

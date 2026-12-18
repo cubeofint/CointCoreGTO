@@ -131,6 +131,11 @@ public final class HubChatLobby {
     }
 
     void receive(MinecraftServer server, HubChatRelay.Message message) {
+        // KubeJS already sent the in-game congratulations via tellraw on the originating node.
+        if (message.channel() == HubChatRelay.Channel.ANNOUNCE) {
+            CointCoreGTODiscordBridge.sendToDiscord(message.plain());
+            return;
+        }
         // The lite server does not have the item or quest registries of the two modpacks.
         deliver(server, message.channel() == HubChatRelay.Channel.TRADE ? View.TRADE : View.GLOBAL, message.plain());
         HubLobbyDiscord.forward(message);

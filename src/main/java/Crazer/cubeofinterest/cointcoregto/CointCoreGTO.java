@@ -901,7 +901,15 @@ public class CointCoreGTO {
                                                 return 0;
                                             }
 
-                                            CointCoreGTODiscordProxy.sendToDiscord(stripColor(message));
+                                            String plain = stripColor(message).strip();
+                                            if (plain.isEmpty()) return 0;
+                                            HubChat chat = HubChat.forServer(ctx.getSource().getServer());
+                                            if (chat == null) {
+                                                CointCoreGTODiscordProxy.sendToDiscord(plain);
+                                            } else if (!chat.announce(plain)) {
+                                                ctx.getSource().sendFailure(Component.literal("§cНе удалось поставить объявление Discord в очередь хаба."));
+                                                return 0;
+                                            }
                                             return 1;
                                         })))
         );
