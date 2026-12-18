@@ -901,12 +901,7 @@ public class CointCoreGTO {
                                                 return 0;
                                             }
 
-                                            String plain = stripColor(message).strip();
-                                            if (plain.isEmpty()) return 0;
-                                            HubChat chat = HubChat.forServer(ctx.getSource().getServer());
-                                            if (chat == null) {
-                                                CointCoreGTODiscordProxy.sendToDiscord(plain);
-                                            } else if (!chat.announce(plain)) {
+                                            if (!announceDiscord(ctx.getSource().getServer(), message)) {
                                                 ctx.getSource().sendFailure(Component.literal("§cНе удалось поставить объявление Discord в очередь хаба."));
                                                 return 0;
                                             }
@@ -2329,7 +2324,7 @@ public class CointCoreGTO {
                 || hasLuckPermsPermissionOnly(player, SPY_PERMISSION);
     }
 
-    static boolean hasLuckPermsPermissionOnly(ServerPlayer player, String permission) {
+    public static boolean hasLuckPermsPermissionOnly(ServerPlayer player, String permission) {
         if (player == null || permission == null || permission.isBlank()) {
             return false;
         }
@@ -4731,6 +4726,15 @@ public class CointCoreGTO {
         }
 
         return false;
+    }
+
+    public static boolean announceDiscord(MinecraftServer server, String message) {
+        String plain = stripColor(message).strip();
+        if (plain.isEmpty()) return false;
+        HubChat chat = HubChat.forServer(server);
+        if (chat != null) return chat.announce(plain);
+        CointCoreGTODiscordProxy.sendToDiscord(plain);
+        return true;
     }
 
     public static int donorCooldownSeconds(String command) {

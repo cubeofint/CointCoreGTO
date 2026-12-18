@@ -1,0 +1,263 @@
+{
+  "eras": [
+    {
+      "quest": "3BC9246D8FD4B649",
+      "group": "stone",
+      "title": "Каменный век",
+      "homes": 1
+    },
+    {
+      "quest": "24C53B5FF515ACAC",
+      "group": "steam",
+      "title": "Steam",
+      "homes": 2
+    },
+    {
+      "quest": "4678D97346E46529",
+      "group": "ulv",
+      "title": "ULV",
+      "homes": 3
+    },
+    {
+      "quest": "507807175748245C",
+      "group": "lv",
+      "title": "LV",
+      "homes": 4
+    },
+    {
+      "quest": "3D1E66868544975F",
+      "group": "mv",
+      "title": "MV",
+      "homes": 5
+    },
+    {
+      "quest": "5D828A5258BFF11F",
+      "group": "hv",
+      "title": "HV",
+      "homes": 6
+    },
+    {
+      "quest": "2F6C81E3B10365E8",
+      "group": "ev",
+      "title": "EV",
+      "homes": 7
+    },
+    {
+      "quest": "1CF7845875EEFA3B",
+      "group": "iv",
+      "title": "IV",
+      "homes": 8
+    },
+    {
+      "quest": "2F03D93AC7DBE58D",
+      "group": "luv",
+      "title": "LuV",
+      "homes": 9
+    },
+    {
+      "quest": "3490AACD4AA62C5D",
+      "group": "zpm",
+      "title": "ZPM",
+      "homes": 10
+    },
+    {
+      "quest": "256F90AFB461107E",
+      "group": "uv",
+      "title": "UV",
+      "homes": 11
+    },
+    {
+      "quest": "1612D1DEB3A7BE2D",
+      "group": "uhv",
+      "title": "UHV",
+      "homes": 12
+    },
+    {
+      "quest": "154F80E28FA53D99",
+      "group": "uev",
+      "title": "UEV",
+      "homes": 13
+    },
+    {
+      "quest": "4AF94B83FBDD2E54",
+      "group": "uiv",
+      "title": "UIV",
+      "homes": 14
+    },
+    {
+      "quest": "7B3C0DB7C1F11692",
+      "group": "uxv",
+      "title": "UXV",
+      "homes": 15
+    },
+    {
+      "quest": "284111931F2808B4",
+      "group": "opv",
+      "title": "OpV",
+      "homes": 16
+    },
+    {
+      "quest": "3B58B1A690176D50",
+      "group": "max",
+      "title": "MAX",
+      "homes": 17
+    },
+    {
+      "quest": "3448FEC025A0CA9C",
+      "group": "sg",
+      "title": "Stargate",
+      "homes": 18
+    }
+  ],
+  "donors": [
+    {
+      "group": "thorium",
+      "claimed": 25,
+      "forceLoaded": 0,
+      "homes": 1
+    },
+    {
+      "group": "uranium",
+      "claimed": 25,
+      "forceLoaded": 10,
+      "homes": 2
+    },
+    {
+      "group": "plutonium",
+      "claimed": 50,
+      "forceLoaded": 25,
+      "homes": 3
+    },
+    {
+      "group": "quantum",
+      "claimed": 100,
+      "forceLoaded": 50,
+      "homes": 4
+    },
+    {
+      "group": "fusion",
+      "claimed": 150,
+      "forceLoaded": 75,
+      "homes": 5
+    },
+    {
+      "group": "singularity",
+      "claimed": 150,
+      "forceLoaded": 75,
+      "homes": 6
+    }
+  ],
+  "adminHomes": 28,
+  "maxHomes": 28,
+  "donorCheckTicks": 100,
+  "loginSyncTicks": 200,
+  "partySyncTicks": 100,
+  "chargeEU": 1000000,
+  "chargeCooldownSeconds": 300,
+  "voteSeconds": 60,
+  "voteCooldownSeconds": 1800,
+  "hoppersPerChunk": 1,
+  "cleanup": {
+    "fastCheckTicks": 40,
+    "fastAgeTicks": 200,
+    "intervalTicks": 12000,
+    "warningTicks": 600,
+    "safeRadius": 50,
+    "batchSize": 64,
+    "fastItems": [
+      "minecraft:cobblestone",
+      "minecraft:stone",
+      "minecraft:dirt",
+      "minecraft:coarse_dirt",
+      "minecraft:grass_block",
+      "minecraft:deepslate",
+      "minecraft:cobbled_deepslate",
+      "minecraft:netherrack",
+      "minecraft:end_stone",
+      "minecraft:gravel",
+      "minecraft:sand",
+      "minecraft:red_sand",
+      "minecraft:granite",
+      "minecraft:diorite",
+      "minecraft:andesite",
+      "minecraft:tuff",
+      "minecraft:calcite",
+      "minecraft:basalt",
+      "minecraft:blackstone",
+      "gtceu:stone_dust",
+      "gtceu:deepslate_dust",
+      "gtceu:tiny_ash_dust"
+    ]
+  },
+  "kits": {
+    "defaultSlots": 9,
+    "slots": {
+      "uranium": 36,
+      "plutonium": 36,
+      "quantum": 36,
+      "fusion": 33
+    },
+    "suggestions": [
+      "uranium",
+      "plutonium",
+      "quantum",
+      "fusion",
+      "ae",
+      "blast",
+      "coke",
+      "engineer",
+      "explorer",
+      "inventory",
+      "warehouse",
+      "steamset"
+    ]
+  },
+  "welcomeDelayTicks": 40,
+  "blankLines": 25,
+  "welcome": [
+    "§6§m—————————————————————————————————————————————————————",
+    "§6§lПриятной игры на проекте Cube Of Interest!",
+    "§9Сайт: §bhttps://cubeofinterest.ru/",
+    "§2Discord: §ahttps://discord.com/coint",
+    "§aTelegram: §fhttps://t.me/cubeofinterest",
+    "§9Правила: §bhttps://cubeofinterest.ru/rules",
+    "§6§m—————————————————————————————————————————————————————"
+  ],
+  "tooltips": {
+    "pipez:item_pipe": "§cДанный блок запрещено использовать на этом сервере!",
+    "pipez:fluid_pipe": "§cДанный блок запрещено использовать на этом сервере!",
+    "pipez:universal_pipe": "§cДанный блок запрещено использовать на этом сервере!",
+    "pipez:gas_pipe": "§cДанный блок запрещено использовать на этом сервере!",
+    "pipez:energy_pipe": "§cДанный блок запрещено использовать на этом сервере!",
+    "botania:spawner_claw": "§cДанный блок запрещено использовать на этом сервере!",
+    "ae2:spatial_pylon": "§cДанный блок запрещено использовать на этом сервере!",
+    "ae2:spatial_anchor": "§cДанный блок запрещено использовать на этом сервере!",
+    "ars_nouveau:glyph_break": "§cДанный глиф запрещено использовать на этом сервере!",
+    "gtocore:area_destruction_tools": "§cДанный блок запрещено использовать на этом сервере!",
+    "gtocore:quantum_chromodynamic_charge": "§cДанный блок запрещено использовать на этом сервере!",
+    "gtocore:leptonic_charge": "§cДанный блок запрещено использовать на этом сервере!",
+    "gtocore:naquadria_charge": "§cДанный блок запрещено использовать на этом сервере!",
+    "gtocore:nuke_bomb": "§cДанный блок запрещено использовать на этом сервере!",
+    "gtceu:industrial_tnt": "§cДанный блок запрещено использовать на этом сервере!",
+    "sophisticatedbackpacks:pickup_upgrade": "§cДанное улучшение запрещено использовать на этом сервере из-за дюпа!",
+    "gtocore:me_input_buffer_part_machine": "§cДанный буфер запрещено использовать на этом сервере из-за дюпа!",
+    "minecraft:hopper": "§cОграничение: Не более {limit} блока в чанк!",
+    "functionalstorage:storage_controller": "§cОграничение: Запрещено подключать к данному блоку шину хранения из АЕ!",
+    "functionalstorage:controller_extension": "§cОграничение: Запрещено подключать к данному блоку шину хранения из АЕ!",
+    "ars_nouveau:storage_lectern": "§cОграничение: Запрещено подключать к данному блоку шину хранения из АЕ!",
+    "gtocore:boss_summoner": "§cДанный механизм запрещен и не будет работать! Используйте камеру симуляции боссов из мода CointCoreGTO!",
+    "buildinggadgets2:gadget_cut_paste": "§cНе рекомендуется использовать на мультиблочные структуры, имеется риск потери мультиблока!",
+    "gtocore:orichalcos_mining_hammer": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:lv_orichalcos_drill": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:mv_orichalcos_drill": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:hv_orichalcos_drill": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:ev_orichalcos_drill": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:iv_orichalcos_drill": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:gaiasteel_mining_hammer": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:lv_gaiasteel_drill": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:mv_gaiasteel_drill": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:hv_gaiasteel_drill": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:ev_gaiasteel_drill": "§cНе может добывать руды из-за бага с уровнем добычи!",
+    "gtocore:iv_gaiasteel_drill": "§cНе может добывать руды из-за бага с уровнем добычи!"
+  }
+}

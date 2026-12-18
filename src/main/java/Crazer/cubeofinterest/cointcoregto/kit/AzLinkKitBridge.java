@@ -125,19 +125,24 @@ public final class AzLinkKitBridge {
             if (items.isEmpty()) throw new IllegalArgumentException("Набор пуст");
             KitPurchaseLedger store = ledger(source.getServer());
             if (!store.consume(player.getUUID(), name)) { source.sendFailure(Component.literal("Нет купленных получений: " + name)); return 0; }
-            for (ItemStack stack : items) {
-                player.getInventory().add(stack);
-                if (!stack.isEmpty()) {
-                    var dropped = player.drop(stack, false);
-                    if (dropped != null) { dropped.setNoPickUpDelay(); dropped.setTarget(player.getUUID()); }
-                }
-            }
-            player.containerMenu.broadcastChanges();
-            savePlayer(player);
+            deliver(player, items);
             source.sendSuccess(() -> Component.literal("Получен набор " + name + ". Осталось: " + store.balance(player.getUUID(), name)), false);
             return 1;
         } catch (IllegalArgumentException | UnsupportedOperationException error) { source.sendFailure(Component.literal(error.getMessage())); return 0; }
     }
+    /** The caller must reserve the balance first and pass independent stack copies. */
+    public static void deliver(ServerPlayer player, List<ItemStack> items) {
+        for (ItemStack stack : items) {
+            player.getInventory().add(stack);
+            if (!stack.isEmpty()) {
+                var dropped = player.drop(stack, false);
+                if (dropped != null) { dropped.setNoPickUpDelay(); dropped.setTarget(player.getUUID()); }
+            }
+        }
+        player.containerMenu.broadcastChanges();
+        savePlayer(player);
+    }
+
     public static void changed(String name, boolean removed) {
         try {
             Class.forName("com.azuriom.azlink.forge.kits.ForgeKitHooks").getMethod(removed ? "removed" : "saved", String.class).invoke(null, name);

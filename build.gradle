@@ -148,7 +148,7 @@ dependencies {
     runtimeOnly fg.deobf("curse.maven:ftb-chunks-forge-314906:8216874")
     runtimeOnly fg.deobf("vazkii.botania:Botania:1.20.1-454-FORGE")
     runtimeOnly fg.deobf("vazkii.patchouli:Patchouli:1.20.1-85-FORGE")
-    runtimeOnly fg.deobf("top.theillusivec4.curios:curios-forge:5.14.1+1.20.1")
+    implementation fg.deobf("top.theillusivec4.curios:curios-forge:5.14.1+1.20.1")
     runtimeOnly fg.deobf("local:extrabotany-forge:1.20.1-1.9.2")
     runtimeOnly fg.deobf("local:MythicBotany:1.20.1-4.0.4")
     runtimeOnly fg.deobf("local:eventwrapper-forge:1.20.1-1.1.4")
