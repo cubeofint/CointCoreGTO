@@ -25,6 +25,7 @@ final class ClientHubGuidance {
         retry=0;
     }
     Path path() { return path; }
+    int goal() { return goal; }
     int start() { return start; }
     int end() { return end; }
     Status status() { return status; }

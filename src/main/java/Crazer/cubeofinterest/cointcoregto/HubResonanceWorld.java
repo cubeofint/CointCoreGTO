@@ -176,8 +176,13 @@ public final class HubResonanceWorld {
                 if (reactor.clock()%20==0) privateState(player,test);
             }
         }
-        if (!open && !visitors.isEmpty()) for (var player : List.copyOf(visitors)) {
-            if (!admits(player)) leave(player);
+        if (!open && !visitors.isEmpty()) {
+            boolean collected=reactor.resonance.quotaReached();
+            for (var player : List.copyOf(visitors)) {
+                if (admits(player)) continue;
+                leave(player);
+                if(collected)player.sendSystemMessage(Component.literal("Умбра · Цель этапа достигнута. Вы вернулись на станцию."));
+            }
         }
         if (!open && trials.isEmpty()) prepared=false;
         mining.tick(active,open); // Advance the shared soundtrack even between openings.
@@ -208,6 +213,8 @@ public final class HubResonanceWorld {
             double x = across.getStepX() == 0 ? player.getZ() - center().getZ() - .5 : player.getX() - center().getX() - .5;
             double y = player.getBoundingBox().getCenter().y - center().getY() - 12.4;
             if (x * x + y * y > 7.3 * 7.3) continue;
+            // Closing the grid may fill the last hotbar slot. Check it after returning items.
+            if (HubResonanceTool.freeSlot(player)>=0) closeBeforeCrossing(player);
             if (HubResonanceTool.freeSlot(player)<0) {
                 if (tick%20==0) player.displayClientMessage(Component.literal("Освободи слот на панели для кирки"),true);
                 continue;
@@ -243,10 +250,18 @@ public final class HubResonanceWorld {
         return "Перед вратами нет свободного места.";
     }
 
+    private static void closeBeforeCrossing(ServerPlayer player) {
+        // Vanilla clears menus during dimension removal, when isAlive() is already false
+        // and carried/crafting stacks would be dropped into the old world.
+        if (player.containerMenu!=player.inventoryMenu || !player.inventoryMenu.getCraftSlots().isEmpty()
+                || !player.containerMenu.getCarried().isEmpty()) player.closeContainer();
+    }
+
     void leave(ServerPlayer player) {
         visitors.remove(player);
         mining.leave(player);
         if (player.level().dimension() != UMBRA || !player.isAlive()) return;
+        closeBeforeCrossing(player);
         var hub = reactor.server.overworld();
         int lane = Math.floorMod(player.getUUID().hashCode(), 3) - 1;
         var bridge = center() == null ? null : center().relative(facing(), 4).relative(facing().getClockWise(), lane).above(5);

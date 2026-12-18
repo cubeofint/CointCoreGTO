@@ -125,7 +125,8 @@ final class ClientLogisticsStationMap {
             ring((power.launch()-13000)/16f,6,0xa0e3ffff,0,1);
     }
 
-    void route(ClientHubRoute.Path path,int start,ClientHubRoute.Target selected,long now) {
+    void route(ClientHubRoute.Path path,int start,ClientHubRoute.Target selected,int endpoint,long now) {
+        if (endpoint<0) return;
         int color=0xff000000|selected.color;
         if (path!=null) {
             double pulse=path.at(start)+(now%3800)/3800.0*path.remaining(start);
@@ -146,7 +147,7 @@ final class ClientLogisticsStationMap {
                 i=j;
             }
         }
-        float u=x+scale*selected.x,v=y+scale*selected.z;
+        float u=x+scale*ClientHubRoute.x(endpoint),v=y+scale*ClientHubRoute.z(endpoint);
         art.glow(u,v,14,14,0xbf000000|selected.color);
         art.ring(u,v,5,5,1.5f,0,0xff000000|selected.color,0,1);
     }

@@ -3,6 +3,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.HubResonanceNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubResonanceNetwork.Beat;
 import Crazer.cubeofinterest.cointcoregto.HubResonanceTool;
+import Crazer.cubeofinterest.cointcoregto.HubUmbraEvent.Kind;
 import Crazer.cubeofinterest.cointcoregto.UmbraTransit;
 import com.mojang.math.Axis;
 import net.minecraft.Util;
@@ -100,7 +101,25 @@ public final class ClientHubRhythm {
         return value;
     }
     private static void label(GuiGraphics g,String line,int y,int tint) {
-        g.drawCenteredString(Minecraft.getInstance().font,Component.literal(line).withStyle(ClientHubTabFonts.body()),0,y,tint);
+        var font=Minecraft.getInstance().font;
+        var text=Component.literal(line).withStyle(ClientHubTabFonts.body());
+        float size=Math.min(1f,254f/Math.max(1,font.width(text)));
+        var pose=g.pose();
+        pose.pushPose();
+        pose.translate(0,y+(1-size)*4,0);
+        pose.scale(size,size,1);
+        g.drawCenteredString(font,text,0,0,tint);
+        pose.popPose();
+    }
+
+    private static void direction(GuiGraphics g,double angle,int tint) {
+        var pose=g.pose();
+        pose.pushPose();
+        pose.translate(-108,14,0);
+        pose.mulPose(Axis.ZP.rotation((float)angle));
+        for (int i=0;i<7;i++) g.fill(-i,i-7,i+1,i-6,tint);
+        g.fill(-1,0,2,6,tint);
+        pose.popPose();
     }
     static int bottom(int height,boolean survival) { return height-(survival || height>=290?76:35); }
     static float scale(int width,int height,boolean survival) {
@@ -139,6 +158,18 @@ public final class ClientHubRhythm {
             ClientHubReactor.box(g,-136,0,272,45,0xeb071226);
             g.fillGradient(-136,1,-134,44,SKY,PURPLE);
             g.fillGradient(134,1,136,44,PURPLE,SKY);
+            var event=ClientHubUmbraEvent.current(now);
+            int age=ClientHubUmbraEvent.age(now);
+            if (event!=null && event.kind()==Kind.EVAC
+                    && age>36500 && b.pattern()==Beat.IDLE) {
+                var exit=UmbraTransit.exit().getCenter().subtract(mc.player.position());
+                boolean close=exit.lengthSqr()<=12.25;
+                int seconds=Math.max(0,(event.kind().duration-age+999)/1000);
+                if (!close) direction(g,Math.atan2(-exit.x,exit.z)-Math.toRadians(mc.player.getYRot()),SKY);
+                label(g,close?"ПКМ по маяку под аркой":"Южная арка  ·  "+(int)Math.ceil(exit.length())+" м",8,SKY);
+                label(g,seconds==0?"Возвращение на станцию":"Автовозврат через "+seconds+" с",26,seconds<=10?GOLD:TEXT);
+                return;
+            }
             if (!holding()) {
                 label(g,"Возьми кирку Умбры в основную руку",18,GOLD);
             } else if (b.pattern()==Beat.SAVING) {
@@ -155,20 +186,16 @@ public final class ClientHubRhythm {
                     label(g,wait,17,GOLD);
                     return;
                 }
-                var delta=b.target().getCenter().subtract(mc.player.position());
+                boolean gold=event!=null && event.kind()==Kind.GOLD && age>=0;
+                var delta=(gold?Beat.VEINS.get(0):b.target()).getCenter().subtract(mc.player.position());
                 double angle=Math.atan2(-delta.x,delta.z)-Math.toRadians(mc.player.getYRot());
                 boolean aimed=aimed(mc,b.target());
                 boolean boosted=ClientHubResonance.boosted(now)>0;
-                label(g,boosted?"Сверхрезонанс  ·  Добыча ×2":aimed?"ЛКМ по жиле  ·  Начать серию":"Жила  ·  "+(int)Math.ceil(delta.length())+" м",8,boosted || aimed?GOLD:SKY);
-                label(g,boosted?"ЛКМ по любой светящейся жиле":"Попади в такт хотя бы 3 раза из 5",26,TEXT);
-                if (!aimed && !boosted) {
-                    pose.pushPose();
-                    pose.translate(-96,14,0);
-                    pose.mulPose(Axis.ZP.rotation((float)angle));
-                    for (int i=0;i<7;i++) g.fill(-i,i-7,i+1,i-6,SKY);
-                    g.fill(-1,0,2,6,SKY);
-                    pose.popPose();
-                }
+                boolean any=boosted || gold && event.progress()>=1000;
+                String goal=gold?"Золотая жила":"Жила";
+                label(g,any?"Все жилы  ·  Добыча ×2":aimed?"ЛКМ по жиле  ·  Начать серию":goal+"  ·  "+(int)Math.ceil(delta.length())+" м",8,any || aimed || gold?GOLD:SKY);
+                label(g,any?"ЛКМ по любой жиле":"Попади в такт хотя бы 3 раза из 5",26,TEXT);
+                if (!aimed && !any) direction(g,angle,gold?GOLD:SKY);
             } else {
                 long t=now-start;
                 label(g,ClientHubUmbraEvent.heart(now)?"ЛКМ в такт  ·  Бьём вместе из любой точки":"ЛКМ, когда огни встретятся на кристалле",4,TEXT);
@@ -188,9 +215,10 @@ public final class ClientHubRhythm {
                 g.fill(-exact,19,exact+1,28,0xe7835937);
                 for(int x:new int[]{-hit,-exact,exact,hit})
                     g.fill(x,18,x+1,29,Math.abs(x)==hit?SKY:GOLD);
+                boolean lit=flash(now)>.52f;
                 for(int y=-7;y<=7;y++) {
                     int w=(7-Math.abs(y))*2/3;
-                    g.fill(-w,23+y,w+1,24+y,flash(now)>.52f?0xffffffff:y<0?SKY:PURPLE);
+                    g.fill(-w,23+y,w+1,24+y,lit?0xffffffff:y<0?SKY:PURPLE);
                 }
                 g.fill(0,17,1,30,0xffffffff);
                 for (int i=0;i<NOTES;i++) {

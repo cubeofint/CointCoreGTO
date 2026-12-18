@@ -17,7 +17,7 @@ public final class HubUmbraEvent {
         Kind(String title,int seconds) { this.title=title; duration=seconds*1000; }
     }
     public static final int PHRASE_MS=6700, INTRO=2000, BREAK=55600, PHRASES=8, DROPS=12;
-    static final int WARNING=15000;
+    public static final int WARNING=15000, MAX_DROPS=3;
     private static final Kind[] RANDOM={Kind.STORM,Kind.COLLAPSE,Kind.RAIN,Kind.GOLD,Kind.ECLIPSE};
     private final RandomGenerator rng;
     private long next=-1, start;
@@ -27,7 +27,15 @@ public final class HubUmbraEvent {
     private double damage;
     private int points;
     private final Set<UUID> singers=new HashSet<>();
-    public record View(Kind kind,int age,int progress,int mask,int bank) {}
+    public record View(Kind kind,int age,int progress,int mask,int bank) {
+        public int collected() { return Integer.bitCount(mask); }
+        public boolean canCollect() { return roomForDrop(mask,bank); }
+    }
+
+    // Banked drops can carry over, but spending them does not reset the cap for this anomaly.
+    private static boolean roomForDrop(int mask,int bank) {
+        return bank<MAX_DROPS && Integer.bitCount(mask)<MAX_DROPS;
+    }
     static final class Pouch {
         long source=Long.MIN_VALUE;
         int taken,bank;
@@ -124,7 +132,7 @@ public final class HubUmbraEvent {
     boolean pick(Pouch bag,long now,double x,double eye,double z) {
         if(!live(Kind.RAIN,now) && !live(Kind.STORM,now))return false;
         if(bag.source!=start){ bag.source=start;bag.taken=0; }
-        if(bag.bank>=3 || Integer.bitCount(bag.taken)>=3)return false;
+        if(!roomForDrop(bag.taken,bag.bank))return false;
         for(int i=0;i<DROPS;i++) {
             if((bag.taken&(1<<i))!=0)continue;
             var at=drop(kind,age(now),i);

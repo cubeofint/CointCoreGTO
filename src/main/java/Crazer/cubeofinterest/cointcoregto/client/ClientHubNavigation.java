@@ -176,7 +176,8 @@ public final class ClientHubNavigation {
         }
         int color=0xff000000|nav.target.color;
         String label=arrow+nav.target.title+"  ·  "+suffix;
-        int mid=g.guiWidth()/2,y=g.guiHeight()-58,half=mc.font.width(label)/2+8;
+        // Vanilla paints the selected item and action bar 59 and 68 pixels above the bottom.
+        int mid=g.guiWidth()/2,y=g.guiHeight()-85,half=mc.font.width(label)/2+8;
         g.fill(mid-half,y-4,mid+half,y+12,0xda061426);
         g.fill(mid-half,y-4,mid-half+2,y+12,color);
         g.drawCenteredString(mc.font,label,mid,y,color);

@@ -263,6 +263,15 @@ final class ClientLogisticsZenith {
         return phase==Phase.FLIGHT?"Полёт":phase==Phase.TRANSFER?"Передача":phase.label;
     }
 
+    static String dockStatus(HubReactorDispatch.Lane lane,long age) {
+        if (!lane.dock()) return "Без площадки";
+        if (lane.active() && lane.position(age)<HubReactorDispatch.END) {
+            if (lane.preview()) return "Пробный рейс";
+            return phaseText(lane.phase(lane.first(),age));
+        }
+        return lane.waiting()>0?"В очереди":"Свободен";
+    }
+
     private static int phaseColor(Phase phase,int side) {
         if (phase==null) return GOLD;
         return switch (phase) {
@@ -309,8 +318,9 @@ final class ClientLogisticsZenith {
             int bar=a+mh-(large?25:10);
             int progress=mine?lane.position(age):0;
             int seconds=(HubReactorDispatch.DROP-progress+999)/1000;
-            ui.text(g,phaseText(phase),left,bar-13,space,color,0,true);
-            if (mine && seconds>0) ui.text(g,seconds+" с",left+space-30,bar-13,30,PAPER,2,false);
+            boolean countdown=mine && seconds>0;
+            ui.text(g,phaseText(phase),left,bar-13,countdown?space-32:space,color,0,true);
+            if (countdown) ui.text(g,seconds+" с",left+space-30,bar-13,30,PAPER,2,false);
             int done=mine?min(space,progress*space/HubReactorDispatch.DROP):phase==Phase.CREDIT?space:0;
             g.fill(left,bar,left+space,bar+3,EDGE);
             if (done>0) g.fill(left,bar,left+done,bar+3,color);

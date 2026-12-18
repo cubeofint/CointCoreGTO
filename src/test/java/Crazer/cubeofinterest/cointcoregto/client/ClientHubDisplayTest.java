@@ -1,5 +1,6 @@
 package Crazer.cubeofinterest.cointcoregto.client;
 
+import Crazer.cubeofinterest.cointcoregto.HubGuide;
 import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import Crazer.cubeofinterest.cointcoregto.HubStationBoard.Pose;
 import net.minecraft.world.phys.Vec3;
@@ -10,6 +11,24 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientHubDisplayTest {
+    @Test void liftGuideReservesSpaceForDepartureControlsOnShortScreens() {
+        for (int height : new int[]{200,240,270,350}) for (int rows=4;rows<=12;rows++) {
+            int h=Math.min(height-16,Math.max(202,132+12*rows));
+            float s=ClientHubLiftGuide.fitText(rows,h);
+            assertTrue(s>0 && s<=1);
+            assertTrue(70+(12*rows+6)*s<=h-45-10);
+            if (132+12*rows<=h) assertEquals(1f,s);
+        }
+    }
+
+    @Test void terminalOnlyPromptsForRepairInASeasonBeforeRestoration() {
+        int visited=HubGuide.ARRIVAL.bit()|HubGuide.ARCHIVE.bit()|HubGuide.PLANET.bit();
+        assertEquals(HubGuide.ARRIVAL,ClientHubGuide.nextPage(null));
+        assertEquals(HubGuide.REPAIR,ClientHubGuide.nextPage(new HubGuide.Progress(visited,0,false)));
+        assertEquals(HubGuide.UMBRA,ClientHubGuide.nextPage(new HubGuide.Progress(visited,0,true)));
+        assertEquals(HubGuide.UMBRA,ClientHubGuide.nextPage(new HubGuide.Progress(visited|HubGuide.REPAIR.bit(),0,false)));
+    }
+
     @Test void archivesKeepMarginsAtEveryGuiScale() {
         for (int[] dim:new int[][]{{1887,1005},{683,384},{480,270},{320,240},{1280,350}}) {
             float s=ClientHubDisplay.inspectorScale(dim[0],dim[1],448,238);
@@ -43,7 +62,13 @@ class ClientHubDisplayTest {
         int goal=ClientHubRoute.destination(ClientHubRoute.Target.HELIOS,offset);
         assertTrue(ClientHubRoute.walkable(goal));
         assertTrue(Math.hypot(ClientHubRoute.x(goal),ClientHubRoute.z(goal)-67)<=8);
-        assertNotNull(new ClientHubRoute().find(ClientHubRoute.cell(0,136),goal));
+        var preview=new ClientHubRoute().find(ClientHubRoute.cell(0,136),goal);
+        assertNotNull(preview);
+        var guide=new ClientHubGuidance(ClientHubRoute.Target.HELIOS);
+        guide.destination(goal);
+        assertEquals(ClientHubGuidance.Status.READY,guide.update(0,136,0,(x,z)->ClientHubGuidance.Tile.CLEAR));
+        assertEquals(preview.cell(preview.last()),guide.goal());
+        assertEquals(guide.goal(),guide.path().cell(guide.path().last()));
     }
 
     @Test void bothSidesOfTheDepartureBoardsAreUprightAndClearOfTheCabinRoof() {

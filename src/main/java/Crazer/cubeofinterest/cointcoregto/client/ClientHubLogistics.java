@@ -433,8 +433,7 @@ public final class ClientHubLogistics extends Screen {
             center(g,"Доки хаба",mid,t+9,space,PAPER);
             for (int i=0;i<2;i++) {
                 int top=t+mapH*(i+1)/3;
-                String state=!live?"Нет данных":!panel.lane(i).dock()?"Без площадки":panel.lane(i).active()?"Разгрузка":"Свободен";
-                if (live && panel.lane(i).preview()) state="Пробный рейс";
+                String state=!live?"Нет данных":ClientLogisticsZenith.dockStatus(panel.lane(i),age);
                 if (space>=147) {
                     label(g,origin(i),left,top,54,tint(i));
                     text(g,state,left+54,top,space-54,MUTED,2,false);

@@ -118,7 +118,11 @@ class HubUmbraEventTest {
             assertFalse(a.pick(pouch,5000,d.x(),d.y()-2,d.z()));
             assertEquals(i<3,a.pick(pouch,5000,d.x(),d.y(),d.z()));
             assertFalse(a.pick(pouch,5000,d.x(),d.y(),d.z()));
-            if(i==2)assertEquals(3,pouch.spend());
+            if(i==2) {
+                assertFalse(a.view(5000,pouch).canCollect());
+                assertEquals(3,pouch.spend());
+                assertFalse(a.view(5000,pouch).canCollect());
+            }
         }
         assertEquals(0,pouch.bank);
         a.rehearse(RAIN,50000);
@@ -127,6 +131,24 @@ class HubUmbraEventTest {
         var rain=drop(RAIN,5000,0);
         assertTrue(a.pick(pouch,60000,rain.x(),rain.y()+1,rain.z()));
         assertEquals(1,a.view(60000,pouch).mask());
+        assertTrue(a.view(60000,pouch).canCollect());
+    }
+
+    @Test void newAnomalyRequiresSpendingFullBankBeforeCollectingAgain() {
+        var pouch=new Pouch();
+        a.rehearse(STORM,0);
+        for(int i=0;i<MAX_DROPS;i++) {
+            var d=drop(STORM,0,i);
+            assertTrue(a.pick(pouch,5000,d.x(),d.y(),d.z()));
+        }
+        a.rehearse(RAIN,50000);
+        assertEquals(0,a.view(60000,pouch).collected());
+        var rain=drop(RAIN,5000,0);
+        assertFalse(a.view(60000,pouch).canCollect());
+        assertFalse(a.pick(pouch,60000,rain.x(),rain.y(),rain.z()));
+        assertEquals(3,pouch.spend());
+        assertTrue(a.view(60000,pouch).canCollect());
+        assertTrue(a.pick(pouch,60000,rain.x(),rain.y(),rain.z()));
     }
 
     @Test void oldReceiptsCannotCompleteANewAnomaly() {

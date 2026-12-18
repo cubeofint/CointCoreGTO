@@ -81,6 +81,10 @@ public final class TravelUi {
                 ? text.copy().withStyle(style -> style.withFont(BODY_FONT)) : text;
     }
 
+    static int bodyWidth(Font font, String text) {
+        return font.width(body(Component.literal(text)));
+    }
+
     private static FormattedCharSequence line(Font font, Component text, int maxWidth) {
         Component styled = body(text);
         if (font.width(styled) <= maxWidth) return styled.getVisualOrderText();

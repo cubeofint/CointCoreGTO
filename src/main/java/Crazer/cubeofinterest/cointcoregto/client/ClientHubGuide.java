@@ -69,10 +69,30 @@ public final class ClientHubGuide extends Screen {
     ClientHubGuide(Screen parent) {
         super(Component.literal("Бортовой терминал"));
         this.parent = parent;
-        var state=progress();
-        page = state == null ? HubGuide.ARRIVAL : HubGuide.ALL.stream().filter(p -> !state.done(p))
-                .findFirst().orElse(HubGuide.LAUNCH);
+        page = nextPage(progress());
         opened=Util.getMillis();
+    }
+
+    static HubGuide nextPage(HubGuide.Progress state) {
+        if (state==null) return HubGuide.ARRIVAL;
+        // Demo runs have no repair objective. Keep its page available for reference.
+        for (HubGuide entry:HubGuide.ALL)
+            if (!state.done(entry) && !(state.demo() && entry==HubGuide.REPAIR)) return entry;
+        return HubGuide.LAUNCH;
+    }
+
+    private String description(HubGuide.Progress state) {
+        if (page==HubGuide.ARRIVAL && state!=null && state.done(HubGuide.LAUNCH))
+            return "«Аврора» запущена. На стене инженеров можно увидеть вклад команд, а в чёрном ящике — прочитать записи экипажа «Гелиоса».";
+        if (page==HubGuide.REPAIR && state!=null && (state.demo() || state.done(page)))
+            return state.demo()?"В демо ремонт «Параллакса» не требуется. Врата открывает администратор.":
+                    "Инженеры Normal и Expert восстановили «Параллакс». Приём деталей у Игоря Соколова завершён.";
+        if (page==HubGuide.UMBRA) {
+            String access=state!=null && (state.demo() || state.done(HubGuide.REPAIR)) ?
+                    "На станции" : "После ремонта на станции";
+            return access+" введите /resonance warp. Освободите ячейку на панели быстрого доступа для кирки. Нажмите ЛКМ по жиле, чтобы начать серию.";
+        }
+        return page.description;
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -123,14 +143,18 @@ public final class ClientHubGuide extends Screen {
     }
     private Action action(boolean second) {
         boolean station=HubOrbitLift.station(minecraft.level);
-        if (page==HubGuide.REPAIR && !second) return command("Ход ремонта","resonance repair");
+        if (page==HubGuide.REPAIR && !second) {
+            var state=progress();
+            if (state!=null && state.demo()) return command("Состояние врат","resonance");
+            return state!=null && state.done(page) ? command("Расписание","resonance") : command("Ход ремонта","resonance repair");
+        }
         if (station && page==HubGuide.UMBRA && second) return command("К вратам","resonance warp");
         if (station && (page==HubGuide.PLANET || page==HubGuide.PRESS || page==HubGuide.ZENITH))
             return route(second ? Target.EXPERT : Target.NORMAL);
         if (station && page==HubGuide.CARGO) return route(second ? Target.DOCK_E : Target.DOCK_N);
         if (second) return command("Открыть проект","project");
         if (station) return switch (page) {
-            case ARRIVAL -> route(Target.REACTOR);
+            case ARRIVAL -> route(progress()!=null && progress().done(HubGuide.LAUNCH) ? Target.MEMORIAL : Target.REACTOR);
             case ARCHIVE -> route(Target.HELIOS);
             case UMBRA -> route(Target.GATE);
             case SMITH -> command("В кузницу","resonance forge");
@@ -180,6 +204,9 @@ public final class ClientHubGuide extends Screen {
         int hover=hit(mx,my), tint=tint();
         var state=progress();
         boolean done=state!=null && state.done(page);
+        boolean demo=state!=null && state.demo();
+        int total=HubGuide.ALL.size()-(demo?1:0);
+        int count=state==null?0:state.count()-(demo && state.done(HubGuide.REPAIR)?1:0);
         g.fill(0,0,width,height,0x91020a15);
         var pose=g.pose();
         pose.pushPose();
@@ -191,9 +218,11 @@ public final class ClientHubGuide extends Screen {
         g.fill(12,38,516,39,0xff243c55);
         label(g,"Бортовой терминал",15,20,187,1.42f,INK,false);
         label(g,state==null?"Справочник  /  без связи с проектом":
-                (state.demo()?"Демо":"Горизонт")+"    /    Личный прогресс   "+state.count()+" из "+HubGuide.ALL.size(),211,19,262,1,MUTED,true);
-        if (state!=null) for(int i=0;i<HubGuide.ALL.size();i++)
-            g.fill(256+i*18,29,272+i*18,31,i<state.count()?MINT:0xff2c435d);
+                (demo?"Демо":"Горизонт")+"    /    Личный прогресс   "+count+" из "+total,211,19,262,1,MUTED,true);
+        if (state!=null) for(int i=0;i<total;i++) {
+            int x=343-9*total+i*18;
+            g.fill(x,29,x+16,31,i<count?MINT:0xff2c435d);
+        }
         g.fill(493,8,517,32,hover==11?0xff345779:0xff172d46);
         label(g,"×",493,20,24,1.3f,INK,true);
         for (var entry:HubGuide.ALL) {
@@ -203,16 +232,18 @@ public final class ClientHubGuide extends Screen {
             if (active) g.fill(12,y,14,y+20,tint);
             label(g,(i<9?"0":"")+(i+1),17,y+11,15,.9f,active?tint:MUTED,true);
             label(g,entry.label,37,y+11,105,1,active?INK:0xffb5cbe4,false);
-            g.fill(147,y+9,152,y+14,checked?MINT:0xff354b65);
+            if (demo && entry==HubGuide.REPAIR) g.fill(147,y+11,152,y+12,MUTED);
+            else g.fill(147,y+9,152,y+14,checked?MINT:0xff354b65);
         }
         label(g,page.title,171,56,258,1.32f,INK,false);
-        label(g,done?"Выполнено":page==HubGuide.BUILD && state!=null?state.stages()+" из 9":
+        label(g,demo && page==HubGuide.REPAIR?"Не требуется":done?"Выполнено":page==HubGuide.BUILD && state!=null?state.stages()+" из 9":
                 state==null?"Справка":"В работе",433,56,80,1,done?MINT:tint,true);
         art(g,Util.getMillis()-opened,state);
-        paragraph(g,page.description,161,0xffc4d6eb);
+        paragraph(g,description(state),161,0xffc4d6eb);
         g.fill(170,208,516,260,0xff10243b);
         g.fill(170,208,172,260,done?MINT:tint);
-        paragraph(g,page.objective,214,INK);
+        paragraph(g,page==HubGuide.REPAIR && (demo || done)?
+                "Откройте раздел «Умбра». Состояние врат и количество собранных кристаллов можно проверить через /resonance.":page.objective,214,INK);
         for (int i=0;i<2;i++) {
             Action a=action(i==1);
             int x=i==0?170:342,w=i==0?166:174;

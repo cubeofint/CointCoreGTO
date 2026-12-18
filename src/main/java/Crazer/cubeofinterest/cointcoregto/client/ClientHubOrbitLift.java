@@ -153,6 +153,7 @@ public final class ClientHubOrbitLift {
         var g = event.getGuiGraphics();
         int mid = g.guiWidth() / 2;
         if (flight == null) {
+            if (mc.options.keyPlayerList.isDown() || mc.options.renderDebug) return;
             ClientHubNavigation.overlay(mc, g);
             var pad = mc.player.getX() < 0 ? NORMAL : EXPERT;
             double d = mc.player.distanceToSqr(pad.x + .5, DECK, Z + .5);
@@ -160,9 +161,11 @@ public final class ClientHubOrbitLift {
             if (!cancelled && (d > 100 || !pad.installed(mc.level))) return;
             boolean inside = pad.inside(mc.player.getX(),mc.player.getY(),mc.player.getZ());
             String hint = cancelled ? "Лифт · Отправление отменено" : inside ?
-                    "Для повторной посадки выйдите из круга" : "ПКМ по планете  ·  О режиме " + pad.title;
+                    "Для повторной посадки выйдите из круга" : pad.title + "  ·  ПКМ по планете для справки  ·  Для посадки войдите в круг";
+            if (!cancelled && !inside && mc.font.width(hint)>g.guiWidth()-24)
+                hint=pad.title+"  ·  ПКМ по планете  /  В круг для посадки";
             int half = mc.font.width(hint) / 2 + 7;
-            int y = g.guiHeight() - 80;
+            int y = g.guiHeight() - (ClientHubNavigation.current()==null?85:106);
             g.fill(mid-half, y-4, mid+half, y+13, 0xd0051021);
             g.drawCenteredString(mc.font, hint, mid, y, pad == NORMAL ? 0xff70ecff : 0xffffbd62);
             return;

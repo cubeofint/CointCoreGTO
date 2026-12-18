@@ -194,6 +194,12 @@ final class HubResonance {
 
     long session() { return session; }
     long remaining() { return Math.max(0,closing-now()); }
+    boolean quotaReached() {
+        var plan=r.progress();
+        if(plan==null || !fresh())return false;
+        int index=plan.resonanceIndex();
+        return index>=0 && plan.remaining(0,index)==0 || plan.phased() && plan.complete();
+    }
     boolean available() {
         var p=r.progress();
         int i=p==null?-1:p.resonanceIndex();

@@ -225,7 +225,7 @@ public final class ClientHubResonance {
                 return;
             }
 
-            String factor="×"+s.factor()/10+(s.factor()%10==0?"":","+s.factor()%10);
+            String factor=factor(s);
             String next=s.next()>s.active() ? "ещё "+(s.next()-s.active())+" до бонуса" : "максимум";
             row(g,mc.font,8,27,width-8,"Активны  "+s.active()+"  ·  "+next,LILAC,factor,CYAN,true);
             row(g,mc.font,8,40,width-8,s.phase(),MUTED,s.total()+" / "+s.goal(),TEXT,false);
@@ -276,13 +276,17 @@ public final class ClientHubResonance {
         } finally { pose.popPose(); }
     }
 
+    private static String factor(State s) {
+        return "×"+s.factor()/10+(s.factor()%10==0?"":","+s.factor()%10);
+    }
+
     private static void compact(GuiGraphics g,Font font,State s,Pulse m,long now) {
         ClientHubReactor.box(g,0,0,102,121,0xe1071226);
         g.fillGradient(0,3,2,118,LILAC,CYAN);
         int sec=(int)((remaining(now)+999)/1000);
         row(g,font,6,6,96,"Умбра",TEXT,sec/60+":"+(sec%60<10?"0":"")+sec%60,CYAN,true);
-        row(g,font,6,20,96,"Активны "+s.active(),MUTED,"×"+s.factor()/10+","+(s.factor()%10),CYAN,false);
-        row(g,font,6,32,96,"",MUTED,s.total()+" / "+s.goal(),TEXT,false);
+        row(g,font,6,20,96,"Активны "+s.active(),MUTED,factor(s),CYAN,false);
+        row(g,font,6,32,96,"Цель",MUTED,s.total()+" / "+s.goal(),TEXT,false);
         row(g,font,6,44,96,s.phase().startsWith("Тест")?"Тест":"Вклад",LILAC,""+s.personal(),TEXT,false);
         var beat=ClientHubRhythm.current();
         if(beat!=null) {

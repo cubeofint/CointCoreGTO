@@ -338,6 +338,10 @@ final class HubReactorWorldSite extends SavedData {
     boolean bound() { return run!=null; }
     boolean boundTo(UUID id) { return id.equals(run); }
 
+    BlockPos coreTarget(UUID id) {
+        return boundTo(id) && !removing && !incompatible ? center.above(shell.coreY) : null;
+    }
+
     boolean readyForLaunch() {
         return verified && !incompatible && !removing && !paused && last.built();
     }

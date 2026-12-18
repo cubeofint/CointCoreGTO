@@ -88,21 +88,25 @@ final class HubResonanceMining {
         session.anomaly.tick(now,left,session.bursts(),session.shared(now),miners);
     }
 
-    private void broadcastWave(HubUmbraEvent event) {
+    private void broadcastWave() {
         var plan=reactor.progress();
-        if(plan==null || !opening.run.equals(plan.run) || event.start()==transmitted)return;
-        transmitted=event.start();
+        if(plan==null || !opening.run.equals(plan.run))return;
         for(var observer:reactor.server.getPlayerList().getPlayers()) {
             if(observer.serverLevel()==reactor.server.overworld() && world.trial(observer)==null)
                 wave(observer,plan);
         }
     }
 
-    void wave(ServerPlayer observer,HubReactorPlan plan) {
+    private BlockPos coreTarget(HubReactorPlan plan) {
+        // A terminal project keeps its physical binding in the lobby's world data.
         var site=plan.site;
-        var to=site.gui()?null:new BlockPos(site.x(),site.y()+30,site.z());
+        if (!site.gui()) return new BlockPos(site.x(),site.y()+30,site.z());
+        return reactor.installation==null ? null : reactor.installation.coreTarget(plan.run);
+    }
+
+    void wave(ServerPlayer observer,HubReactorPlan plan) {
         var wave=new HubUmbraEvent.View(TRANSFER,0,1000,0,0);
-        HubResonanceNetwork.event(observer,wave,to);
+        HubResonanceNetwork.event(observer,wave,coreTarget(plan));
     }
 
     void merge(UUID run,HubResonanceStore.Board board) {
@@ -113,8 +117,7 @@ final class HubResonanceMining {
     void station(ServerPlayer p,HubReactorPlan plan) {
         long now=Util.getMillis();
         if (opening==null || !opening.shared(now)) return;
-        var site=plan.site;
-        HubResonanceNetwork.sendPulse(p,opening.pulse(null,now),site.gui()?null:new BlockPos(site.x(),site.y()+30,site.z()));
+        HubResonanceNetwork.sendPulse(p,opening.pulse(null,now),coreTarget(plan));
     }
 
     String results(ServerPlayer p) {
@@ -436,8 +439,13 @@ final class HubResonanceMining {
             var a=opening.anomaly;
             if(open) {
                 advance(opening,now,reactor.resonance.remaining(),active);
-                if(a.live(HEART,now) && a.done() && a.age(now)>=HubUmbraEvent.BREAK)broadcastWave(a);
-            } else if(wasOpen && opening.hasCrystals() && a.kind()==EVAC)broadcastWave(a);
+                if(a.live(HEART,now) && a.done() && a.age(now)>=HubUmbraEvent.BREAK && transmitted!=a.start()) {
+                    transmitted=a.start();
+                    broadcastWave();
+                }
+            } else if(wasOpen && opening.hasCrystals() && (a.kind()==EVAC || reactor.resonance.quotaReached())) {
+                broadcastWave();
+            }
         }
         wasOpen=open;
         boolean trackChanged=music.tick(now);

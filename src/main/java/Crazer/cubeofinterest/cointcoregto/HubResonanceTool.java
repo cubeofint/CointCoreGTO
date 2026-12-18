@@ -88,6 +88,8 @@ public final class HubResonanceTool extends Item {
     static void clear(ServerPlayer player) {
         var inv=player.getInventory();
         for (int i=0;i<inv.getContainerSize();i++) if (loan(inv.getItem(i))) inv.setItem(i,ItemStack.EMPTY);
+        var grid=player.inventoryMenu.getCraftSlots();
+        for (int i=0;i<grid.getContainerSize();i++) if (loan(grid.getItem(i))) grid.setItem(i,ItemStack.EMPTY);
         if (loan(player.containerMenu.getCarried())) player.containerMenu.setCarried(ItemStack.EMPTY);
         player.inventoryMenu.broadcastChanges();
     }

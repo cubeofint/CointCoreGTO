@@ -18,6 +18,7 @@ final class ClientHubLiftGuide extends Screen {
     private final Connection origin;
     private final ClientHubDestination route;
     private List<FormattedCharSequence> description, path;
+    private float textScale;
     private int left, right, top, bottom, column;
     private Button close, depart;
     private boolean boarding;
@@ -39,6 +40,10 @@ final class ClientHubLiftGuide extends Screen {
         return p != null && route.pad.inside(p.getX(),p.getY(),p.getZ());
     }
 
+    static float fitText(int lines,int panelHeight) {
+        return Math.min(1f, Math.max(1,panelHeight-132)/(12f*Math.max(1,lines)));
+    }
+
     @Override protected void init() {
         int w = Math.min(442,width-16);
         left = (width-w)/2;
@@ -47,7 +52,17 @@ final class ClientHubLiftGuide extends Screen {
         int limit = right-column-16;
         description = font.split(body(route.description),limit);
         path = font.split(body(route.path),limit);
-        int h = Math.max(202,132+(description.size()+path.size())*12);
+        int lines = description.size()+path.size();
+        int h = Math.min(height-16, Math.max(202,132+lines*12));
+        // Wrap again as we shrink, so longer translations still use the full column.
+        textScale = 1;
+        while (textScale>fitText(lines,h)) {
+            textScale = Math.max(textScale-.05f,fitText(lines,h));
+            int wrap = Math.max(1,(int)(limit/textScale));
+            description = font.split(body(route.description),wrap);
+            path = font.split(body(route.path),wrap);
+            lines = description.size()+path.size();
+        }
         top = (height-h)/2;
         bottom = top+h;
         close = action("Закрыть",right-107,false);
@@ -132,22 +147,24 @@ final class ClientHubLiftGuide extends Screen {
         } finally { g.pose().popPose(); }
         heading(g,route.name,left+4,bottom-68,skyWidth-8,1.42f,route.accent,true);
         heading(g,route.contour,column,top+45,right-column-12,1.62f,route.light,false);
-        int y = top+70;
+        g.pose().pushPose();
+        g.pose().translate(column,top+70,0);
+        g.pose().scale(textScale,textScale,1);
+        int y = 0;
         for (var line : description) {
-            g.drawString(font,line,column,y,0xffe0ecfc,false);
+            g.drawString(font,line,0,y,0xffe0ecfc,false);
             y += 12;
         }
         y += 6;
         for (var line : path) {
-            g.drawString(font,line,column,y,route.light,false);
+            g.drawString(font,line,0,y,route.light,false);
             y += 12;
         }
-        if (!depart.visible) {
-            String tip = right-left<370 ? "Для рейса войдите в круг" : "Для рейса встаньте в световой круг";
-            g.drawString(font,body(tip),left+11,bottom-27,route.light,false);
-        } else if (right-left>=372) {
-            g.drawString(font,body("Отправление на паузе"),left+11,bottom-27,route.light,false);
-        }
+        g.pose().popPose();
+        int room = close.getX()-left-20;
+        String tip = depart.visible ? "Отправление на паузе" : "Для рейса встаньте в световой круг";
+        if (font.width(body(tip))>room) tip = depart.visible ? "Пауза" : "Войдите в круг";
+        if (font.width(body(tip))<=room) g.drawString(font,body(tip),left+11,bottom-27,route.light,false);
         super.render(g,mx,my,partial);
     }
 }

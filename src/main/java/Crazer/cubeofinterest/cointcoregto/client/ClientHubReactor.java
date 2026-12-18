@@ -388,14 +388,16 @@ public final class ClientHubReactor extends Screen {
         if (give == null) return;
         int limit = view.limit(selected);
         amount = Math.min(limit, Math.max(amount, 1));
-        boolean zenith=materials().get(selected).requiresZenith();
+        var material=materials().get(selected);
+        boolean zenith=material.requiresZenith();
         boolean available = !zenith && !waiting && !stale() && view.blocked().isEmpty() && limit > 0;
         minus.visible = plus.visible = max.visible = !readOnly() && !zenith;
         give.active = readOnly() || available;
         minus.active = available && amount > 1;
         plus.active = max.active = available && amount < limit;
         give.setMessage(Component.literal(readOnly() ? (directory == null ? "Закрыть" : "К проектам") : waiting ? "Ожидание"
-                : view.paused() ? "Пауза" : materials().get(selected).resonance() ? "В хабе" : !view.accepting(selected) ? "Приём закрыт"
+                : view.paused() ? "Пауза" : view.phased() && material.phase().ordinal()!=view.phase() ? "Приём закрыт"
+                : material.resonance() ? "В хабе"
                 : zenith ? "Через «Зенит»" : "Сдать" + (amount > 0 ? " × " + amount : "")));
     }
 
@@ -453,15 +455,16 @@ public final class ClientHubReactor extends Screen {
         if (view.overall() == 10000) return view.project() == HubReactorChain.REACTOR ?
                 "Реактор запущен. Спасибо участникам обоих серверов!" : "Проект завершён. Спасибо участникам обоих серверов!";
         if (view.paused()) return "Сбор приостановлен.";
-        if (materials().get(selected).resonance())
-            return view.rows().get(selected).normal()==materials().get(selected).normal()
+        var material=materials().get(selected);
+        if (view.phased() && material.phase().ordinal()!=view.phase()) {
+            int index=material.phase().ordinal();
+            return index<view.phase() ? "Этап завершён на обоих серверах."
+                    : "Сначала завершите этап "+HubReactorPhase.ALL.get(view.phase()).label();
+        }
+        if (material.resonance())
+            return view.rows().get(selected).normal()==material.normal()
                     ?"Кристаллы этапа собраны. Излишки не переносятся."
                     :"Общая цель · Врата в хабе · Расписание и итоги в /resonance";
-        if (view.phased() && !view.accepting(selected)) {
-            int index=materials().get(selected).phase().ordinal();
-            return index<view.phase() ? "Этап завершён на обоих серверах."
-                    : "Сначала завершите поставки на оба сервера · "+HubReactorPhase.ALL.get(view.phase()).label();
-        }
         if (view.side() == -1) return "Для сдачи материалов перейди на Normal или Expert.";
         if (!view.blocked().isEmpty()) return view.blocked();
         if (view.progress(view.side()) == 10000) return "Все цели твоего сервера выполнены.";
@@ -1082,9 +1085,10 @@ public final class ClientHubReactor extends Screen {
     }
 
     private String phaseStatus(int index) {
+        if (stale()) return "Нет связи";
+        if (!directory.started()) return "Ожидает запуска";
         if (index<view.phase()) return "Поставки завершены";
         if (index>view.phase()) return "После "+HubReactorPhase.ALL.get(index-1).tier;
-        if (stale()) return "Нет связи";
         if (view.paused()) return "Пауза";
         if (view.phaseProgress(index,0)==10000) return "Ждём Expert";
         if (view.phaseProgress(index,1)==10000) return "Ждём Normal";
@@ -1095,6 +1099,7 @@ public final class ClientHubReactor extends Screen {
         int rows=0,liquids=0,max=-1,min=HubReactorPhase.ALL.size();
         for (var m:materials()) if (m.phase().ordinal()==index) {
             rows++;
+            if (m.resonance()) continue; // Shared hub objective, never a LuV shipment.
             if (m.liquid()) liquids++;
             if (m.minTier()>=0) min=Math.min(min,m.minTier());
             max=Math.max(max,m.minTier());
@@ -1108,7 +1113,8 @@ public final class ClientHubReactor extends Screen {
         var text=new StringBuilder(phase.label());
         for (var m:materials()) if (m.phase()==phase) {
             text.append("\n");
-            if (m.minTier()>=0) text.append(HubReactorPhase.ALL.get(m.minTier()).tier).append("   ·   ");
+            if (m.resonance()) text.append("Хаб   ·   ");
+            else if (m.minTier()>=0) text.append(HubReactorPhase.ALL.get(m.minTier()).tier).append("   ·   ");
             text.append(name(m));
         }
         return text.toString();
@@ -1281,9 +1287,10 @@ public final class ClientHubReactor extends Screen {
                 int row = upper+(meter-upper)*i/5, hh = (meter-upper)/5;
                 box(g,l+7,row,area-14,hh-1,0xff0a172b);
                 int col=Math.min(71,area/4);
-                String prefix=mat.minTier()<0?"":HubReactorPhase.ALL.get(mat.minTier()).tier+" · ";
+                String prefix=mat.resonance() || mat.minTier()<0?"":HubReactorPhase.ALL.get(mat.minTier()).tier+" · ";
                 label(g,prefix+name(mat),l+13,row+hh/2-4,TEXT,area-2*col-26,false);
-                for (int side=0;side<2;side++) quantity(g,num(mat.goal(side)),
+                if (mat.resonance()) quantity(g,"Хаб   "+num(mat.normal()),right-12-2*col,row+hh/2-4,0xffe6b6ff,2*col-3);
+                else for (int side=0;side<2;side++) quantity(g,num(mat.goal(side)),
                         right-12-(2-side)*col,row+hh/2-4,side==0?BLUE:GOLD,col-3);
             }
             label(g,"Normal  /  Expert",l+10,meter+8,MUTED,area-20,false);

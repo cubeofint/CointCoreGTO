@@ -27,7 +27,7 @@ public final class ProjectReceiverScreen extends Screen {
     private final List<ClientHubReactorCatalog.Entry> entries;
     private final LinkedHashMap<Integer,Load> freight=new LinkedHashMap<>();
     private int x,y,w,h,first,rows,index,timeout,flight,refreshAfterDebit,reviewPage;
-    private boolean automatic, reviewing, modules, returning, cancelling, layered;
+    private boolean automatic, reviewing, modules, returning, cancelling, layered, edited;
     private String amount="", rate="";
     private EditBox input, rateInput;
     private Control add, review, remove;
@@ -79,7 +79,10 @@ public final class ProjectReceiverScreen extends Screen {
                     Row before=old.data.rows().get(i),after=data.rows().get(i);
                     if (before.id().equals(after.id()) && before.cargo()==after.cargo() && before.weight()==after.weight()
                             && before.minTier()==after.minTier() && !after.locked(data.tier())
-                            && load.amount()<=after.left() && load.perFlight()<=after.stock()) screen.freight.put(i,load);
+                            && load.amount()<=after.left() && load.perFlight()<=after.stock()) {
+                        if (data.tier().slots()==1) screen.amount=Integer.toString(load.amount());
+                        else screen.freight.put(i,load);
+                    }
                 }
             }
             if (old.returning && data.side()>=0) screen.refreshAfterDebit=20;
@@ -130,10 +133,11 @@ public final class ProjectReceiverScreen extends Screen {
         return new Load(index,n,per);
     }
     private void select(int i) {
+        edited=true;
         index=i;
         var line=freight.get(i);
         amount=line==null?"":Integer.toString(line.amount());
-        rate=line==null?"":Integer.toString(line.perFlight());
+        rate=!automatic || line==null?"":Integer.toString(line.perFlight());
         rebuildWidgets();
     }
     private void updateButtons() {
@@ -163,7 +167,12 @@ public final class ProjectReceiverScreen extends Screen {
         timeout=100;
         ProjectReceiverNetwork.request(data,row,n);
     }
-    private void back() { cancelling=returning=reviewing=modules=false;rebuildWidgets(); }
+    private void back() {
+        // Single-slot tiers have no remove button. Their editable amount is the entire draft.
+        if (reviewing && data.tier().slots()==1) freight.clear();
+        cancelling=returning=reviewing=modules=false;
+        rebuildWidgets();
+    }
     @Override public void onClose() {
         if ((cancelling || returning || reviewing || modules) && timeout==0) back();
         else super.onClose();
@@ -185,7 +194,7 @@ public final class ProjectReceiverScreen extends Screen {
         field.setMaxLength(24);
         field.setHint(Component.literal(hint));
         field.setValue(value);
-        field.setResponder(s->{if(total) amount=s; else rate=s;updateButtons();});
+        field.setResponder(s->{edited=true;if(total) amount=s; else rate=s;updateButtons();});
         addRenderableWidget(field);
         return field;
     }
@@ -297,10 +306,11 @@ public final class ProjectReceiverScreen extends Screen {
         if (n>=0 && n<entries.size() && timeout==0) {first=n;select(n);}
     }
     @Override public boolean mouseScrolled(double mx,double my,double delta) {
-        if (!modules && !reviewing && !returning && !cancelling && timeout==0 && delta!=0) {
+        if (!modules && !returning && !cancelling && timeout==0 && delta!=0) {
             int by=delta>0?-1:1;
-            if (data.running()) {
-                reviewPage=Math.max(0,Math.min((entries.size()-1)/rows,reviewPage+by));
+            if (reviewing || data.running()) {
+                int count=reviewing?freight.size():entries.size();
+                reviewPage=Math.max(0,Math.min((count-1)/rows,reviewPage+by));
                 rebuildWidgets();
             } else turn(by);
             return true;
@@ -316,7 +326,7 @@ public final class ProjectReceiverScreen extends Screen {
         boolean over=mass>tier.payload();
         int color=over?0xffff7979:mass==tier.payload()?GOLD:GREEN;
         String label=(over?"Перегруз":"Вес рейса")+"  "+units+" / "+num(tier.items());
-        int start=x+12+font.width(label)+12;
+        int start=x+12+bodyWidth(font,label)+12;
         text(g,label,x+12,top,w-24,color);
         if (start+16>right) return;
         g.fill(start,top+2,right,top+6,0xff26466b);
@@ -431,7 +441,7 @@ public final class ProjectReceiverScreen extends Screen {
             card(g,x+12,top,w-24,24,true,false);
             ClientHubReactorCatalog.draw(g,row.id(),entry.stack(),x+17,top+4);
             var count=num(load.amount())+(automatic?" / "+num(load.perFlight()):"")+row.unit();
-            int col=Math.min(w-102,font.width(count)+16);
+            int col=Math.min(w-102,bodyWidth(font,count)+16);
             drawName(g,(row.cargo()?"↗ ":"")+entry.name(),x+39,top,w-56-col,row.minTier(),TEXT);
             text(g,count,right-col,top+8,col-4,BLUE);
         }
@@ -450,7 +460,7 @@ public final class ProjectReceiverScreen extends Screen {
             return phase+"  ·  до нового рейса "+((flight+19)/20)+" с";
         }
         if (data.running()) return "Ожидание следующего рейса";
-        if (!data.canSend() || entries.isEmpty() || !data.notice().isEmpty() && amount.isEmpty()) return data.notice();
+        if (!data.canSend() || entries.isEmpty() || !edited && !data.notice().isEmpty()) return data.notice();
         if (selected().locked(data.tier())) return ZenithTier.upgradeHint(selected().minTier());
         var q=selected().quota();
         if (q!=null && q.changed()) return q.status();
@@ -458,9 +468,9 @@ public final class ProjectReceiverScreen extends Screen {
         if (selected().left()==0) return "Материал собран.";
         if (selected().stock()>0 && capacity()==0) return "Нет места по весу. Уменьши другой груз.";
         if (draftMass()>data.tier().payload()) return "По весу до "+num(capacity())+selected().unit()+" за рейс";
-        if (q!=null && amount.isBlank()) return q.status();
         if (selected().stock()==0) return "Ресурса нет в МЭ-сети.";
         if (!freight.containsKey(index) && freight.size()>=data.tier().slots()) return "Список заполнен.";
+        if (q!=null && amount.isBlank()) return q.status();
         if (parse(amount)>totalLimit()) return "Доступно до "+num(totalLimit())+selected().unit();
         if ((!amount.isBlank() || !rate.isBlank()) && draft()==null) return "Проверь лимит, количество и повторы.";
         return (automatic?"Всего / за рейс":"За рейс")+"  ·  до "+num(capacity())+selected().unit();
@@ -503,8 +513,11 @@ public final class ProjectReceiverScreen extends Screen {
             int margin=entries.size()>rows?107:12;
             if (margin==107) text(g,(first/rows+1)+" / "+((entries.size()+rows-1)/rows),x+38,base-20,40,TEXT);
             boolean locked=!entries.isEmpty() && selected().locked(tier);
-            text(g,notice(),x+margin,base-20,w-margin-(data.owner()&&tier.automatic()&&data.canSend()&&!locked?88:12),
-                    data.canSend()&&!locked?BLUE:GOLD);
+            int space=w-margin-(data.owner()&&tier.automatic()&&data.canSend()&&!locked?88:12);
+            String note=notice();
+            text(g,note,x+margin,base-20,space,data.canSend()&&!locked?BLUE:GOLD);
+            if (mx>=x+margin && mx<x+margin+space && my>=base-24 && my<base-8 && bodyWidth(font,note)>space)
+                g.renderTooltip(font,Component.literal(note),mx,my);
             if (!data.refund().isEmpty()) text(g,ClientHubReactorCatalog.entry(data.refund()).name(),x+12,base+6,w-159,TEXT);
             else if (!data.canSend()) text(g,"Модули  ·  "+tier.label()+"   /   "+num(tier.items())+" шт.   /   "+num(tier.fluid())+" мБ",x+12,base+6,w-24,MUTED);
         }

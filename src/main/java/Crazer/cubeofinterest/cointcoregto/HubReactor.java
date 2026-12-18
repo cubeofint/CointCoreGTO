@@ -47,12 +47,7 @@ public final class HubReactor {
     final HubReactorArchitect architect;
     final HubReactorStore store;
     final HubReactorAdmin admin = new HubReactorAdmin();
-    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
-            new ArrayBlockingQueue<>(64), task -> {
-                Thread thread = new Thread(task, "CointCoreGTO-Reactor");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private final ThreadPoolExecutor worker;
     private final Set<UUID> busy = new HashSet<>();
     private final Map<UUID, Long> cooldown = new HashMap<>();
     private long tick, nextRead, lastRead = -1000, nextWarning;
@@ -83,6 +78,14 @@ public final class HubReactor {
     private HubReactor(MinecraftServer server, HubConfig.Settings settings, ClusterConfig cluster) {
         this.server = server;
         this.settings = settings;
+        // A Heart phrase can end for the entire lobby on the same tick. Leave room for
+        // one receipt per slot in addition to the usual work, still on a single FIFO worker.
+        int capacity=64+(settings.lobby()?Math.min(512,Math.max(0,server.getMaxPlayers())):0);
+        this.worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(capacity),task->{
+            Thread thread=new Thread(task,"CointCoreGTO-Reactor");
+            thread.setDaemon(true);
+            return thread;
+        });
         this.builder = settings.lobby() ? HubReactorSite.get(server.overworld()) : null;
         this.installation = settings.lobby() ? HubReactorWorldSite.get(server.overworld()) : null;
         this.architect = settings.lobby() ? new HubReactorArchitect(this) : null;

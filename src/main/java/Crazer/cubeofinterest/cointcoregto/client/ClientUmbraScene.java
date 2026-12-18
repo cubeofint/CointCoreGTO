@@ -193,6 +193,7 @@ final class ClientUmbraScene {
     }
 
     private void drops(View v,int age,float t){
+        if(!v.canCollect())return;
         boolean rain=v.kind()==RAIN;
         for(int pass=0;pass<2;pass++){
             var b=buf.getBuffer(pass==0?ROCK:FX);

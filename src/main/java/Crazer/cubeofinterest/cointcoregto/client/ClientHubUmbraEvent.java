@@ -65,12 +65,26 @@ public final class ClientHubUmbraEvent {
         var v=current(now);
         if(v==null)return null;
         int age=age(now);
-        if(v.kind()==EVAC && age>51000)return "Автовозврат через "+Math.max(1,(60999-age)/1000)+" с";
-        if(v.kind()==EVAC && age>36500)return "Следуй за огнями к южной арке";
         if(v.kind()!=HEART || age<=-9000)return null;
         if(age>=HubUmbraEvent.BREAK)return v.progress()>=1000?"Оболочка расколота":"Сердце уходит в Шов";
-        if(age<HubUmbraEvent.INTRO)return "Встань у моста и посмотри на север";
+        if(age<HubUmbraEvent.INTRO)return "Смотри на север  ·  Бьём с любого места";
         return "Приготовься к следующей серии";
+    }
+    static String dropsHint(View v) {
+        if(!v.canCollect()) return v.bank()>0?"Заверши серию  ·  +"+v.bank()+" к добыче":"Все осколки собраны  ·  Возвращайся к жилам";
+        return (v.kind()==STORM?"Прыгай к осколкам над мостом":"Лови осколки на мосту")
+                +"  ·  "+v.collected()+" / "+HubUmbraEvent.MAX_DROPS;
+    }
+
+    private static String warning(HubUmbraEvent.Kind kind) {
+        return switch(kind) {
+            case STORM,RAIN -> "Иди на мост за осколками";
+            case HEART -> "Держи кирку в руке  ·  Восемь общих серий";
+            case COLLAPSE -> "Удерживай Shift, чтобы устоять";
+            case GOLD -> "Иди к золотой жиле в центре острова";
+            case ECLIPSE -> "Попади пять раз для бонуса";
+            default -> "Обнаружена аномалия Шва";
+        };
     }
     private static void line(GuiGraphics g,String value,int x,int y,int width,int tint,boolean title) {
         var font=Minecraft.getInstance().font;
@@ -87,7 +101,7 @@ public final class ClientHubUmbraEvent {
         var k=state.kind();
         int t=age(now);
         boolean warn=t<0, full=state.progress()>=1000;
-        int accent=switch(k) {
+        int accent=full && !warn?0xff75f5ce:switch(k) {
             case COLLAPSE,EVAC -> 0xffff9779;
             case GOLD -> 0xffffd477;
             case STORM,RAIN -> 0xff74f1ff;
@@ -110,29 +124,35 @@ public final class ClientHubUmbraEvent {
         pose.scale(scale,scale,1);
         ClientHubReactor.box(g,0,0,248,37,0xe0061022);
         g.fill(0,2,2,34,accent);
+        g.fillGradient(2,2,246,35,0x17000000 | (accent&0xffffff),0x00000000);
+        g.fill(181,4,243,16,0xba06101f);
         String head=k==NONE?"Осколки Шва":k.title;
         String right=warn?"Через "+((-t+999)/1000)+" с":k==NONE?"+"+state.bank():Math.max(0,(k.duration-t+999)/1000)+" с";
-        String sub=warn?"Горизонт  /  Обнаружена аномалия Шва":switch(k){
-            case STORM -> "Прыгай к осколкам над мостом  ·  "+Integer.bitCount(state.mask())+" / 3";
-            case RAIN -> "Лови осколки на мосту  ·  "+Integer.bitCount(state.mask())+" / 3";
-            case GOLD -> full?"Все жилы дают двойную добычу":"Золотая жила на севере  ·  ×2  ·  "+(state.progress()/10)+"%";
+        String sub=warn?warning(k):switch(k){
+            case STORM,RAIN -> dropsHint(state);
+            case GOLD -> full?"Все жилы дают двойную добычу":"Золотая жила  ·  ×2  ·  "+(state.progress()/10)+"%";
             case COLLAPSE -> full?"Шов стабилизирован":"Заверши серии для стабилизации  ·  "+state.progress()/10+"%";
             case ECLIPSE -> "Пять попаданий  ·  +1 кристалл";
-            case HEART -> t>=HubUmbraEvent.BREAK?(full?"Энергия передана станции":"Оболочка устояла"):
-                    (full?"Раскол  ·  +1 за серию":"Раскол  "+state.progress()/10+"%")+"  /  Серия "+net.minecraft.util.Mth.clamp(1+(t-HubUmbraEvent.INTRO)/HubUmbraEvent.PHRASE_MS,1,8)+" из 8";
+            case HEART -> t>=HubUmbraEvent.BREAK?(full?"Сердце расколото":"Оболочка устояла"):
+                    (full?"Раскол  ·  +1 за серию":"Раскол  "+state.progress()/10+"%")+"  /  Серия "+net.minecraft.util.Mth.clamp(1+(t-HubUmbraEvent.INTRO)/HubUmbraEvent.PHRASE_MS,1,HubUmbraEvent.PHRASES)+" из "+HubUmbraEvent.PHRASES;
             case EVAC -> "К южной арке  ·  /umbra return";
             default -> "Заверши серию для зачёта";
         };
         line(g,head,9,6,171,accent,true);
-        line(g,right,193,6,51,0xffeef8ff,false);
+        int timeWidth=Minecraft.getInstance().font.width(Component.literal(right).withStyle(ClientHubTabFonts.body()));
+        line(g,right,239-Math.min(timeWidth,54),6,54,accent,false);
         line(g,sub,9,19,232,0xffe6f4ff,false);
-        int amount=warn?1000+t/15:switch(k){
+        int amount=warn?1000+t*1000/HubUmbraEvent.WARNING:switch(k){
             case GOLD,COLLAPSE,HEART -> state.progress();
-            case NONE -> state.bank()*1000/3;
+            case NONE -> state.bank()*1000/HubUmbraEvent.MAX_DROPS;
             default -> 1000-t*1000/k.duration;
         };
         g.fill(9,32,239,34,0xff244058);
-        g.fill(9,32,9+net.minecraft.util.Mth.clamp(amount,0,1000)*230/1000,34,accent);
+        int end=9+net.minecraft.util.Mth.clamp(amount,0,1000)*230/1000;
+        if(end>9) {
+            g.fill(9,32,end,34,accent);
+            g.fill(end-1,31,end,35,0xfff0fcff);
+        }
         pose.popPose();
     }
 }

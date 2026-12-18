@@ -2,6 +2,7 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
 import Crazer.cubeofinterest.cointcoregto.HubStationSystems;
+import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
 import Crazer.cubeofinterest.cointcoregto.client.ClientHubRoute.Target;
 import net.minecraft.client.Minecraft;
@@ -27,6 +28,8 @@ final class ClientLogisticsStation {
     private ClientHubRoute chart;
     private ClientHubRoute.Path preview;
     private Target previewGoal;
+    private HubStationBoard.Pose previewPose;
+    private int endpoint;
     private int origin=-1;
 
     void layout(int x,int y,int w,int h) {
@@ -89,7 +92,9 @@ final class ClientLogisticsStation {
             double nearest=Double.MAX_VALUE;
             for (int i=0;i<choices.size();i++) {
                 Target t=choices.get(i);
-                double d=hypot(mx-layout.u(t.x),my-layout.v(t.z));
+                int point=ClientHubRoute.destination(t,pose(t));
+                if (point<0) continue;
+                double d=hypot(mx-layout.u(ClientHubRoute.x(point)),my-layout.v(ClientHubRoute.z(point)));
                 if (d<nearest) { nearest=d; variant=i; }
             }
         }
@@ -167,7 +172,7 @@ final class ClientLogisticsStation {
                 pinned==0?"Текущий этап":"Автовыбор · 0";
         if (here && pinned!=0 && width>=250 && data!=null) subtitle+="   ·   Автовыбор  0";
         ui.text(g,subtitle,x+6,y+h-15,width-12,live || l.navigation()?MUTED:GOLD,1,false);
-        details(ui,g,focus,live,age);
+        details(ui,g,data==null?selected():focus,live,age);
         if (l.navigation()) controls(ui,g,mx,my);
         if (data!=null && hover!=0 && (l.side()<200 || my>=l.listTop() && mx>=l.right())) {
             int stage=index(hover);
@@ -179,21 +184,31 @@ final class ClientLogisticsStation {
         }
     }
 
+    private static HubStationBoard.Pose pose(Target target) {
+        var id=ClientHubRoute.board(target);
+        return id==null?HubStationBoard.Pose.DEFAULT:ClientHubBoards.saved(id);
+    }
+
     private void route(ClientLogisticsStationMap map,int here,long now) {
         var goal=destination();
         var nav=ClientHubNavigation.current();
         if (nav!=null && nav.target==goal) {
-            map.route(nav.path(),nav.start(),goal,now);
+            previewGoal=null;
+            endpoint=nav.goal();
+            map.route(nav.path(),nav.start(),goal,endpoint,now);
             return;
         }
         // Preview the nominal deck. Once walking, use the actual path including local detours.
-        if (previewGoal!=goal || origin!=here) {
+        var offset=pose(goal);
+        if (previewGoal!=goal || origin!=here || !offset.equals(previewPose)) {
             if (chart==null) chart=new ClientHubRoute();
             previewGoal=goal;
+            previewPose=offset;
             origin=here;
-            preview=chart.find(here,goal);
+            endpoint=ClientHubRoute.destination(goal,offset);
+            preview=chart.find(here,endpoint);
         }
-        map.route(preview,0,goal,now);
+        map.route(preview,0,goal,endpoint,now);
     }
 
     private void controls(ClientHubLogistics ui,GuiGraphics g,int mx,int my) {
@@ -223,7 +238,9 @@ final class ClientLogisticsStation {
             var goal=destination();
             ui.text(g,"Пункт назначения",left,y+26,span,MUTED,0,false);
             ui.text(g,goal.title,left,y+44,span,0xff000000|goal.color,0,true);
-            ui.text(g,"X "+goal.x+"   Y "+HubOrbitLift.DECK+"   Z "+goal.z,left,y+58,span,PAPER,0,false);
+            String position=endpoint<0?"Нет места у табло":
+                    "X "+ClientHubRoute.x(endpoint)+"   Y "+HubOrbitLift.DECK+"   Z "+ClientHubRoute.z(endpoint);
+            ui.text(g,position,left,y+58,span,PAPER,0,false);
             var nav=ClientHubNavigation.current();
             boolean active=nav!=null && nav.target==goal;
             var path=active?nav.path():preview;
