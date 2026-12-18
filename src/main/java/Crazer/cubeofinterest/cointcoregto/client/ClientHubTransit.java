@@ -106,7 +106,7 @@ public final class ClientHubTransit extends ClientHubTransitArt {
                 var panels=plating.end();
                 int texture=RenderSystem.getShaderTexture(0);
                 try {
-                    RenderSystem.setShader(GameRenderer::getPositionColorTexShader);
+                    RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
                     RenderSystem.setShaderTexture(0,DRONE);
                     BufferUploader.drawWithShader(panels);
                 } finally {
@@ -134,9 +134,9 @@ public final class ClientHubTransit extends ClientHubTransitArt {
     }
 
     @Override void skinVertex(float x,float y,float z,int tint,float u,float v) {
-        // All visible drones share a single opaque batch. No texture switch at distant stops.
-        if (!plating.building()) plating.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR_TEX);
-        plating.vertex(view,x,y,z).color(tint).uv(u,v).endVertex();
+        // Oculus shares one textured program for both vanilla layouts and expects UV before color.
+        if (!plating.building()) plating.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_TEX_COLOR);
+        plating.vertex(view,x,y,z).uv(u,v).color(tint).endVertex();
     }
 
     @Override boolean visible(double x,double y,double z,double s) {
