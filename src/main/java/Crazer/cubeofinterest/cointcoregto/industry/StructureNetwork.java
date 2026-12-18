@@ -33,6 +33,7 @@ public final class StructureNetwork {
             new ResourceLocation("cointcoregto","project_forms"),()->"1",PaletteNetwork::compatible,PaletteNetwork::compatible);
     private static final org.apache.logging.log4j.Logger LOG=LogManager.getLogger("CointCoreGTO:Forms");
     private static final Map<UUID,Integer> cooldown=new HashMap<>();
+    private static final Map<UUID,StructureUpload> uploads=new HashMap<>();
     private static Path file;
     private static byte[] library;
     private static boolean blocked;
@@ -64,6 +65,12 @@ public final class StructureNetwork {
                         ()->()->StructureClient.receive(ctx.getNetworkManager(),update)));
                 ctx.setPacketHandled(true);
             },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+            NET.registerMessage(2,Upload.class,Upload::write,Upload::read,(part,supplier)->{
+                var ctx=supplier.get();
+                var player=ctx.getSender();
+                if (player!=null) ctx.enqueueWork(()->receivePart(player,part));
+                ctx.setPacketHandled(true);
+            },Optional.of(NetworkDirection.PLAY_TO_SERVER));
         });
     }
 
@@ -74,7 +81,7 @@ public final class StructureNetwork {
         blocked=false;
         try {
             var book=StructureLibrary.read(file);
-            library=StructureLibrary.encode(book);
+            library=StructureLibrary.encode(book.forPlayers());
             StructureForms.publish(book);
         } catch (IOException | RuntimeException bad) {
             blocked=true;
@@ -88,6 +95,7 @@ public final class StructureNetwork {
         StructureForms.publish(StructureLibrary.EMPTY);
         StructureWand.stop();
         cooldown.clear();
+        uploads.clear();
         file=null;
         library=null;
     }
@@ -111,10 +119,17 @@ public final class StructureNetwork {
     }
 
     private static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer p) { StructureWand.forget(p);cooldown.remove(p.getUUID()); }
+        if (event.getEntity() instanceof ServerPlayer p) {
+            StructureWand.forget(p);
+            cooldown.remove(p.getUUID());
+            uploads.remove(p.getUUID());
+        }
     }
     private static void travel(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer p) StructureWand.forget(p);
+        if (event.getEntity() instanceof ServerPlayer p) {
+            StructureWand.forget(p);
+            uploads.remove(p.getUUID());
+        }
     }
 
     private static void send(ServerPlayer p,String kind,String token,byte[] data,BlockPos a,BlockPos b) {
@@ -123,7 +138,8 @@ public final class StructureNetwork {
     }
     static int library(ServerPlayer p) {
         if (!editor(p)) return 0;
-        send(p,"library","",new byte[0],null,null);
+        // Old servers leave the token empty. Clients only enable the new upload packet on this marker.
+        send(p,"library","archive-v1",new byte[0],null,null);
         return 1;
     }
     static void bounds(ServerPlayer p,BlockPos a,BlockPos b) {
@@ -158,12 +174,28 @@ public final class StructureNetwork {
                 }
                 case "apply" -> {
                     var form=StructureWand.pending(p,action.arg,action.value,action.revision);
-                    change(p,action.revision,form.id(),form);
+                    change(p,action.revision,form.id(),form,"Редактор");
                     StructureWand.clear(p);
                 }
                 case "reset" -> {
                     if (!StructureForms.ids().contains(action.arg)) return;
-                    change(p,action.revision,action.arg,null);
+                    change(p,action.revision,action.arg,null,CustomWorks.ids().contains(action.arg)?"Отключение":"Сброс");
+                }
+                case "history","version","restore" -> {
+                    if (!StructureForms.ids().contains(action.arg)) return;
+                    var book=StructureForms.library();
+                    book.checkRevision(action.revision);
+                    if (action.op.equals("history")) {
+                        send(p,"history","",StructureLibrary.encode(StructureVersion.index(book,action.arg)),null,null);
+                        return;
+                    }
+                    if (!action.value.matches("[0-9]{1,2}")) return;
+                    int index=Integer.parseInt(action.value);
+                    var saved=book.version(action.arg,index,action.revision);
+                    if (action.op.equals("version"))
+                        send(p,"version","",StructureLibrary.encode(new StructureVersion.Detail(action.arg,index,saved)),null,null);
+                    else change(p,action.revision,action.arg,saved.form(),
+                            saved.revision()>0 ? "Откат к №"+saved.revision() : "Откат");
                 }
             }
         } catch (IllegalArgumentException ex) { say(p,ex.getMessage()); }
@@ -173,19 +205,61 @@ public final class StructureNetwork {
         }
     }
 
-    private static void change(ServerPlayer p,long revision,String id,StructureForm form) throws IOException {
+    private static void receivePart(ServerPlayer p,Upload part) {
+        if (!editor(p)) return;
+        var current=uploads.remove(p.getUUID());
+        try {
+            StructureForms.library().checkRevision(part.revision);
+            if (!StructureForms.ids().contains(part.id)) return;
+            if (part.offset==0) current=new StructureUpload(part.id,part.revision,part.length);
+            if (current==null) return;
+            var schema=current.append(part.id,part.revision,part.length,part.offset,part.data);
+            if (schema==null) {
+                uploads.put(p.getUUID(),current);
+                return;
+            }
+            if (!StructureForms.ids().contains(schema.machine()))
+                throw new IllegalArgumentException("Неизвестный контроллер в JSON.");
+            // Same validation and compound pattern preflight as a new in-world scan.
+            change(p,part.revision,part.id,schema.forMachine(part.id),"Импорт JSON");
+        } catch (IllegalArgumentException ex) { say(p,ex.getMessage()); }
+        catch (IOException | RuntimeException ex) {
+            LOG.error("Failed to import structure {}",part.id,ex);
+            say(p,"Не удалось импортировать схему. Проверь журнал сервера.");
+        }
+    }
+
+    private static void change(ServerPlayer p,long revision,String id,StructureForm form,String operation) throws IOException {
         var before=StructureForms.library();
-        var next=before.change(revision,id,form);
+        var next=before.change(revision,id,form,p.getGameProfile().getName(),operation);
         if (next==before) { say(p,"Схема уже применяется."); return; }
-        var bytes=StructureLibrary.encode(next);
+        var bytes=StructureLibrary.encode(next.forPlayers());
         var publish=StructureForms.prepare(next);
         next.write(file);
         publish.run();
         library=bytes;
         if (form==null && CustomWorks.ids().contains(id)) CustomWorks.deactivated(id);
-        LOG.info("Player {} {} {} revision {}",p.getUUID(),form==null?"reset":"saved",id,next.revision());
+        LOG.info("Player {} {} {} revision {}",p.getUUID(),operation,id,next.revision());
         for (var player:p.server.getPlayerList().getPlayers()) if (connected(player)) send(player,"sync","",library,null,null);
         say(p,(form==null?"Сброс выполнен · ":"Форма сохранена · ")+StructureForms.title(id)+" · cointcoregto:"+id);
+    }
+
+    static void upload(String id,long revision,StructureBlueprint schema) {
+        var data=schema.bytes();
+        for (int i=0;i<data.length;i+=StructureUpload.CHUNK) {
+            var part=Arrays.copyOfRange(data,i,Math.min(i+StructureUpload.CHUNK,data.length));
+            NET.sendToServer(new Upload(id,revision,data.length,i,part));
+        }
+    }
+
+    private record Upload(String id,long revision,int length,int offset,byte[] data) {
+        void write(FriendlyByteBuf b) {
+            b.writeUtf(id,48).writeLong(revision).writeInt(length).writeInt(offset);
+            b.writeByteArray(data);
+        }
+        static Upload read(FriendlyByteBuf b) {
+            return new Upload(b.readUtf(48),b.readLong(),b.readInt(),b.readInt(),b.readByteArray(StructureUpload.CHUNK));
+        }
     }
 
     static void action(String op,String arg,String value,long revision) {

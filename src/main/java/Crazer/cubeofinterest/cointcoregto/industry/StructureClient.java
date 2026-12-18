@@ -52,6 +52,9 @@ public final class StructureClient {
             switch (update.kind()) {
                 case "bounds" -> StructureSelectionRenderer.update(update.dimension(),update.a(),update.b());
                 case "sync" -> sync(StructureLibrary.decode(update.data(),StructureLibrary.class));
+                case "history","version" -> {
+                    if (mc.screen instanceof StructureArchiveScreen screen) screen.receive(update);
+                }
                 case "draft","library" -> mc.setScreen(new StructureScreen(update.kind().equals("draft") ?
                         StructureLibrary.decode(update.data(),StructureForm.class) : null,update.revision(),update.token()));
             }

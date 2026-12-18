@@ -85,6 +85,28 @@ record StructureForm(String id, String name, int width, int height, int depth, S
 
     BlockPos anchor() { return find('X'); }
 
+    /** Compare occupied slots relative to the controller, independent of palette letters or cropping. */
+    record Changes(int added,int removed,int replaced) {}
+    Changes changesFrom(StructureForm previous) {
+        int added=0,replaced=0,before=0,after=0;
+        var delta=previous.anchor().subtract(anchor());
+        for (var layer:previous.aisles) for (var row:layer)
+            for (int i=0;i<row.length();i++) if (row.charAt(i)!=' ') before++;
+        for (int z=0;z<depth;z++) for (int y=0;y<height;y++) for (int x=0;x<width;x++) {
+            char code=aisles[z][y].charAt(x);
+            if (code==' ') continue;
+            after++;
+            if (code=='X') continue;
+            int px=x+delta.getX(), py=y+delta.getY(), pz=z+delta.getZ();
+            char old=px>=0 && px<previous.width && py>=0 && py<previous.height && pz>=0 && pz<previous.depth
+                    ? previous.aisles[pz][py].charAt(px) : ' ';
+            if (old==' ') added++;
+            else if (!blocks.get(code).equals(previous.blocks.get(old)) || facing.get(code)!=previous.facing.get(old))
+                replaced++;
+        }
+        return new Changes(added,before-after+added,replaced);
+    }
+
     static BlockPos world(BlockPos controller, Direction front, BlockPos offset) {
         return controller.relative(front.getCounterClockWise(),offset.getX())
                 .above(offset.getY()).relative(front,offset.getZ());

@@ -16,7 +16,7 @@ import java.util.List;
 
 import static Crazer.cubeofinterest.cointcoregto.client.TravelUi.*;
 
-/** The server owns the selection. Only its token and an optional display name return on apply. */
+/** The server owns the wand selection. Import and version review live in StructureArchiveScreen. */
 public final class StructureScreen extends Screen {
     private static final int CYAN = 0xff63e6ff, TILE = 0xff10233b, HOT = 0xff21436b;
     private static final String ZENITH = "project_zenith";
@@ -52,6 +52,7 @@ public final class StructureScreen extends Screen {
     private int x, y, w, h, left, right, footer, rowsY, pitch, capacity, page;
     private EditBox nameField;
     private Control prev, next, apply;
+    private String exportMessage;
     private List<Component> tooltip;
 
     public StructureScreen(StructureForm draft, long revision, String token) {
@@ -154,6 +155,11 @@ public final class StructureScreen extends Screen {
     }
 
     private void initLibrary() {
+        if ("archive-v1".equals(token)) {
+            button("JSON и история",right-210,y+7,101,true,
+                    ()->minecraft.setScreen(new StructureArchiveScreen(this,selected.id(),revision)))
+                    .setTooltip(Tooltip.create(Component.literal("Экспорт, импорт и откат выбранной машины")));
+        }
         int tab = (right-left-8)/3;
         for (var s : Section.values()) button(s.label, left + s.ordinal()*(tab+4), y+35, tab, section == s, () -> {
             selectSection(s);
@@ -180,6 +186,20 @@ public final class StructureScreen extends Screen {
 
     private void initDraft() {
         rowsY = y+99;
+        button("Экспорт JSON",right-121,y+7,95,false,()->{
+            if (selected.custom() && name.isBlank()) {
+                exportMessage="Сначала укажи название.";
+                return;
+            }
+            try {
+                var form=selected.custom() ? draft.named(name) : draft;
+                var saved=StructureFiles.export(minecraft.gameDirectory.toPath(),StructureBlueprint.of(form.id(),form));
+                exportMessage="Сохранено в cointcoregto/multiblocks";
+                minecraft.player.sendSystemMessage(Component.literal("Схема · "+saved.getFileName()));
+            } catch (java.io.IOException | RuntimeException e) {
+                exportMessage="Не удалось сохранить JSON.";
+            }
+        }).setTooltip(Tooltip.create(Component.literal("Сохранить на компьютере без применения на сервере")));
         if (selected.custom()) {
             int start = left + (w < 430 ? 29 : (right-left)/2);
             nameField = addRenderableWidget(new EditBox(font, start, y+40, right-start-6, 18,
@@ -257,7 +277,7 @@ public final class StructureScreen extends Screen {
         renderBackground(g);
         panel(g,x,y,w,h);
         tooltip = null;
-        int titleWidth = right-left-(draft == null && !confirming ? 110 : 28);
+        int titleWidth = right-left-(confirming ? 28 : draft!=null ? 127 : "archive-v1".equals(token) ? 216 : 110);
         label(g,confirming ? (selected.custom() ? "Отключить схему" : "Заводская форма") : getTitle().getString(),
                 left,y+13,titleWidth,TEXT);
         g.fill(left,y+30,right,y+31,0xff284463);
@@ -342,7 +362,7 @@ public final class StructureScreen extends Screen {
         String hint = wide ? "Нажмите на строку, чтобы увидеть блоки в 3D." : "ЛКМ по строке · подсветить в 3D";
         if (ZENITH.equals(draft.id())) hint = draft.cabin()==null ? "Кабина по центру · СКМ до выделения для смещения"
                 : "Ось от контроллера · "+draft.liftOrigin().subtract(draft.anchor()).toShortString();
-        label(g,hint,left,footer-15,right-left-88,MUTED);
+        label(g,exportMessage==null ? hint : exportMessage,left,footer-15,right-left-88,MUTED);
     }
 
     private void drawConfirmation(GuiGraphics g) {
@@ -350,7 +370,7 @@ public final class StructureScreen extends Screen {
         label(g,selected.label(),left+29,y+51,right-left-34,CYAN);
         label(g,"cointcoregto:"+selected.id(),left+4,y+71,right-left-8,MUTED);
         String warning = selected.custom()
-                ? "Сборка будет отключена. История форм этого контроллера будет удалена. При повторном использовании слота рецепты сохранятся."
+                ? "Машины остановятся. Схему можно вернуть через историю. Рецепты останутся у этого контроллера."
                 : "Заводская форма снова появится в EMI и терминале для всех игроков этого сервера.";
         g.drawWordWrap(font,Component.literal(warning),left+4,y+97,right-left-8,GOLD);
         label(g,"Блоки в мире останутся на месте.",left+4,footer-30,right-left-8,TEXT);
