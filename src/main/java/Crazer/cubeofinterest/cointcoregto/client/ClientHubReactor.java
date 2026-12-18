@@ -82,6 +82,7 @@ public final class ClientHubReactor extends Screen {
     private Control watch, replay, gate;
     private int rail;
     private boolean energy;
+    private final ClientReactorCharge chargeCamera = new ClientReactorCharge();
     private boolean expedition;
     private Panel mission;
     private long missionReceived;
@@ -699,6 +700,7 @@ public final class ClientHubReactor extends Screen {
     private void toMap() {
         expedition = false;
         energy = false;
+        chargeCamera.reset();
         if (launch != null) launch.leave();
         overview = true;
         bill = false;
@@ -764,6 +766,7 @@ public final class ClientHubReactor extends Screen {
     }
 
     private void initEnergy() {
+        chargeCamera.release();
         w = Math.min(558,width-12);
         h = Math.min(306,height-10);
         x = (width-w)/2;
@@ -788,22 +791,13 @@ public final class ClientHubReactor extends Screen {
         label(g,(view.demo() ? "Демо  /  " : "")+"Normal + Expert",x+w-164,y+14,BLUE,122,true);
         int left=x+10, top=y+38, cols=x+rail+17, inner=w-rail-27, bottom=y+h-43;
         int leftMs=energyLeft();
-        boolean live = grid != null && !stale() && leftMs>0;
+        var reading=ClientReactorCharge.read(directory,stale(),pendingIgnition(),grid,powerRules().grid(),leftMs);
+        boolean live = reading.live();
         var active = live && grid.phase()==Phase.ACTIVE ? grid.counts().winner(grid.round()) : null;
         int tint = active == null ? BLUE : active.tint;
-        boolean built = directory.started() && (view.project() != HubReactorChain.REACTOR || view.overall()==10000);
-        int charge = grid==null ? 0 : grid.charge(powerRules().grid(),leftMs);
-        box(g,left,top,rail,bottom-top,0xff10213a);
-        label(g,small ? "Заряд" : "Заряд реактора",left+8,top+9,TEXT,rail-50,false);
-        label(g,live ? pct(charge + 50) : "—",left+rail-45,top+9,tint,37,true);
-        bar(g,left+8,top+24,rail-16,3,live ? charge : 0,tint);
-        int power = built ? 10000 : view.progress(0);
-        g.enableScissor(left+2,top+32,left+rail-2,bottom-26);
-        ClientHubReactorAtlas.scene(g,HubReactorChain.REACTOR,left+2,top+32,rail-4,bottom-top-58,
-                power,built ? 10000 : view.progress(1),(Util.getMillis()-started)/1000f,ignition());
-        g.disableScissor();
-        label(g,grid == null ? "Реактор" : "Цикл  "+(grid.round()+1),left+8,bottom-16,MUTED,rail-16,false);
-        String title = !built ? "Нужен реактор" : assembling() ? "Сборка в хабе" :
+        boolean built = reading.built();
+        renderCharge(g,left,top,bottom,tint,reading);
+        String title = stale() ? "Связь потеряна" : !built ? "Нужен реактор" : assembling() ? "Сборка в хабе" :
                 pendingIgnition() ? "Запуск реактора" : !live ? "Синхронизация" : switch (grid.phase()) {
             case VOTE -> "Голосование";
             case ACTIVE -> "Бонус активен";
@@ -813,8 +807,8 @@ public final class ClientHubReactor extends Screen {
         label(g,title,cols+3,top+3,tint,inner-72,false);
         label(g,live ? HubReactorGrid.timer(leftMs) : "—",cols+inner-71,top+3,TEXT,68,true);
         String note;
-        if (!built) note = "Завершите сбор на обоих серверах";
-        else if (stale()) note = "Нет связи с сервером";
+        if (stale()) note = "Показаны последние данные";
+        else if (!built) note = "Завершите сбор на обоих серверах";
         else if (assembling()) note = view.paused() ? "Сборка реактора на паузе" : "Материалы собраны. Ждём завершения сборки";
         else if (launch != null && launch.live()) note = "Дождитесь запуска реактора";
         else if (!live) note = "Обновляем состояние реактора";
@@ -825,7 +819,8 @@ public final class ClientHubReactor extends Screen {
             case CHARGE, SKIPPED -> "До нового голосования";
         };
         label(g,note,cols+3,top+19,MUTED,inner-6,false);
-        String footer = !built || pendingIgnition() ? "Голосование откроется после запуска реактора" : "Реактор питает Normal и Expert";
+        String footer = stale() || built && !pendingIgnition() ? "Ждём данные энергосистемы"
+                : "Голосование откроется после запуска реактора";
         if (live) {
             if (grid.phase() == Phase.VOTE) footer = ticks < votingUntil ? "Сохраняем голос…"
                     : ticks < voteNoticeUntil ? voteNotice : grid.mine() != null ? "Можно сменить выбор до конца голосования"
@@ -846,6 +841,7 @@ public final class ClientHubReactor extends Screen {
             }
         }
         int line = bottom + (hint==null ? 16 : 9);
+        if (overCharge(mx,my)) footer=small?"ЛКМ вращать · ПКМ сброс":"ЛКМ вращать  ·  Колесо масштаб  ·  ПКМ сброс";
         label(g,footer,left+1,line,MUTED,w-103,false);
         if (grid!=null) label(g,"Голосов  "+num(grid.counts().total()),x+w-100,line,TEXT,89,true);
         if (hint!=null) {
@@ -855,6 +851,31 @@ public final class ClientHubReactor extends Screen {
                 case MINING -> small ? "Количество добычи не меняется" : "Добыча ускоряет разрушение блоков. Количество предметов и права на добычу сохраняются.";
             };
             label(g,description,left+1,bottom+23,hint.tint,w-22,false);
+        }
+    }
+
+    private void renderCharge(GuiGraphics g,int left,int top,int bottom,int tint,ClientReactorCharge.Reading reading) {
+        boolean collecting=!reading.built();
+        int value=collecting?(reading.normal()+reading.expert())/2:reading.charge();
+        box(g,left,top,rail,bottom-top,0xff10213a);
+        String header=collecting?"Поставки":rail<158?"Заряд":"Заряд реактора";
+        label(g,header,left+8,top+9,TEXT,rail-50,false);
+        label(g,collecting?pct(value):reading.live()?pct(value+50):"—",left+rail-45,top+9,tint,37,true);
+        bar(g,left+8,top+24,rail-16,3,value,tint);
+        long elapsed=Util.getMillis()-started;
+        chargeCamera.orbit(elapsed);
+        preview.draw(g,left+2,top+32,rail-4,bottom-top-58,HubReactorAurora.preview(),
+                blueprintMask(reading.normal(),reading.expert()),NO_DRONES,chargeCamera.yaw(),chargeCamera.pitch(),
+                chargeCamera.zoom(),elapsed,false,0,null,reading);
+        boolean compact=rail<160;
+        String normal=collecting?(compact?"N ":"Normal ")+pct(reading.normal()):"Normal";
+        String expert=collecting?(compact?"E ":"Expert ")+pct(reading.expert()):"Expert";
+        label(g,normal,left+7,bottom-16,BLUE,rail/2-8,false);
+        label(g,expert,left+rail/2+1,bottom-16,GOLD,rail/2-8,true);
+        if (!collecting && grid!=null) {
+            String cycle="Цикл "+(grid.round()+1);
+            int space=font.width(Component.literal(cycle).withStyle(ClientHubTabFonts.body()));
+            if (space<=rail-86) label(g,cycle,left+(rail-space)/2,bottom-16,MUTED,space,false);
         }
     }
 
@@ -1067,17 +1088,21 @@ public final class ClientHubReactor extends Screen {
     }
 
     // The map shows a design milestone. Only Logistics uses the hub's live mask and drone targets.
-    private void drawBlueprint(GuiGraphics g,int l,int top,int width,int height,int normal,int expert,boolean lit) {
-        var parts=HubReactorAurora.preview();
+    private java.util.BitSet blueprintMask(int normal,int expert) {
         if (normal!=previewNormal || expert!=previewExpert) {
+            var parts=HubReactorAurora.preview();
             previewNormal=normal;
             previewExpert=expert;
             previewBlocks.clear();
             for (int i=0;i<parts.size();i++) if (parts.get(i).earned(normal,expert)) previewBlocks.set(i);
         }
+        return previewBlocks;
+    }
+
+    private void drawBlueprint(GuiGraphics g,int l,int top,int width,int height,int normal,int expert,boolean lit) {
         long elapsed=Util.getMillis()-started;
         float yaw=(float)(-26*Math.cos(elapsed*.00022));
-        preview.draw(g,l,top,width,height,parts,previewBlocks,NO_DRONES,yaw,15,1.1f,elapsed,lit);
+        preview.draw(g,l,top,width,height,HubReactorAurora.preview(),blueprintMask(normal,expert),NO_DRONES,yaw,15,1.1f,elapsed,lit);
     }
 
     private int displayedPhase() {
@@ -1384,7 +1409,34 @@ public final class ClientHubReactor extends Screen {
             show(query.tab(),query.scope(),query.page()+step);
     }
 
+    private boolean overCharge(double mx,double my) {
+        return energy && mx>=x+12 && mx<x+rail+8 && my>=y+70 && my<y+h-69;
+    }
+
+    @Override public boolean mouseClicked(double mx,double my,int key) {
+        if (overCharge(mx,my) && (key==0 || key==1)) {
+            if (key==0) chargeCamera.grab();
+            else chargeCamera.reset();
+            return true;
+        }
+        return super.mouseClicked(mx,my,key);
+    }
+
+    @Override public boolean mouseDragged(double mx,double my,int key,double dx,double dy) {
+        if (energy && key==0 && chargeCamera.drag(dx,dy)) return true;
+        return super.mouseDragged(mx,my,key,dx,dy);
+    }
+
+    @Override public boolean mouseReleased(double mx,double my,int key) {
+        if (key==0) chargeCamera.release();
+        return super.mouseReleased(mx,my,key);
+    }
+
     @Override public boolean mouseScrolled(double mx, double my, double dy) {
+        if (dy!=0 && overCharge(mx,my)) {
+            chargeCamera.scroll(dy);
+            return true;
+        }
         if (previous != null && dy != 0 && mx >= x && mx < x+w && my >= y && my < y+h) {
             flip(dy > 0 ? -1 : 1);
             return true;

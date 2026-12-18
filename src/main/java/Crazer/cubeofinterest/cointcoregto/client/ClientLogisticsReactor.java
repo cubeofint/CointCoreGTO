@@ -43,16 +43,23 @@ final class ClientLogisticsReactor {
 
     void draw(GuiGraphics g,int x,int y,int w,int h,List<Part> parts,BitSet owned,int[] targets,
               float yaw,float pitch,float zoom,long millis,boolean online,float elevation,HubReactorReplay recording) {
-        if (w<1 || h<1) return;
+        draw(g,x,y,w,h,parts,owned,targets,yaw,pitch,zoom,millis,online,elevation,recording,null);
+    }
+
+    void draw(GuiGraphics g,int x,int y,int w,int h,List<Part> parts,BitSet owned,int[] targets,
+              float yaw,float pitch,float zoom,long millis,boolean online,float elevation,HubReactorReplay recording,
+              ClientReactorCharge.Reading charge) {
+        if (w<1 || h<1 || charge!=null && (w<=22 || h<=20)) return;
         if (mesh==null || mesh.parts!=parts) {
             close();
             mesh=new ClientLogisticsReactorMesh(parts);
         }
         time=(millis%3_600_000L)*.001f;
         cx=x+w*.5f;
-        int headroom=recording==null && mesh.height==HubReactorAurora.HEIGHT?min(15,h/10):0;
+        int headroom=charge==null && recording==null && mesh.height==HubReactorAurora.HEIGHT?min(15,h/10):0;
         cy=y+(h+headroom)*.50f;
-        s=min(w/mesh.frameWidth,(h-headroom)/mesh.frameHeight)*zoom;
+        s=charge==null?min(w/mesh.frameWidth,(h-headroom)/mesh.frameHeight)*zoom
+                :min((w-22)/mesh.frameWidth,h/(mesh.height+13f))*zoom;
         float margin=s*3.7f;
         clipL=x-margin; clipT=y-margin; clipR=x+w+margin; clipB=y+h+margin;
         float ca=(float)cos(toRadians(yaw)), sa=(float)sin(toRadians(yaw));
@@ -71,7 +78,9 @@ final class ClientLogisticsReactor {
             pose=g.pose().last().pose();
             art=new ClientHubReactorAtlas(g,0,time,false);
             background(x,y,w,h,abs(sp));
-            hull(sx,sy,sz,online);
+            if (charge!=null) ClientReactorCharge.background(art,charge,x,y,w,h,time);
+            hull(sx,sy,sz,online,charge);
+            if (charge!=null) ClientReactorCharge.meters(art,charge,x,y,w,h,zoom>1.3f);
             for (int i=0;i<drones.length;i++) {
                 int id=i<targets.length?targets[i]:-1;
                 Drone drone=drones[i];
@@ -116,13 +125,15 @@ final class ClientLogisticsReactor {
             art.ring(cx,floor,ticks,ticks*slope,1.4f,0,0x9456d1ed,i/16f+time*.008f,.025f);
     }
 
-    private void hull(int sx,int sy,int sz,boolean online) {
+    private void hull(int sx,int sy,int sz,boolean online,ClientReactorCharge.Reading charge) {
         // The three visible faces share the corner nearest the camera.
         float ax=-sx*xx, ay=-sx*xy, by=-sy*yy, dx=-sz*zx, dy=-sz*zy;
         float ox=cx-(ax+dx)*.5f, oy=cy-(ay+by+dy)*.5f;
         int visible=(abs(zx*yy)>.04f?X:0)|(abs(xx*zy-xy*zx)>.04f?Y:0)|(abs(xx*yy)>.04f?Z:0);
+        float sideLight=charge==null?.56f:.45f+.32f*abs(zx/s);
+        float frontLight=charge==null?.82f:.56f+.38f*abs(xx/s);
         for (int i=0;i<mesh.size;i++) {
-            if (i==mesh.center && online) plasma();
+            if (i==mesh.center) core(online,charge);
             int entry=mesh.order[i], id=entry>>>5;
             if ((entry&visible)==0) continue;
             Part part=mesh.parts.get(id);
@@ -133,19 +144,34 @@ final class ClientLogisticsReactor {
             int rgb=mesh.tint[id];
             boolean lamp=(entry&LAMP)!=0;
             float light=1f-((id*71)&7)*.012f;
-            if ((entry&visible&X)!=0) face(x,y,0,by,dx,dy,ghost?0x0d34ace4:shade(rgb,lamp?1f:light*.56f));
+            if (charge!=null && !ghost) {
+                // Reflected light from the two coils travels across the metal as the camera turns.
+                float reflection=1-abs(yy*(part.y()-mesh.coreY)+xy*part.x()+zy*part.z())/(s*18);
+                if (reflection>0 && !lamp) rgb=ClientHubReactorAtlas.mix(rgb,part.side()==1?0xfffc9847:0xff49dfff,
+                        reflection*charge.intensity()*.28f);
+                if (lamp) rgb=ClientHubReactorAtlas.mix(0xff47617b,rgb,.4f+.6f*charge.intensity());
+            }
+            if ((entry&visible&X)!=0) face(x,y,0,by,dx,dy,ghost?0x0d34ace4:shade(rgb,lamp?1f:light*sideLight));
             if ((entry&visible&Y)!=0) face(x,y,ax,ay,dx,dy,ghost?0x144dbff7:shade(rgb,light*(sy>0?1f:.46f)));
-            if ((entry&visible&Z)!=0) face(x,y,ax,ay,0,by,ghost?0x1134ace4:shade(rgb,lamp?1f:light*.82f));
+            if ((entry&visible&Z)!=0) face(x,y,ax,ay,0,by,ghost?0x1134ace4:shade(rgb,lamp?1f:light*frontLight));
             if (ghost) {
                 // Trace ridges, not every interior seam in the scaffold.
                 if ((entry&(X|Y))==(X|Y)) line(x,y,x+dx,y+dy,.56f,0x864ed8ff);
                 if ((entry&(Y|Z))==(Y|Z)) line(x,y,x+ax,y+ay,.56f,0x864ed8ff);
                 if ((entry&(X|Z))==(X|Z)) line(x,y,x,y+by,.5f,0x604ed8ff);
-            } else if (lamp) {
+            } else if (lamp && (charge==null || charge.live())) {
                 lamp(x+(ax+dx)*.5f,y+(ay+by+dy)*.5f,rgb&0xffffff);
+            } else if (charge!=null && sy>0 && (entry&visible&Y)!=0) {
+                if ((entry&visible&X)!=0) line(x,y,x+dx,y+dy,.32f,0x68d5edff);
+                if ((entry&visible&Z)!=0) line(x,y,x+ax,y+ay,.32f,0x68d5edff);
             }
         }
-        if (online && mesh.center==mesh.size) plasma();
+        if (mesh.center==mesh.size) core(online,charge);
+    }
+
+    private void core(boolean online,ClientReactorCharge.Reading charge) {
+        if (charge!=null) ClientReactorCharge.core(art,charge,cx,cy+yy*(mesh.coreY-mesh.centerY),s,xx,xy,yy,zx,zy,time);
+        else if (online) plasma();
     }
 
     // At miniature scale four facets are enough for the bloom of each lamp.
