@@ -34,6 +34,22 @@ final class ZenithAnimation {
     private final int rank, tint, ice, bloom;
     private final float rate;
 
+    // Server time updates may skip or repeat a game tick. Begin each interval
+    // exactly where the previous one ended, then ease back towards the deadline.
+    static final class FlightClock {
+        private float start, end;
+
+        void tick(int age, int duration, boolean newFlight) {
+            start = newFlight || age - end > 5 ? age : end;
+            float adjustment = Math.max(-.5f, Math.min(.5f, (age - start) * .25f));
+            end = Math.min(duration, start + 1 + adjustment);
+        }
+
+        float at(float partial) {
+            return start + (end - start) * partial;
+        }
+    }
+
     private ZenithAnimation(ZenithTier tier) {
         rank = tier.ordinal();
         tint = tier.color();
@@ -42,8 +58,29 @@ final class ZenithAnimation {
         rate = tier.ticks() / 600f;
     }
 
-    static void render(Scene s, float elapsed, ZenithTier tier, int loads, VertexConsumer lights, VertexConsumer panels) {
-        ANIMATIONS[tier.ordinal()].render(s.exterior(), elapsed, loads, lights, panels);
+    // The stock profile and block swaps retain their original anchors. Check edited
+    // profiles only on a design change, without scanning blocks or loading chunks.
+    static boolean hasMounts(StructureForm design) {
+        if (design == null) return true;
+        int c = ZenithLayout.EDGE, size = 2*c+1;
+        if (design.width()!=size || design.depth()!=size || design.height()!=64) return false;
+        var origin = design.liftOrigin();
+        if (origin.getX()!=c || origin.getZ()!=c || origin.getY()!=0) return false;
+        var rows = design.aisles();
+        for (int z : SIDES) {
+            if (rows[c+10*z][2].charAt(c)==' ') return false;
+            for (int x : SIDES) {
+                if (rows[c+16*z][2].charAt(c+16*x)==' '
+                        || rows[c+15*z][63].charAt(c+9*x)==' '
+                        || rows[c+9*z][63].charAt(c+15*x)==' ') return false;
+            }
+        }
+        return true;
+    }
+
+    static void render(Scene s, float elapsed, ZenithTier tier, int loads, VertexConsumer lights, VertexConsumer panels,
+                       boolean stationHardware) {
+        ANIMATIONS[tier.ordinal()].render(s.exterior(), elapsed, loads, lights, panels, stationHardware);
     }
 
     static void activation(Scene s, ZenithTier tier, float elapsed) {
@@ -52,7 +89,7 @@ final class ZenithAnimation {
         light.activate(s,elapsed);
     }
 
-    private void render(Scene s, float elapsed, int loads, VertexConsumer lights, VertexConsumer panels) {
+    private void render(Scene s, float elapsed, int loads, VertexConsumer lights, VertexConsumer panels, boolean stationHardware) {
         float t = elapsed >= 0 && elapsed < 30 ? elapsed : -1;
         ZenithFlight motion = ZenithFlight.at(t);
         // Move the entire loaded suspension together, leaving rails and camera stationary.
@@ -60,9 +97,19 @@ final class ZenithAnimation {
         float lift = motion.cradle() + compression, hook = motion.hook() + compression, grip = motion.grip();
         int lamp = t < 0 || t >= 23.5f ? tint : t < 7.55f ? BRASS : ice;
         var light = new Light(s.pose().last().pose(), lights);
+        Scene distant = s.distant();
+        // The pad and the crown are 58 blocks apart. Their close-up ranges do
+        // not overlap even when the viewer flies halfway up the shaft.
+        Scene lower = s.nearHeight(6, 28) ? s : distant;
+        Scene upper = s.nearHeight(64, 28) ? s : distant;
         light.standby(s, t);
-        guides(s, motion, lamp, t, light);
-        crown(s, motion, light);
+        guides(upper, motion, lamp, t, light);
+        ZenithWinch.render(lower, upper, t, lift, lamp, panels);
+        crown(upper, motion, light);
+        if (stationHardware) {
+            ZenithPad.render(lower, t, lift, lamp, panels);
+            ZenithTower.render(s, upper, t, lift, tint, panels);
+        }
 
         // A platform on four fixed guides and a separate, cable-borne grabbing head.
         // The receiving end of the tether disappears into the high atmosphere.
@@ -74,7 +121,7 @@ final class ZenithAnimation {
         for (int side : SIDES) {
             s.pose().pushPose();
             if (side == -1) s.pose().mulPose(Axis.YP.rotation(TAU / 2));
-            loader(s, stroke, stock, lamp, panels);
+            loader(lower, stroke, stock, lamp, panels);
             if (t >= 0 && t < 1.7f) scan(s, t * (3 / 1.7f), lights);
             if (t < ZenithFlight.UNLOAD && visibility > 0) {
                 cargo(s, PARK - (PARK - 2) * motion.feed(), loaded ? hook : 0, lamp, loaded ? visibility : 1, side, panels);
@@ -95,10 +142,10 @@ final class ZenithAnimation {
             s.pose().popPose();
             tether(s, light, top + hook + 5, motion, t, visibility);
         }
-        collar(s, light, 16, 12, 7.4f, t, lift);
-        collar(s, light, 37, 10, 8.4f, t, lift);
-        collar(s, light, 55, 9, 9.4f, t, lift);
-        if (t > 9.45f && t < 14) steam(s, light, t - 9.45f);
+        collar(s.nearHeight(16, 32) ? s : distant, light, 16, 12, 7.4f, t, lift);
+        collar(s.nearHeight(37, 32) ? s : distant, light, 37, 10, 8.4f, t, lift);
+        collar(s.nearHeight(55, 32) ? s : distant, light, 55, 9, 9.4f, t, lift);
+        if (t > 9.45f && t < 14) steam(lower, light, t - 9.45f);
         if (t >= 7 && t < 26) {
             if (rank != 0) light.upgrades(s, t, lift);
             light.accelerator(t - 7.4f, 16, 12, lift);
@@ -153,16 +200,6 @@ final class ZenithAnimation {
             brace(s, 6.25f, 66.75f, 12.72f, 62.7f, .52f, .74f, STEEL);
             s.box(6.25f, 66.7f, 0, .86f, .68f, .91f, GRAPHITE);
             pose.popPose();
-        }
-        for (int side : SIDES) {
-            float x = side * 5.84f;
-            float y = 59 - 51 * flight.cradle() / ZenithFlight.HANDOFF;
-            s.box(x, 33, x, .2f, 60, .2f, STEEL);
-            s.box(x, y, x, .8f, 5.4f, .8f, GRAPHITE);
-            for (int j : SIDES) {
-                s.box(x, y + j * 2, x, .99f, .92f, .99f, IVORY);
-                s.box(x, y + j * 1.4f, x, .92f, .25f, .92f, lamp);
-            }
         }
     }
 

@@ -35,10 +35,13 @@ public final class ZenithVisuals {
         return SoundEvent.createVariableRangeEvent(new ResourceLocation("cointcoregto", "zenith_" + name));
     }
     private final ZenithActivation activation = new ZenithActivation();
+    private final ZenithAnimation.FlightClock clock = new ZenithAnimation.FlightClock();
+    private long deadline;
     private ZenithTier tier;
     private StructureForm base;
     private BlockPos center;
     private Direction facing;
+    private boolean stationHardware;
     private float radiusScale = 1, heightScale = 1;
     private double centerX, centerZ;
     private int age = -1, loads = 1, nextScan;
@@ -49,6 +52,7 @@ public final class ZenithVisuals {
         var current = machine.design(0);
         if (center != null && facing == machine.getFrontFacing() && base == current) return;
         base = current;
+        stationHardware = ZenithAnimation.hasMounts(base);
         facing = machine.getFrontFacing();
         center = machine.liftCenter();
         // Even footprints are centred between blocks. liftCenter selects the higher local index.
@@ -82,7 +86,7 @@ public final class ZenithVisuals {
             if (distance>256*256 || !event.getFrustum().isVisible(
                     new AABB(center).inflate(radius,0,radius).expandTowards(0,268*fx.heightScale,0))) continue;
             // Interpolate in real game ticks, then project onto the original 30s choreography.
-            float seconds=fx.age<0 ? -1 : 30f*(fx.age+event.getPartialTick())/fx.tier.ticks();
+            float seconds=fx.age<0 ? -1 : 30f*fx.clock.at(event.getPartialTick())/fx.tier.ticks();
             pose.pushPose();
             try {
                 pose.translate(center.getX()+fx.centerX-eye.x,center.getY()-eye.y,center.getZ()+fx.centerZ-eye.z);
@@ -93,7 +97,7 @@ public final class ZenithVisuals {
                 double dy = Math.max(0, Math.abs(center.getY()+35*fx.heightScale-eye.y)-35*fx.heightScale);
                 boolean detail = dx*dx+dy*dy+dz*dz < 56*56;
                 var scene=new ProjectWorksRenderer.Scene(pose,solid,glow,fx.age>=0,time,detail);
-                ZenithAnimation.render(scene,seconds,fx.tier,fx.loads,ZenithLightLayer.vertices(),panels);
+                ZenithAnimation.render(scene,seconds,fx.tier,fx.loads,ZenithLightLayer.vertices(),panels,fx.stationHardware);
                 if (fx.activation.tier()!=null)
                     ZenithAnimation.activation(scene,fx.activation.tier(),(fx.activation.age()+event.getPartialTick())/20f);
             } finally { pose.popPose(); }
@@ -140,8 +144,10 @@ public final class ZenithVisuals {
                 continue;
             }
             int prior=fx.age;
-            // Consecutive launches need not have an idle frame between them.
-            if (prior<0 || remaining>fx.tier.ticks()-prior) {
+            // A time correction can increase remaining without starting another flight.
+            long deadline=client.level.getGameTime()+remaining;
+            if (prior<0 || deadline!=fx.deadline) {
+                fx.deadline=deadline;
                 fx.tier=ProjectReceiver.flightTier(machine);
                 if (fx.tier==null) {
                     fx.age=-1;
@@ -152,6 +158,7 @@ public final class ZenithVisuals {
             }
             int duration=fx.tier.ticks();
             int age=Math.max(0,duration-remaining);
+            fx.clock.tick(age,duration,prior<0);
             fx.age=age;
             if (prior==age) continue;
             var pos=fx.center;

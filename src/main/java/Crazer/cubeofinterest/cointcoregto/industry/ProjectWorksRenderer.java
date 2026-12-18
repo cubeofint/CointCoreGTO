@@ -128,6 +128,15 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
             return new Scene(pose, solid, buffer, active, t, detail, opacity, true);
         }
         Scene faded(float opacity) { return new Scene(pose, solid, buffer, active, t, detail, opacity, exteriorOnly); }
+        Scene distant() { return detail ? new Scene(pose, solid, buffer, active, t, false, opacity, exteriorOnly) : this; }
+        // Bounding distance to a point on the unrotated lift axis, in camera space.
+        // A close-up of the deck need not also draw the machinery 65 blocks above it.
+        boolean nearHeight(float y, float range) {
+            if (!detail) return false;
+            Matrix4f m = pose.last().pose();
+            float dx = m.m30()+y*m.m10(), dy = m.m31()+y*m.m11(), dz = m.m32()+y*m.m12();
+            return dx*dx+dy*dy+dz*dz < range*range;
+        }
         static final int STEEL=0x7894b0, DARK=0x273b58, EDGE=0xb6d5e8, INK=0x0d182d;
         static final float TAU=(float)(2*Math.PI);
 
@@ -161,7 +170,10 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
                 float eyeX = -a * matrix.m00() - b * matrix.m01() - c * matrix.m02();
                 float eyeY = -a * matrix.m10() - b * matrix.m11() - c * matrix.m12();
                 float eyeZ = -a * matrix.m20() - b * matrix.m21() - c * matrix.m22();
-                mask = (eyeY < y ? 1 : 2) | (eyeX < x ? 4 : 8) | (eyeZ < z ? 16 : 32);
+                // Between two parallel planes both outer faces point away from the eye.
+                mask = (eyeY < y-h*.5f ? 1 : eyeY > y+h*.5f ? 2 : 0)
+                        | (eyeX < x-w*.5f ? 4 : eyeX > x+w*.5f ? 8 : 0)
+                        | (eyeZ < z-d*.5f ? 16 : eyeZ > z+d*.5f ? 32 : 0);
             }
             for(int face=0;face<6;face++) {
                 if ((mask & (1 << face)) == 0) continue;
