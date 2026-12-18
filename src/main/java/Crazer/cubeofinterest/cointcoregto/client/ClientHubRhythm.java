@@ -60,7 +60,7 @@ public final class ClientHubRhythm {
         if (beat.pattern()<0 || sounded>=NOTES) return;
         long age=Util.getMillis()-start;
         while (sounded<NOTES && age>=beat.at(sounded)) {
-            if (age-beat.at(sounded)<180 && (beat.notes().isEmpty() || !ClientHubMusic.audible()))
+            if (age-beat.at(sounded)<180 && (beat.notes().isEmpty() || !ClientHubMusic.audible() || ClientHubUmbraEvent.heart(Util.getMillis())))
                 mc.player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME,.82f,.86f+.12f*sounded);
             sounded++;
         }
@@ -84,8 +84,8 @@ public final class ClientHubRhythm {
     }
     private static boolean aimed(Minecraft mc,BlockPos target) {
         return mc.player.pick(5,1,false) instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK
-                && (hit.getBlockPos().equals(target) || ClientHubResonance.boosted(Util.getMillis())>0
-                && Beat.VEINS.contains(hit.getBlockPos()));
+                && (hit.getBlockPos().equals(target) || Beat.VEINS.contains(hit.getBlockPos())
+                && (ClientHubResonance.boosted(Util.getMillis())>0 || ClientHubUmbraEvent.other(hit.getBlockPos(),Util.getMillis())));
     }
     @SubscribeEvent(priority=EventPriority.HIGHEST)
     public static void drag(PlayerInteractEvent.LeftClickBlock e) {
@@ -150,6 +150,11 @@ public final class ClientHubRhythm {
                 g.fill(-108,37,108,39,0xff293c55);
                 g.fill(-108,37,left-108,39,GOLD);
             } else if (b.pattern()==Beat.IDLE) {
+                String wait=ClientHubUmbraEvent.waiting(now);
+                if(wait!=null) {
+                    label(g,wait,17,GOLD);
+                    return;
+                }
                 var delta=b.target().getCenter().subtract(mc.player.position());
                 double angle=Math.atan2(-delta.x,delta.z)-Math.toRadians(mc.player.getYRot());
                 boolean aimed=aimed(mc,b.target());
@@ -166,7 +171,7 @@ public final class ClientHubRhythm {
                 }
             } else {
                 long t=now-start;
-                label(g,"ЛКМ, когда огни встретятся на кристалле",4,TEXT);
+                label(g,ClientHubUmbraEvent.heart(now)?"ЛКМ в такт  ·  Бьём вместе из любой точки":"ЛКМ, когда огни встретятся на кристалле",4,TEXT);
                 g.fill(-116,20,117,27,0xff112746);
                 g.fill(-116,23,117,24,0xff6997c4);
                 for(int x=-110;x<=110;x+=5) {

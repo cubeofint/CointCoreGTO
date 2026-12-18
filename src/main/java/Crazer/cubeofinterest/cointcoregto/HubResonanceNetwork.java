@@ -37,6 +37,26 @@ public final class HubResonanceNetwork {
             ResourceLocation.tryParse("cointcoregto:hub_resonance"),()->"5",
             HubResonanceNetwork::compatible,HubResonanceNetwork::compatible);
     private static boolean compatible(String v) { return "5".equals(v) || NetworkRegistry.ABSENT.version().equals(v); }
+    private static final SimpleChannel EVENTS=NetworkRegistry.newSimpleChannel(
+            ResourceLocation.tryParse("cointcoregto:umbra_event"),()->"1",
+            v->"1".equals(v) || NetworkRegistry.ABSENT.version().equals(v),
+            v->"1".equals(v) || NetworkRegistry.ABSENT.version().equals(v));
+    record EventUpdate(HubUmbraEvent.View view,BlockPos destination) {
+        void write(FriendlyByteBuf b) {
+            b.writeEnum(view.kind());
+            b.writeInt(view.age());
+            b.writeVarInt(view.progress()).writeVarInt(view.mask()).writeVarInt(view.bank());
+            b.writeNullable(destination,FriendlyByteBuf::writeBlockPos);
+        }
+        static EventUpdate read(FriendlyByteBuf b) {
+            return new EventUpdate(new HubUmbraEvent.View(b.readEnum(HubUmbraEvent.Kind.class),b.readInt(),
+                    b.readVarInt(),b.readVarInt(),b.readVarInt()),b.readNullable(FriendlyByteBuf::readBlockPos));
+        }
+    }
+    static boolean showsEvents(ServerPlayer p) { return EVENTS.isRemotePresent(p.connection.connection); }
+    static void event(ServerPlayer p,HubUmbraEvent.View view,BlockPos target) {
+        if(showsEvents(p)) EVENTS.send(PacketDistributor.PLAYER.with(()->p),new EventUpdate(view,target));
+    }
     // Optional, clientbound only. Older rhythm clients can still play during a rolling update.
     private static final SimpleChannel EFFECTS=NetworkRegistry.newSimpleChannel(
             ResourceLocation.tryParse("cointcoregto:umbra_pulse"),()->"1",
@@ -128,6 +148,9 @@ public final class HubResonanceNetwork {
 
     @SubscribeEvent public static void setup(FMLCommonSetupEvent event) {
         event.enqueueWork(()->{
+            EVENTS.registerMessage(0,EventUpdate.class,EventUpdate::write,EventUpdate::read,
+                    (s,c)->clientPacket(c,()->Crazer.cubeofinterest.cointcoregto.client.ClientHubUmbraEvent.receive(s.view,s.destination)),
+                    Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             EFFECTS.registerMessage(0,Meter.class,Meter::write,Meter::read,
                     (s,c)->clientPacket(c,()->ClientHubResonance.meter(s.value,s.reactor)),Optional.of(NetworkDirection.PLAY_TO_CLIENT));
             EFFECTS.registerMessage(1,Results.class,(s,b)->{

@@ -37,6 +37,10 @@ public final class UmbraSky extends DimensionSpecialEffects {
     @Override public void adjustLightmapColors(ClientLevel level, float partialTicks, float skyDarken,
                                                float flicker, float skyLight, int x, int y, org.joml.Vector3f colors) {
         if (Crazer.cubeofinterest.cointcoregto.HubOrbitLift.station(level)) ClientHubPower.adjust(x,colors);
+        if(level.dimension()==UmbraTransit.UMBRA) {
+            float d=ClientHubUmbraEvent.dim(net.minecraft.Util.getMillis());
+            if(d>0)colors.mul(1-.92f*d,1-.93f*d,1-.78f*d);
+        }
     }
     @Override public boolean isFoggyAt(int x,int z) { return false; }
     @Override public float[] getSunriseColor(float time,float partial) { return null; }
@@ -49,7 +53,8 @@ public final class UmbraSky extends DimensionSpecialEffects {
         RenderSystem.disableCull();
         try {
             RenderSystem.setShader(GameRenderer::getPositionTexShader);
-            RenderSystem.setShaderColor(1,1,1,1);
+            float d=level.dimension()==UmbraTransit.UMBRA?ClientHubUmbraEvent.dim(net.minecraft.Util.getMillis()):0;
+            RenderSystem.setShaderColor(1-.96f*d,1-.96f*d,1-.87f*d,1);
             RenderSystem.setShaderTexture(0,sky);
             var vertices=Tesselator.getInstance().getBuilder();
             vertices.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
@@ -61,8 +66,10 @@ public final class UmbraSky extends DimensionSpecialEffects {
                 skyVertex(vertices,matrix,i+1,j);
             }
             BufferUploader.drawWithShader(vertices.end());
+            RenderSystem.setShaderColor(1,1,1,1);
             ClientHubEcho.sky(level,matrix,projection,partial);
         } finally {
+            RenderSystem.setShaderColor(1,1,1,1);
             RenderSystem.enableCull();
             RenderSystem.depthMask(true);
         }

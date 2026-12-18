@@ -100,6 +100,15 @@ public final class HubResonanceWorld {
             return "Тест Умбры · "+value+" мин. · Только для вас, без зачёта. /resonance warp · Нужен свободный слот на панели.";
         }
         if (test==null) return "Личный тест выключен. /resonance test start 30";
+        if (action.startsWith("event_") && admits(p)) {
+            long now=Util.getMillis();
+            var kind=HubUmbraEvent.Kind.valueOf(action.substring(6));
+            if (kind!=HubUmbraEvent.Kind.EVAC && test.left(now)<kind.duration+66000)
+                return "Не хватает времени до эвакуации. Заверши тест и запусти новый.";
+            if (!HubResonanceNetwork.showsEvents(p)) return "Обнови CointCoreGTO на клиенте.";
+            test.rehearse(kind,now);
+            return "Личный тест · "+kind.title+(kind==HubUmbraEvent.Kind.EVAC?" · Тест закончится после эвакуации":" · Начало через 5 секунд");
+        }
         if (action.equals("stop")) {
             stopTest(p);
             return "Тест Умбры завершён. Временный прогресс удалён.";
@@ -127,10 +136,16 @@ public final class HubResonanceWorld {
     }
 
     private void stopTest(ServerPlayer p) {
+        var test=trial(p);
+        // enforceVisit may have returned the player earlier in this same tick.
+        boolean extracted=test!=null && test.left(Util.getMillis())==0
+                && test.crystals()>0 && p.isAlive() && p.hasPermissions(3);
         if (visitors.contains(p)) leave(p);
         trials.remove(p);
         HubResonanceNetwork.send(p,new HubResonanceNetwork.State(center(),facing(),false,false,
                 0,0,10,0,0,0,0,""));
+        if(extracted && p.serverLevel()==reactor.server.overworld() && reactor.progress()!=null)
+            mining.wave(p,reactor.progress());
     }
 
     boolean inside(ServerPlayer player) {
@@ -154,7 +169,12 @@ public final class HubResonanceWorld {
             if (!ready() || !admits(player) || !player.isAlive() || player.isSpectator()) {
                 stopTest(player);
                 player.sendSystemMessage(Component.literal("Личный тест Умбры завершён. Временный прогресс удалён."));
-            } else if (reactor.clock()%20==0) privateState(player,trial(player));
+            } else {
+                var test=trial(player);
+                long now=Util.getMillis();
+                mining.advance(test.session,now,test.left(now),1);
+                if (reactor.clock()%20==0) privateState(player,test);
+            }
         }
         if (!open && !visitors.isEmpty()) for (var player : List.copyOf(visitors)) {
             if (!admits(player)) leave(player);

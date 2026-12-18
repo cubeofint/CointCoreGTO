@@ -77,7 +77,7 @@ public record HubResonanceRules(List<Integer> starts, int minutes, List<Integer>
     Yield yieldFor(int players,int carry,int room,int bonusPercent,HubResonanceSession.Boost boost) {
         // Multiply this phrase only. Never multiply a previous fractional remainder.
         int base=(factor(players)*(100+bonusPercent)*(boost.combo()?115:100)+5000)/10000;
-        int units=base*(boost.doubleYield()?2:1)+carry;
+        int units=base*(boost.doubleYield()?2:1)+carry+10*boost.extra();
         return new Yield(Math.min(room,units/10),units/10>=room?0:units%10);
     }
 

@@ -99,6 +99,7 @@ public final class ClientHubResonance {
     }
 
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) {
+        ClientHubUmbraEvent.clear();
         if (event.getConnection()==null || event.getConnection()==meterConnection) {
             meterConnection=null;
             meter=null;
@@ -152,7 +153,10 @@ public final class ClientHubResonance {
         var g=event.getGuiGraphics();
         var pose=g.pose();
         // Keep the crosshair, map, TAB and hotbar clear at the largest GUI scale.
-        if (inside && s.open()) ClientHubRhythm.render(g,now);
+        if (inside && s.open()) {
+            ClientHubUmbraEvent.hud(g,now);
+            ClientHubRhythm.render(g,now);
+        }
         var meter=inside && s.open()?meter(now):null;
         int width=184, height=repair ? 149 : inside ? meter==null?104:148 : 40;
         float scale=Math.min(1f,Math.min((g.guiWidth()/2f-22)/width,(g.guiHeight()-82f)/height));

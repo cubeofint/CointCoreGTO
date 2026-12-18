@@ -12,6 +12,7 @@ public final class HubResonanceSession {
     public static final int SURGE_MS=30_000, GLINT=5, SPARKS=10, BONUS=15, SURGE=25, WAVE=50;
     final UUID run;
     final long event;
+    final HubUmbraEvent anomaly=new HubUmbraEvent();
     private final Map<UUID,Player> players=new HashMap<>();
     private double charge;
     private long until;
@@ -26,6 +27,7 @@ public final class HubResonanceSession {
 
     static final class Player {
         final UUID id;
+        final HubUmbraEvent.Pouch pouch=new HubUmbraEvent.Pouch();
         int combo,best,attempts,hits,perfect,crystals,xp,spheres,rank,pending;
         long last,personalUntil;
         Player(UUID id) { this.id=id; }
@@ -38,6 +40,8 @@ public final class HubResonanceSession {
     void end(Player p) { pending--; p.pending--; }
     boolean has(UUID id) { return players.containsKey(id); }
     boolean shared(long now) { return now<until; }
+    int bursts() { return bursts; }
+    boolean hasCrystals() { return total>0; }
     boolean boosted(Player player,long now) { return shared(now) || now<player.personalUntil; }
 
     /** Read newly scored notes in order, including multiple expired notes on one server tick. */
@@ -66,7 +70,8 @@ public final class HubResonanceSession {
         }
     }
 
-    record Boost(boolean combo,boolean doubleYield) {
+    record Boost(boolean combo,boolean doubleYield,int extra) {
+        Boost(boolean combo,boolean doubleYield){ this(combo,doubleYield,0); }
         static final Boost NONE=new Boost(false,false);
     }
 

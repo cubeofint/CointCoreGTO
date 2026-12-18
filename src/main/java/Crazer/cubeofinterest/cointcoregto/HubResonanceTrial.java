@@ -8,7 +8,7 @@ import static Crazer.cubeofinterest.cointcoregto.HubResonanceRhythm.*;
 final class HubResonanceTrial {
     final UUID token = UUID.randomUUID();
     HubResonanceSession session=new HubResonanceSession(token,0);
-    private final long deadline;
+    private long deadline;
     private Profile tool = Profile.START;
     private int carry, crystals;
 
@@ -18,6 +18,10 @@ final class HubResonanceTrial {
     }
 
     long left(long now) { return Math.max(0, deadline - now); }
+    void rehearse(HubUmbraEvent.Kind kind,long now) {
+        if(kind==HubUmbraEvent.Kind.EVAC) deadline=Math.min(deadline,now+60000);
+        session.anomaly.rehearse(kind,now);
+    }
     boolean valid(long now, boolean operator, boolean publicGate) {
         return operator && !publicGate && left(now) > 0;
     }

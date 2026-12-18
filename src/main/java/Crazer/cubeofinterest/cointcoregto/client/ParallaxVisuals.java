@@ -85,6 +85,7 @@ public final class ParallaxVisuals {
         long now=Util.getMillis();
         var resonance=ClientHubResonance.current(now);
         boolean lobby=level.dimension()==Level.OVERWORLD && resonance!=null && resonance.center()!=null;
+        var scene=ClientHubUmbraEvent.current(now);
         if(GATES.isEmpty()&&!umbra&&!lobby)return;
         if(buffers==null)buffers=MultiBufferSource.immediate(new BufferBuilder(262144));
         var eye=event.getCamera().getPosition();
@@ -92,6 +93,14 @@ public final class ParallaxVisuals {
         float time=((level.getGameTime()%36000)+event.getPartialTick())*.05f;
         if(lobby) {
             var center=resonance.center();
+            if(scene!=null && scene.kind()==Crazer.cubeofinterest.cointcoregto.HubUmbraEvent.Kind.TRANSFER) {
+                float t=ClientHubUmbraEvent.age(now)*.001f;
+                var target=ClientHubUmbraEvent.destination;
+                if(target!=null)for(int lane=0;lane<3;lane++){
+                    if(t>lane*.34f)transfer(event,center,target,t-lane*.34f);
+                }
+                ClientUmbraScene.station(event,buffers,center,t);
+            }
             int shared=ClientHubResonance.shared(now);
             if (shared>0 && resonance.open() && ClientHubResonance.destination()!=null)
                 transfer(event,center,ClientHubResonance.destination(),(HubResonanceSession.SURGE_MS-shared)*.001f);
@@ -119,10 +128,14 @@ public final class ParallaxVisuals {
             }finally{pose.popPose();buffers.endBatch();}
         }
         var beat=umbra?ClientHubRhythm.current():null;
+        if(beat!=null && scene!=null)ClientUmbraScene.island(event,buffers,scene,now);
         var seam=beat==null?UmbraTransit.seam():beat.target();
         boolean surge=beat!=null && ClientHubResonance.boosted(now)>0;
         if (beat!=null) island(event,now,time,seam,surge);
-        if(umbra && (resonance==null || beat!=null) && eye.distanceToSqr(seam.getCenter())<10000 && level.hasChunkAt(seam) && !level.isEmptyBlock(seam)){
+        float fade=ClientUmbraScene.veinScale(scene,now);
+        if (seam.equals(UmbraTransit.seam()) && ClientUmbraScene.goldVisible(scene,now)
+                && beat!=null && beat.pattern()!=Beat.SPHERE)fade=0;
+        if(umbra && fade>.02f && (resonance==null || beat!=null) && eye.distanceToSqr(seam.getCenter())<10000 && level.hasChunkAt(seam) && !level.isEmptyBlock(seam)){
             pose.pushPose();
             try {
                 pose.translate(seam.getX()+.5-eye.x,seam.getY()+1.04-eye.y,seam.getZ()+.5-eye.z);
@@ -136,9 +149,9 @@ public final class ParallaxVisuals {
                 }
                 float energy=surge?1:resonance==null?0:ease((resonance.factor()-10)/30f);
                 float pulse=ClientHubRhythm.flash(now);
-                float size=1+.22f*energy+.2f*pulse;
+                float size=(1+.22f*energy+.2f*pulse)*fade;
                 shards(pose.last().pose(),time,size);
-                if(energy>0) satellites(pose.last().pose(),time,energy);
+                if(energy>0) satellites(pose.last().pose(),time,energy*fade);
                 pose.mulPose(event.getCamera().rotation());
                 beacon(pose.last().pose(),time,size);
                 if(pulse>0) ripple(pose.last().pose(),pulse);
@@ -201,8 +214,9 @@ public final class ParallaxVisuals {
         var eye=event.getCamera().getPosition();
         var pose=event.getPoseStack();
         var pos=player.getPosition(event.getPartialTick()).subtract(eye);
-        if (surge) {
+        if (surge && ClientUmbraScene.veinScale(ClientHubUmbraEvent.current(now),now)>.95f) {
             for(var ore:Beat.VEINS) {
+                if(ore.equals(UmbraTransit.seam()) && ClientUmbraScene.goldVisible(ClientHubUmbraEvent.current(now),now))continue;
                 if (ore.equals(target) || !mc.level.hasChunkAt(ore) || mc.level.isEmptyBlock(ore)) continue;
                 pose.pushPose();
                 pose.translate(ore.getX()+.5-eye.x,ore.getY()+1.04-eye.y,ore.getZ()+.5-eye.z);
@@ -462,11 +476,11 @@ public final class ParallaxVisuals {
         }
     }
 
-    private static void flare(VertexConsumer b,Matrix4f m,float x,float y,float z,float r,int rgb,int a) {
+    static void flare(VertexConsumer b,Matrix4f m,float x,float y,float z,float r,int rgb,int a) {
         vertex(b,m,x-r,y-r,z,0,1,rgb,a);vertex(b,m,x+r,y-r,z,1,1,rgb,a);
         vertex(b,m,x+r,y+r,z,1,0,rgb,a);vertex(b,m,x-r,y+r,z,0,0,rgb,a);
     }
-    private static void vertex(VertexConsumer b,Matrix4f m,float x,float y,float z,float u,float v,int rgb,int alpha) {
+    static void vertex(VertexConsumer b,Matrix4f m,float x,float y,float z,float u,float v,int rgb,int alpha) {
         b.vertex(m,x,y,z).color(rgb>>16,(rgb>>8)&255,rgb&255,alpha).uv(u,v)
                 .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(LightTexture.FULL_BRIGHT).normal(0,1,0).endVertex();
     }

@@ -35,6 +35,7 @@ final class HubResonance {
     private UUID run;
     private long synced, nextRead, lastWindow, announced, session;
     private boolean reading, writing, wasOpen;
+    private long closing;
     private int notice=16, active;
     private static final DateTimeFormatter HMS=DateTimeFormatter.ofPattern("HH:mm").withZone(MSK);
 
@@ -155,7 +156,10 @@ final class HubResonance {
         wasOpen=open;
         if (world==null) return;
         active=open?active(clock,null):0;
-        if (open) world.mining.open(run,session,board);
+        if (open) {
+            closing=w.end();
+            world.mining.open(run,session,board);
+        }
         world.tick(charging,open,active);
         if (r.clock()%100!=0 && !charging && !open && !lastSentOpen) return;
         lastSentOpen=charging || open;
@@ -189,6 +193,7 @@ final class HubResonance {
     }
 
     long session() { return session; }
+    long remaining() { return Math.max(0,closing-now()); }
     boolean available() {
         var p=r.progress();
         int i=p==null?-1:p.resonanceIndex();
@@ -287,6 +292,12 @@ final class HubResonance {
     private static HubResonance service(CommandSourceStack s) { return HubReactor.get(s.getServer()).resonance; }
     private static int reply(CommandSourceStack s,String text) { s.sendSuccess(()->Component.literal(text),false);return 1; }
     static void register(RegisterCommandsEvent event) {
+        var previews=Commands.literal("event");
+        for(var kind:HubUmbraEvent.Kind.values()) {
+            if(kind==HubUmbraEvent.Kind.NONE || kind==HubUmbraEvent.Kind.TRANSFER)continue;
+            previews.then(Commands.literal(kind.name().toLowerCase(java.util.Locale.ROOT))
+                    .executes(c->trial(c.getSource(),"event_"+kind.name(),0)));
+        }
         var root=Commands.literal("resonance").requires(s->HubReactor.get(s.getServer())!=null)
                 .executes(c->reply(c.getSource(),service(c.getSource()).status()))
                 .then(Commands.literal("status").executes(c->reply(c.getSource(),service(c.getSource()).status())))
@@ -300,6 +311,7 @@ final class HubResonance {
                 .then(Commands.literal("test").requires(s -> s.hasPermission(3) && s.getEntity() instanceof ServerPlayer player
                         && player.hasPermissions(3) && service(s).world!=null)
                         .executes(c->trial(c.getSource(),"status",0))
+                        .then(previews)
                         .then(Commands.literal("start").executes(c->trial(c.getSource(),"start",30))
                                 .then(Commands.argument("minutes",IntegerArgumentType.integer(1,120))
                                         .executes(c->trial(c.getSource(),"start",IntegerArgumentType.getInteger(c,"minutes")))))

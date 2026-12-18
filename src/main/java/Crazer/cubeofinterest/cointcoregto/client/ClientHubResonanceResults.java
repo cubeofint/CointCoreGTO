@@ -24,7 +24,7 @@ public final class ClientHubResonanceResults extends Screen {
             GOLD=0xffffc472, LILAC=0xffc7a6ff, LINE=0xff253d5b;
     private static final int W=404,H=234;
     private static Results queued;
-    private static long queuedAt;
+    private static long deadline;
     private static Connection source;
     private final Connection origin=ClientHub.connection();
     private final long start=Util.getMillis();
@@ -34,16 +34,21 @@ public final class ClientHubResonanceResults extends Screen {
 
     public static void queue(Results result) {
         queued=result;
-        queuedAt=Util.getMillis();
+        deadline=Util.getMillis()+6000;
         source=ClientHub.connection();
     }
 
     @SubscribeEvent public static void afterTransfer(TickEvent.ClientTickEvent event) {
         if (event.phase!=TickEvent.Phase.END || queued==null) return;
         var mc=Minecraft.getInstance();
-        if (source!=ClientHub.connection() || source==null || !source.isConnected() || Util.getMillis()-queuedAt>6000) {
+        long now=Util.getMillis();
+        var scene=ClientHubUmbraEvent.current(now);
+        boolean wave=scene!=null && scene.kind()==Crazer.cubeofinterest.cointcoregto.HubUmbraEvent.Kind.TRANSFER;
+        if (source!=ClientHub.connection() || source==null || !source.isConnected() || now>deadline) {
             queued=null;
             source=null;
+        } else if (wave && ClientHubUmbraEvent.age(now)<5500) {
+            deadline=now+6000;
         } else if (mc.level!=null && mc.level.dimension()==Level.OVERWORLD && mc.player!=null && mc.player.isAlive()
                 && mc.screen==null) {
             var result=queued;

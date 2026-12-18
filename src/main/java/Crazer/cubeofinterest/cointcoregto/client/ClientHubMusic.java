@@ -97,7 +97,8 @@ public final class ClientHubMusic {
             } catch (RuntimeException e) { fail(e); }
         }
         void gain() {
-            AL10.alSourcef(source,AL10.AL_GAIN,volume*Minecraft.getInstance().options.getSoundSourceVolume(SoundSource.RECORDS));
+            float focus=ClientHubUmbraEvent.heart(net.minecraft.Util.getMillis())?.08f:1;
+            AL10.alSourcef(source,AL10.AL_GAIN,volume*focus*Minecraft.getInstance().options.getSoundSourceVolume(SoundSource.RECORDS));
         }
     }
 

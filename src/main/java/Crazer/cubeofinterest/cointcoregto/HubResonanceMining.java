@@ -21,6 +21,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import static Crazer.cubeofinterest.cointcoregto.HubResonanceRhythm.*;
 import static Crazer.cubeofinterest.cointcoregto.HubResonanceNetwork.Beat;
 import static Crazer.cubeofinterest.cointcoregto.HubResonanceSession.*;
+import static Crazer.cubeofinterest.cointcoregto.HubUmbraEvent.Kind.*;
 
 /** Lives on the server thread. Packets contain only the last server-issued turn number. */
 final class HubResonanceMining {
@@ -33,6 +34,8 @@ final class HubResonanceMining {
     static final List<BlockPos> VEINS=Beat.VEINS;
     private HubResonanceSession opening;
     private int active;
+    private boolean wasOpen;
+    private long transmitted=Long.MIN_VALUE;
     private record Return(HubResonanceSession session,boolean trial,long tick) {}
     private final Map<ServerPlayer,Return> returns=new IdentityHashMap<>();
 
@@ -50,10 +53,16 @@ final class HubResonanceMining {
         long event,lastInput;
         Round round;
         boolean saving;
+        boolean heart,conducted;
+        final boolean modern;
+        int slot=-1;
+        long concert=Long.MIN_VALUE;
+        final HubUmbraField field=new HubUmbraField();
 
         Visit(UUID run,ServerPlayer p,HubResonanceTrial trial) {
             this.run=run;
             this.trial=trial;
+            modern=HubResonanceNetwork.showsEvents(p);
             stream=new HubUmbraMusic.Stream(p);
         }
         void send(ServerPlayer p) {
@@ -71,7 +80,29 @@ final class HubResonanceMining {
     void open(UUID run,long event,HubResonanceStore.Board board) {
         if (opening!=null && opening.run.equals(run) && opening.event==event) return;
         opening=new HubResonanceSession(run,event);
+        transmitted=Long.MIN_VALUE;
         merge(run,board);
+    }
+
+    void advance(HubResonanceSession session,long now,long left,int miners) {
+        session.anomaly.tick(now,left,session.bursts(),session.shared(now),miners);
+    }
+
+    private void broadcastWave(HubUmbraEvent event) {
+        var plan=reactor.progress();
+        if(plan==null || !opening.run.equals(plan.run) || event.start()==transmitted)return;
+        transmitted=event.start();
+        for(var observer:reactor.server.getPlayerList().getPlayers()) {
+            if(observer.serverLevel()==reactor.server.overworld() && world.trial(observer)==null)
+                wave(observer,plan);
+        }
+    }
+
+    void wave(ServerPlayer observer,HubReactorPlan plan) {
+        var site=plan.site;
+        var to=site.gui()?null:new BlockPos(site.x(),site.y()+30,site.z());
+        var wave=new HubUmbraEvent.View(TRANSFER,0,1000,0,0);
+        HubResonanceNetwork.event(observer,wave,to);
     }
 
     void merge(UUID run,HubResonanceStore.Board board) {
@@ -186,6 +217,7 @@ final class HubResonanceMining {
         requests.remove(p);
         var v=visits.remove(p);
         if (v!=null) {
+            v.field.clear(p);
             if (v.stats!=null) {
                 v.stats.breakChain();
                 if (v.stats.attempts>0) returns.put(p,new Return(v.session,v.trial!=null,reactor.clock()));
@@ -253,12 +285,14 @@ final class HubResonanceMining {
         v.serial=++sequence;
         v.saving=false;
         v.round=null;
+        v.heart=false;
+        v.conducted=false;
         v.send(p);
     }
     private boolean near(ServerPlayer p,Visit v) {
         return world.inside(p) && HubResonanceTool.equipped(p,v.tool)
-                && p.getEyePosition().distanceToSqr(v.target.getCenter())<25
-                && p.canReach(v.target,0) && p.level().getBlockState(v.target).is(Blocks.AMETHYST_BLOCK);
+                && (v.heart || p.getEyePosition().distanceToSqr(v.target.getCenter())<25
+                && p.canReach(v.target,0) && p.level().getBlockState(v.target).is(Blocks.AMETHYST_BLOCK));
     }
 
     // Test visits are pinned to their own token, even when a scheduled opening begins.
@@ -315,8 +349,12 @@ final class HubResonanceMining {
             shoot(p,v,now);
             return;
         }
-        if (v.round==null && v.session.boosted(v.stats,now)
+        var anomaly=v.session.anomaly;
+        if (v.round==null && v.modern && (anomaly.live(HEART,now) || anomaly.warning(HEART,now) && anomaly.age(now)>-9000
+                || anomaly.live(EVAC,now) && anomaly.age(now)>51000))return;
+        if (v.round==null && (v.session.boosted(v.stats,now) || v.modern && anomaly.live(GOLD,now))
                 && p.pick(5,1,false) instanceof BlockHitResult aimed && aimed.getType()==HitResult.Type.BLOCK
+                && (v.session.boosted(v.stats,now) || aimed.getBlockPos().equals(VEINS.get(0)) || anomaly.done())
                 && VEINS.contains(aimed.getBlockPos()) && world.inside(p) && HubResonanceTool.equipped(p,v.tool)
                 && p.canReach(aimed.getBlockPos(),0) && p.level().getBlockState(aimed.getBlockPos()).is(Blocks.AMETHYST_BLOCK))
             v.target=aimed.getBlockPos();
@@ -338,6 +376,7 @@ final class HubResonanceMining {
             if (!current(v)) return;
             int before=v.round.marks;
             int result=v.round.strike(now);
+            if (v.heart && result>0) v.conducted=true;
             if (result>0) p.playNotifySound(result==MISS?SoundEvents.NOTE_BLOCK_BASS.value():SoundEvents.AMETHYST_BLOCK_HIT,
                     SoundSource.PLAYERS,.85f,result==EXACT?1.85f:result==HIT?1.22f:.75f);
             if (v.round.marks!=before) {
@@ -368,10 +407,39 @@ final class HubResonanceMining {
         } else pulse(p,v,now);
     }
 
+    private void heart(ServerPlayer p,Visit v,long now) {
+        var a=v.session.anomaly;
+        if(!a.live(HEART,now) || v.saving || v.stats==null || !v.modern)return;
+        if(v.next!=null)idle(p,v);
+        if(v.round!=null)return;
+        int slot=a.slot(now);
+        if(slot<0 || v.concert==a.start() && v.slot==slot || !HubResonanceTool.equipped(p,v.tool))return;
+        var plan=reactor.progress();
+        if(v.trial==null) {
+            if(plan==null || !reactor.resonance.available())return;
+            v.phase=plan.phase();
+            v.event=reactor.resonance.session();
+        }
+        v.heart=true;
+        v.slot=slot;
+        v.concert=a.start();
+        v.serial=++sequence;
+        v.round=new Round(now,p.latency,ThreadLocalRandom.current(),HubUmbraEvent.delayNotes(a.delay(now,slot)));
+        v.send(p);
+    }
+
     void tick(int active,boolean open) {
         this.active=active;
         reports(open);
         long now=Util.getMillis();
+        if(opening!=null) {
+            var a=opening.anomaly;
+            if(open) {
+                advance(opening,now,reactor.resonance.remaining(),active);
+                if(a.live(HEART,now) && a.done() && a.age(now)>=HubUmbraEvent.BREAK)broadcastWave(a);
+            } else if(wasOpen && opening.hasCrystals() && a.kind()==EVAC)broadcastWave(a);
+        }
+        wasOpen=open;
         boolean trackChanged=music.tick(now);
         if (visits.isEmpty()) return;
         var plan=reactor.progress();
@@ -384,6 +452,11 @@ final class HubResonanceMining {
                 continue;
             }
             if (v.stats!=null && reactor.clock()%5==0) pulse(p,v,now);
+            if(v.modern && v.stats!=null) {
+                if(v.heart && !v.saving && v.concert!=v.session.anomaly.start())idle(p,v);
+                v.field.tick(p,v.session.anomaly,v.stats.pouch,now,reactor.clock(),v.round!=null);
+                heart(p,v,now);
+            }
             if (trackChanged) music.reset(v.stream);
             else if (reactor.clock()%200==0 && v.round==null) music.sync(p,now);
             if(v.next!=null && !v.saving && (now>=v.until || v.target.distToCenterSqr(p.position())>36
@@ -402,16 +475,28 @@ final class HubResonanceMining {
                 continue;
             }
             Score score=v.round.score();
+            var a=v.session.anomaly;
+            if(v.heart && v.conducted && a.start()==v.concert)a.sing(v.slot,p.getUUID(),score);
             if (!score.success()) {
-                p.displayClientMessage(Component.literal("Попадания "+score.hits()+"/5 · Ещё раз — ЛКМ по жиле"),true);
+                if(!v.heart)p.displayClientMessage(Component.literal("Попадания "+score.hits()+"/5 · Ещё раз — ЛКМ по жиле"),true);
                 idle(p,v);
                 continue;
             }
             v.saving=true;
             v.send(p);
-            var boost=v.session.boost(v.stats,now);
+            var source=a.kind();
+            long trigger=a.start();
+            boolean live=v.modern && a.live(source,now);
+            boolean gold=live && source==GOLD && (v.target.equals(VEINS.get(0)) || a.done());
+            boolean bonus=live && (source==ECLIPSE && score.hits()==5 || source==HEART && a.done());
+            var basic=v.session.boost(v.stats,now);
+            var bag=v.stats.pouch;
+            int drops=bag.spend();
+            var boost=new Boost(basic.combo(),basic.doubleYield() || gold,drops+(bonus?1:0));
+            boolean contributes=live && (gold || source==COLLAPSE);
             if (v.trial!=null) {
                 int amount=v.trial.mine(reactor.resonance.rules(),score,boost);
+                if(contributes)a.stabilize(source,trigger);
                 v.session.balance(p.getUUID(),v.trial.crystals(),now);
                 v.stats.xp+=amount;
                 finish(p,v,score,v.trial.tool(),amount);
@@ -421,9 +506,10 @@ final class HubResonanceMining {
             reactor.resonance.mine(p,score,boost,hit->{
                 v.session.end(v.stats);
                 if (hit!=null) {
+                    if(contributes)a.stabilize(source,trigger);
                     v.session.balance(p.getUUID(),hit.miner().total(),hit.miner().last());
                     v.stats.xp+=hit.amount();
-                }
+                } else bag.bank+=drops;
                 if (visits.get(p)!=v || !world.inside(p)) return;
                 if (hit==null) idle(p,v);
                 else finish(p,v,score,hit.profile(),hit.amount());
@@ -444,13 +530,17 @@ final class HubResonanceMining {
         p.displayClientMessage(Component.literal("Попадания "+score.hits()+"/5 · Точно "+score.perfect()
                 +" · +"+amount+(v.trial==null?" в реактор":" тестовых, без зачёта")+(shards>0?" · Осколки +"+shards:"")).withStyle(ChatFormatting.AQUA),true);
         if (v.tool.canForge() && !previous.canForge()) hint(p);
+        if(v.heart) { idle(p,v);return; }
         var next=next(p,v.target);
         if (next==null) {
             p.sendSystemMessage(Component.literal("Умбра · Доступные жилы закончились"));
             world.leave(p);
             return;
         }
-        if(v.tool.forged() && v.tool.nextXp()>=0 && current(v)) {
+        var a=v.session.anomaly;
+        long now=Util.getMillis();
+        if(v.tool.forged() && v.tool.nextXp()>=0 && current(v) && !a.live(HEART,now)
+                && !(v.modern && a.live(EVAC,now) && a.age(now)>36500)) {
             v.next=next;
             v.until=Util.getMillis()+Beat.TARGET_MS+latency(p.latency);
             v.round=null;
