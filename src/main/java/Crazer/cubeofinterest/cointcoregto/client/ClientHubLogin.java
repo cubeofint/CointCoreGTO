@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @Mod.EventBusSubscriber(modid = CointCoreGTO.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class ClientHubLogin {
     private static final Logger LOGGER = LogManager.getLogger("CointCoreGTO:Hub");
-    private static final AtomicReference<ServerData> EXPECTED = new AtomicReference<>();
+    private static volatile Attempt pending;
     private static final Map<Connection, Boolean> TRAVEL = Collections.synchronizedMap(new WeakHashMap<>());
     private static volatile Properties settings = new Properties();
 
@@ -42,16 +42,54 @@ public final class ClientHubLogin {
         }
     }
 
-    static void expect(ServerData target) {
-        EXPECTED.set(target);
+    // The connector thread attaches the socket, Netty receives refusals, the client thread owns screens.
+    static final class Attempt {
+        final ServerData target;
+        final AtomicReference<Connection> connection = new AtomicReference<>();
+        volatile boolean declined;
+        Screen parent;
+        ConnectScreen screen;
+
+        Attempt(ServerData target) {
+            this.target = target;
+        }
+    }
+
+    static Attempt expect(ServerData target) {
+        return pending = new Attempt(target);
+    }
+
+    static void connect(Screen parent, ServerData target) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.screen instanceof ConnectScreen) return;
+        Attempt attempt = expect(target);
+        attempt.parent = parent;
+        LOGGER.info("GTO login route={}", route(target.ip));
+        ConnectScreen.startConnecting(parent, client, ServerAddress.parseString(target.ip), target, false);
+        if (client.screen instanceof ConnectScreen screen) attempt.screen = screen;
+        else pending = null;
+    }
+
+    static Attempt current(Screen screen) {
+        Attempt attempt = pending;
+        return screen != null && attempt != null && attempt.screen == screen ? attempt : null;
+    }
+
+    static void closed(Screen screen) {
+        if (current(screen) != null) pending = null;
+    }
+
+    public static void serverDeclined(Object listener) {
+        Attempt attempt = pending;
+        Connection link = attempt == null ? null : attempt.connection.get();
+        if (link != null && link.getPacketListener() == listener) attempt.declined = true;
     }
 
     public static boolean openLobby(boolean mirror, Screen parent) {
         String address = lobbyAddress(mirror);
         if (address.isEmpty()) return false;
         ServerData target = new ServerData("COINT GTO Hub", address, false);
-        expect(target);
-        ConnectScreen.startConnecting(parent, Minecraft.getInstance(), ServerAddress.parseString(address), target, false);
+        connect(parent, target);
         return true;
     }
 
@@ -79,7 +117,9 @@ public final class ClientHubLogin {
     }
 
     public static void attach(Connection connection, ServerData target) {
-        if (target != null && (EXPECTED.compareAndSet(target, null) || configuredLobby(target.ip))) {
+        Attempt attempt = pending;
+        boolean expected = attempt != null && attempt.target == target && attempt.connection.compareAndSet(null, connection);
+        if (target != null && (expected || configuredLobby(target.ip))) {
             // Forge can construct the login listener before Netty has attached a channel.
             TRAVEL.put(connection, true);
         }
@@ -92,17 +132,38 @@ public final class ClientHubLogin {
 
     static String transferAddress(String address, ServerData source) {
         String mirror = lobbyAddress(true);
+        if (mirror.isEmpty() || source == null || !ServerAddress.isValidAddress(source.ip)) return address;
+        var current = ServerAddress.parseString(source.ip);
+        if (!ServerAddress.parseString(mirror).getHost().equalsIgnoreCase(current.getHost())
+                || matchesLobby(current, lobbyAddress(false))) return address;
+        String alternate = mirrorFor(address);
+        return alternate.isEmpty() ? address : alternate;
+    }
+
+    // Only the configured primary host has forwarded game ports. Never rewrite a foreign host
+    // or repeat a connection to the relay, even if the two lobby ports differ.
+    static String mirrorFor(String address) {
         String direct = lobbyAddress(false);
-        if (mirror.isEmpty() || direct.isEmpty() || source == null || !ServerAddress.isValidAddress(source.ip)) return address;
-
-        ServerAddress relay = ServerAddress.parseString(mirror);
-        ServerAddress primary = ServerAddress.parseString(direct);
-        ServerAddress target = ServerAddress.parseString(address);
-        if (!relay.getHost().equalsIgnoreCase(ServerAddress.parseString(source.ip).getHost())
-                || !primary.getHost().equalsIgnoreCase(target.getHost())) return address;
+        String mirror = lobbyAddress(true);
+        if (direct.isEmpty() || mirror.isEmpty() || !ServerAddress.isValidAddress(address)) return "";
+        var target = ServerAddress.parseString(address);
+        var primary = ServerAddress.parseString(direct);
+        var relay = ServerAddress.parseString(mirror);
+        if (!primary.getHost().equalsIgnoreCase(target.getHost()) || matchesLobby(target, mirror)) return "";
         if (target.getPort() == primary.getPort()) return mirror;
-
+        if (relay.getHost().equalsIgnoreCase(target.getHost())) return "";
         return com.google.common.net.HostAndPort.fromParts(relay.getHost(), target.getPort()).toString();
+    }
+
+    static String route(String address) {
+        var target = ServerAddress.parseString(address);
+        String direct = lobbyAddress(false);
+        String mirror = lobbyAddress(true);
+        if (matchesLobby(target, direct)) return "direct-hub";
+        if (matchesLobby(target, mirror)) return "mirror-hub";
+        if (!direct.isEmpty() && ServerAddress.parseString(direct).getHost().equalsIgnoreCase(target.getHost())) return "direct-node";
+        if (!mirror.isEmpty() && ServerAddress.parseString(mirror).getHost().equalsIgnoreCase(target.getHost())) return "mirror-node";
+        return "other";
     }
 
     private static String setting(String name) {

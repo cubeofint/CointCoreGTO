@@ -7,7 +7,6 @@ import Crazer.cubeofinterest.cointcoregto.HubRoster;
 import Crazer.cubeofinterest.cointcoregto.HubReactorBuildView;
 import Crazer.cubeofinterest.cointcoregto.HubReactorDispatch.Flights;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
@@ -113,8 +112,7 @@ public final class ClientHub {
         String destination = ClientHubLogin.transferAddress(address, client.getCurrentServer());
         ServerData target = new ServerData(name, destination, false);
         client.level.disconnect();
-        ClientHubLogin.expect(target);
-        ConnectScreen.startConnecting(new TitleScreen(), client, ServerAddress.parseString(destination), target, false);
+        ClientHubLogin.connect(new TitleScreen(), target);
     }
 
     public static Connection connection() {
