@@ -17,7 +17,7 @@ final class ZenithAnimation {
     private static final int IVORY = 0xe5e9e3, EDGE = 0xb1b5b3, STEEL = 0x858b8c, DARK = 0x555a5c;
     private static final int GRAPHITE = 0x35383a, INK = 0x15191b, BRASS = 0xd8b066, FROST = 0xb9edff;
     private static final int[] SPECTRUM = {0x87cdc9, 0xafecdf, 0xf6fbea, 0xefd29a, 0xf6fbea, 0xbfe9ff, 0x8dbad1, 0x96cad2};
-    private static final float GUIDE = 4.42f, PARK = 12.75f, SKY = ZenithFlight.ORBIT + 7;
+    private static final float GUIDE = 4.42f, PARK = 12.75f, DOOR = 15.48f, SKY = ZenithFlight.ORBIT + 7;
     private static final int SEGMENTS = 48;
     private static final float[] X = new float[SEGMENTS + 1], Z = new float[SEGMENTS + 1];
     private static final ZenithAnimation[] ANIMATIONS;
@@ -42,12 +42,8 @@ final class ZenithAnimation {
         rate = tier.ticks() / 600f;
     }
 
-    static void render(Scene s, float elapsed, ZenithTier tier, int loads) {
-        render(s, elapsed, tier, loads, ZenithLightLayer.vertices());
-    }
-
-    static void render(Scene s, float elapsed, ZenithTier tier, int loads, VertexConsumer lights) {
-        ANIMATIONS[tier.ordinal()].render(s.exterior(), elapsed, loads, lights);
+    static void render(Scene s, float elapsed, ZenithTier tier, int loads, VertexConsumer lights, VertexConsumer panels) {
+        ANIMATIONS[tier.ordinal()].render(s.exterior(), elapsed, loads, lights, panels);
     }
 
     static void activation(Scene s, ZenithTier tier, float elapsed) {
@@ -56,14 +52,16 @@ final class ZenithAnimation {
         light.activate(s,elapsed);
     }
 
-    private void render(Scene s, float elapsed, int loads, VertexConsumer lights) {
+    private void render(Scene s, float elapsed, int loads, VertexConsumer lights, VertexConsumer panels) {
         float t = elapsed >= 0 && elapsed < 30 ? elapsed : -1;
         ZenithFlight motion = ZenithFlight.at(t);
-        float lift = motion.cradle(), hook = motion.hook(), grip = motion.grip();
+        // Move the entire loaded suspension together, leaving rails and camera stationary.
+        float compression = suspension(t, rate);
+        float lift = motion.cradle() + compression, hook = motion.hook() + compression, grip = motion.grip();
         int lamp = t < 0 || t >= 23.5f ? tint : t < 7.55f ? BRASS : ice;
         var light = new Light(s.pose().last().pose(), lights);
         light.standby(s, t);
-        guides(s, motion, lamp);
+        guides(s, motion, lamp, t, light);
         crown(s, motion, light);
 
         // A platform on four fixed guides and a separate, cable-borne grabbing head.
@@ -76,30 +74,31 @@ final class ZenithAnimation {
         for (int side : SIDES) {
             s.pose().pushPose();
             if (side == -1) s.pose().mulPose(Axis.YP.rotation(TAU / 2));
-            loader(s, stroke, stock, lamp);
+            loader(s, stroke, stock, lamp, panels);
             if (t >= 0 && t < 1.7f) scan(s, t * (3 / 1.7f), lights);
             if (t < ZenithFlight.UNLOAD && visibility > 0) {
-                cargo(s, PARK - (PARK - 2) * motion.feed(), loaded ? hook : 0, lamp, loaded ? visibility : 1);
+                cargo(s, PARK - (PARK - 2) * motion.feed(), loaded ? hook : 0, lamp, loaded ? visibility : 1, side, panels);
             }
-            if (t > 23) cargo(s, PARK + 5 * (1 - ease(23, 26.8f, t)), 0, tint, 1);
+            if (t > 23) cargo(s, PARK + 5 * (1 - ease(23, 26.8f, t)), 0, tint, 1, side, panels);
             s.pose().popPose();
         }
-        cradle(s, motion, t, lamp);
+        cradle(s, lift, t, lamp, panels);
         if (visibility > 0) {
             s.pose().pushPose();
             s.pose().translate(0, hook, 0);
             var head = visibility == 1 ? s : s.faded(visibility);
-            carriage(head, grip, lamp);
+            carriage(head, grip, lamp, panels);
             float top = 12.16f;
-            if (rank >= 3 && loaded) top = cargoTrain(head, t, loads);
+            if (rank >= 3 && loaded) top = cargoTrain(head, t, loads, panels);
             coupling(head, top, grip, lamp);
+            if (rank >= 2) stabilizers(head, top, power, panels);
             s.pose().popPose();
             tether(s, light, top + hook + 5, motion, t, visibility);
         }
         collar(s, light, 16, 12, 7.4f, t, lift);
         collar(s, light, 37, 10, 8.4f, t, lift);
         collar(s, light, 55, 9, 9.4f, t, lift);
-        if (t > 9.45f && t < 14) steam(s, t - 9.45f);
+        if (t > 9.45f && t < 14) steam(s, light, t - 9.45f);
         if (t >= 7 && t < 26) {
             if (rank != 0) light.upgrades(s, t, lift);
             light.accelerator(t - 7.4f, 16, 12, lift);
@@ -121,11 +120,32 @@ final class ZenithAnimation {
         return ease(start, end, t);
     }
 
-    private void guides(Scene s, ZenithFlight flight, int lamp) {
+    static float suspension(float t, float rate) {
+        float start = t - 9.35f;
+        if (start <= 0 || start >= 2.45f) return 0;
+        float seconds = start * rate;
+        return -.084f * sin(seconds * 22) * (float) Math.exp(-2.6f * seconds) * (1 - ease(.92f, 2.45f, start));
+    }
+
+    private void guides(Scene s, ZenithFlight flight, int lamp, float t, Light light) {
+        float lead = 3 + 64 * ease(7.5f, 10.1f, t);
+        float tail = Math.min(lead, 3 + flight.cradle());
+        float gain = ease(7.5f, 8.15f, t) * (1 - ease(16.6f, 18.1f, t));
+        float handover = ease(9.95f, 10.65f, t);
+        float escort = Math.min(67, flight.cradle() + 11);
         for (int a : SIDES) for (int b : SIDES) {
             float x = GUIDE * a, z = GUIDE * b;
             s.box(x, 35, z, .34f, 64, .34f, DARK);
             s.box(x, 35, z + .17f * b, .11f, 64, .07f, EDGE);
+            if (gain > 0) {
+                if (lead > tail) {
+                    s.box(x, (lead + tail) / 2, z + .224f * b, .14f, lead - tail, .045f, tint, Math.round(255*gain));
+                    light.stripeAt(x, z + .26f*b, .52f, tail, lead, .56f*gain, tint);
+                }
+                // Let the charge reach the crown while a second band picks up the load below.
+                if (handover < 1) light.stripeAt(x, z + .26f*b, .78f, lead, Math.max(3, lead - 7), gain*(1-handover), ice);
+                if (handover > 0) light.stripeAt(x, z + .26f*b, .78f, escort, escort - 7, gain*handover, ice);
+            }
             // Diagonal stays carry the head of each rail back to the crown.
             var pose = s.pose();
             pose.pushPose();
@@ -252,7 +272,7 @@ final class ZenithAnimation {
     }
 
     /** One telescopic ram on each side drives a cassette over the fixed rollers. */
-    private static void loader(Scene s, float stroke, float raised, int lamp) {
+    private static void loader(Scene s, float stroke, float raised, int lamp, VertexConsumer panels) {
         float y = 6.97f + raised * 3.32f;
         float ram = PARK + 2.27f - stroke * (PARK - 2);
         s.box(10.43f, 3.64f, 0, 10.1f, 1.2f, 6.64f, GRAPHITE);
@@ -260,9 +280,21 @@ final class ZenithAnimation {
         for (int sign : SIDES) {
             s.box(10.43f, 4.16f, sign * 3.5f, 10.1f, 1.15f, .61f, STEEL);
             s.box(10.43f, 4.38f, sign * 3.82f, 9.85f, .19f, .09f, lamp);
-            s.box((ram + 15.48f) / 2, y, sign * 1.9f, 15.48f - ram, .63f, .63f, STEEL);
-            s.box((ram + 15.48f) / 2 + (15.48f - ram) * .25f, y, sign * 1.9f,
-                    (15.48f - ram) / 2, .92f, .92f, DARK);
+            float run = DOOR - ram;
+            s.box(ram + run * .5f, y, sign * 1.9f, run, .63f, .63f, STEEL);
+            s.box(ram + run * .75f, y, sign * 1.9f, run * .5f, .92f, .92f, DARK);
+            if (!s.detail()) continue;
+            if (run > 1.2f) {
+                ZenithPanel.CHROME.face(s, panels, sign, ram + run*.25f, y, sign*2.23f, run*.5f, .62f);
+                s.box(ram + run*.5f, y, sign*1.9f, .29f, 1.04f, 1.04f, BRASS);
+            }
+            for (int j=0; j<3; j++)
+                ZenithPanel.GRILLE.face(s, panels, sign, 7.13f + 3.28f*j, 3.41f, sign*3.35f, 3.19f, .78f);
+            for (int j=0; j<6; j++) {
+                float x = 6.35f + j * 1.52f;
+                s.box(x, 4.35f, sign*3.865f, 1.29f, .28f, .06f, INK);
+                s.box(x, 4.35f, sign*3.91f, 1.14f, .13f, .06f, stroke > (5-j)*.16f ? FROST : lamp);
+            }
         }
         if (s.detail()) for (int i = 0; i < 12; i++)
             s.box(5.8f + i * .84f, 4.61f, 0, .51f, .33f, 6.23f, i % 3 == 0 ? BRASS : STEEL);
@@ -293,46 +325,60 @@ final class ZenithAnimation {
         light.vertex(x + .85f, 9.32f, -3.65f, tint, 0);
     }
 
-    private void cargo(Scene s, float x, float lift, int lamp, float visibility) {
+    private void cargo(Scene s, float x, float lift, int lamp, float visibility, int bay, VertexConsumer panels) {
         if (visibility < 1) s = s.faded(visibility);
         float y = lift + 7;
         cargoBox(s, x, y, 0, 3.7f, 4.16f, 6.38f, GRAPHITE);
+        boolean near = s.detail() && visibility == 1;
+        if (near) ZenithPanel.RIBS.roof(s, panels, x, y+2.2f, 0, 3.6f, 6.54f, DOOR);
         for (int side : SIDES) {
             cargoBox(s, x, y + side * 2.03f, 0, 3.92f, .3f, 6.98f, STEEL);
             cargoBox(s, x, y, side * 1.7f, 3.88f, 3.96f, .29f, DARK);
             cargoBox(s, x, y, side * 3.24f, 3.77f, 3.83f, .21f, DARK);
-            // Repeat the broken white frame of the hub's freight containers.
-            cargoBox(s, x, y, side * 3.38f, 2.12f, 2.13f, .14f, INK);
-            cargoBox(s, x, y, side * 3.47f, .73f, .27f, .11f, lamp);
+            if (near) {
+                if (x + side*1.87f < DOOR)
+                    ZenithPanel.RIBS.side(s, panels, side, x + side*1.87f, y, 0, 6.29f, 3.68f);
+                var plate = bay < 0 ? ZenithPanel.LEFT : ZenithPanel.RIGHT;
+                plate.clipped(s, panels, side, x, y, side*3.382f, 3.04f, 3.1f, DOOR);
+            } else {
+                cargoBox(s, x, y, side * 3.38f, 2.48f, 2.33f, .14f, INK);
+                cargoBox(s, x, y, side * 3.47f, 1.34f, .27f, .11f, lamp);
+            }
             for (int end : SIDES) {
                 cargoBox(s, x + end * 1.71f, y, side * 3.29f, .37f, 3.99f, .41f, EDGE);
-                cargoBox(s, x, y + end * .71f, side * 3.47f, .91f, .23f, .1f, IVORY);
-                if (!s.detail()) continue;
-                cargoBox(s, x + end * .71f, y, side * 3.47f, .23f, 1.11f, .1f, IVORY);
-                cargoBox(s, x + end * 1.28f, y, side * 3.35f, .14f, 3.68f, .15f, GRAPHITE);
-                cargoBox(s, x + end * 1.71f, y - 1.49f, side * 3.5f, .24f, .31f, .09f, lamp);
-                cargoBox(s, x + end * 1.71f, y + 1.57f, side * 3.5f, .38f, .42f, .12f, INK);
-                cargoBox(s, x, y + end * 1.51f, side * 3.37f, 2.07f, .19f, .12f, BRASS);
+                cargoBox(s, x, y + end * 1.69f, side * 3.39f, 2.92f, .23f, .16f, INK);
+                cargoBox(s, x, y + end * 1.69f, side * 3.5f, 2.19f, .11f, .1f, lamp);
+                if (!near) continue;
+                float post = x + end*1.71f;
+                cargoBox(s, post, y, side*3.51f, .18f, 2.82f, .1f, DARK);
+                cargoBox(s, post, y - 1.54f, side*3.5f, .4f, .46f, .13f, BRASS);
+                cargoBox(s, post, y + 1.57f, side*3.5f, .4f, .46f, .12f, INK);
+                cargoBox(s, post, y + 1.57f, side*3.58f, .21f, .21f, .07f, lamp);
             }
         }
     }
 
     // Clip the fresh cassette against the portal face instead of scaling or spawning it in view.
     private static void cargoBox(Scene s, float x, float y, float z, float w, float h, float d, int tint) {
-        float left = x - w / 2, right = Math.min(15.48f, x + w / 2);
+        float left = x - w / 2, right = Math.min(DOOR, x + w / 2);
         if (right > left) s.box((left + right) / 2, y, z, right - left, h, d, tint);
     }
 
-    private void cradle(Scene s, ZenithFlight flight, float t, int lamp) {
+    private void cradle(Scene s, float lift, float t, int lamp, VertexConsumer panels) {
         var pose = s.pose();
         pose.pushPose();
-        pose.translate(0, flight.cradle(), 0);
+        pose.translate(0, lift, 0);
         s.box(0, 3.58f, 0, 7.72f, .98f, 7.68f, GRAPHITE);
         s.box(0, 4.12f, 0, 9.17f, .81f, 9.04f, INK);
         s.box(0, 4.61f, 0, 8.67f, .38f, 8.32f, EDGE);
         float unlock = ease(17.4f, 18.18f, t) - ease(26, 28.5f, t);
         for (int a : SIDES) {
             s.box(0, 4.12f, a * 4.54f, 7.58f, .31f, .14f, lamp);
+            if (s.detail()) {
+                ZenithPanel.GRILLE.face(s, panels, a, 0, 3.59f, a*3.88f, 6.2f, .84f);
+                for (int b : SIDES)
+                    ZenithPanel.STRIPES.face(s, panels, a, b*2.76f, 4.11f, a*4.64f, 1.56f, .49f);
+            }
             for (int b : SIDES) {
                 float x = a * GUIDE, z = b * GUIDE;
                 s.box(x, 4, z, 1.53f, 1.63f, 1.53f, STEEL);
@@ -344,22 +390,33 @@ final class ZenithAnimation {
         pose.popPose();
     }
 
-    private void carriage(Scene s, float clamps, int lamp) {
+    private void carriage(Scene s, float clamps, int lamp, VertexConsumer panels) {
+        boolean near = s.detail() && s.opacity() == 1;
+        // The shoes must clear the lid before the last part of the stroke pulls them in.
+        float extend = ease(0, .66f, clamps), lock = ease(.58f, 1, clamps);
         s.box(0, 10.77f, 0, 9.22f, .73f, 9.11f, GRAPHITE);
         s.box(0, 11.25f, 0, 7.71f, .3f, 7.71f, IVORY);
         s.box(0, 11.66f, 0, 5.94f, .52f, 5.94f, DARK);
         s.box(0, 12.02f, 0, 3.24f, .27f, 3.24f, lamp);
         for (int a : SIDES) {
             // Compress the hydraulic clamp against each pallet before lift-off.
-            float y = 10.08f - .62f * clamps;
+            float y = 10.08f - .62f * extend;
             s.box(a * 2, y + .45f, 0, 1.13f, .9f, 4.94f, STEEL);
             s.box(a * 2, y, 0, 3.52f, .55f, 6.74f, INK);
             s.box(a * 2, y, 0, 2.67f, .24f, 6.85f, clamps >= 1 ? tint : BRASS);
-            s.box(0, 10.74f, a * 4.57f, 6.69f, .35f, .12f, IVORY);
+            s.box(0, 10.74f, a * 4.57f, 6.69f, .35f, .12f, INK);
+            if (near) {
+                s.box(0, 10.83f, a*4.64f, 3.78f, 1.24f, .24f, DARK);
+                ZenithPanel.PLATE.face(s, panels, a, 0, 10.83f, a*4.78f, 3.69f, 1.17f);
+                ZenithPanel.GRILLE.side(s, panels, a, a*4.63f, 10.79f, 0, 6.89f, .69f);
+                for (int sign : SIDES) for (int j=0; j<4; j++)
+                    s.box(sign*(2.15f+.41f*j), 10.74f, a*4.68f, .29f, .21f, .09f,
+                            clamps >= (4-j)*.25f ? lamp : clamps > 0 ? BRASS : DARK);
+            } else s.box(0, 10.74f, a * 4.65f, 6.33f, .24f, .09f, IVORY);
             for (int b : SIDES) {
                 // The locking shoes telescope over the steel corner fittings, then close inwards.
-                float depth = .57f + 1.68f * clamps;
-                float jaw = (4.11f - .37f * clamps) * b;
+                float depth = .57f + 1.68f * extend;
+                float jaw = (4.11f - .37f * lock) * b;
                 s.box(a * 3.65f, y, b * 3.61f, .53f, .47f, 1.48f, STEEL);
                 s.box(a * 3.65f, y - depth * .5f, jaw, .42f, depth, .4f, GRAPHITE);
                 s.box(a * 3.65f, y - depth, jaw, .6f, .46f, .43f, EDGE);
@@ -367,21 +424,25 @@ final class ZenithAnimation {
                 float x = a * GUIDE, z = b * GUIDE;
                 s.box(x, 8.14f, z, .81f, 6.65f, .81f, DARK);
                 s.box(x, 7.35f, z, .94f, 4.7f, .94f, IVORY);
-                s.box(x, 7.35f, z + b * .48f, .45f, 4.31f, .15f, GRAPHITE);
-                s.box(x, 7.35f, z + b * .57f, .18f, 3.94f, .08f, lamp);
-                restraint(s, a, b, clamps, lamp);
+                if (near) {
+                    ZenithPanel.POST.face(s, panels, b, x, 7.36f, z + b*.49f, .95f, 4.69f);
+                    ZenithPanel.POST.side(s, panels, a, x + a*.49f, 7.36f, z, .95f, 4.69f);
+                    s.box(x + a*.49f, 7.36f, z+b*.46f, .11f, 4.57f, .14f, lamp);
+                    ZenithPanel.CHROME.face(s, panels, b, a*3.65f, y-depth*.5f, jaw+b*.22f, .34f, depth);
+                } else s.box(x, 7.35f, z + b * .51f, .22f, 3.94f, .08f, lamp);
+                restraint(s, a, b, clamps, lamp, panels, near);
                 s.box(x, 10.58f, z, 1.45f, 1.69f, 1.45f, STEEL);
                 s.box(x, 10.58f, z, 1.52f, .78f, 1.52f, INK);
                 s.box(x, 10.58f, z, 1.56f, .33f, 1.56f, lamp);
                 // Retractable toes close underneath the outer corners of the cassette.
-                s.box(a * 3.52f, 4.91f, b * (4.11f - .8f * clamps), .86f, .21f, 1.12f, STEEL);
+                s.box(a * 3.52f, 4.91f, b * (4.11f - .8f * lock), .86f, .21f, 1.12f, STEEL);
             }
         }
     }
 
     // The lower clevis rides along the sill while the cylinder pivots on the corner post.
     // Both stay outside the pallet track, leaving the central inspection marks visible.
-    private static void restraint(Scene s, int side, int face, float clamps, int lamp) {
+    private static void restraint(Scene s, int side, int face, float clamps, int lamp, VertexConsumer panels, boolean near) {
         float run = .83f + 2.15f * clamps, drop = 3.74f;
         float length = (float) Math.hypot(run, drop);
         float x = side * 3.99f, y = 8.29f, z = face * 4.46f;
@@ -391,18 +452,53 @@ final class ZenithAnimation {
         pose.mulPose(Axis.ZP.rotation(-side * (float) Math.atan2(run, drop)));
         s.box(0, -length * .5f, 0, .28f, length, .32f, EDGE);
         s.box(0, -1.16f, 0, .53f, 2.32f, .54f, GRAPHITE);
-        if (s.detail()) {
+        if (near) {
             s.box(0, -1.12f, .28f * face, .17f, 1.49f, .05f, IVORY);
             s.box(0, -2.13f, 0, .6f, .22f, .6f, BRASS);
+            s.box(0, -2.34f, 0, .43f, .21f, .43f, INK);
+            ZenithPanel.CHROME.face(s,panels,face,0,-length*.5f,.18f*face,.29f,length);
         }
         pose.popPose();
         s.box(x - side * run, y - drop, z, .86f, .61f, .63f, DARK);
-        if (s.detail()) s.box(x - side * run, y - drop, z + .33f * face, .56f, .16f, .06f, lamp);
+        if (near) {
+            s.box(x,y,z,.74f,.74f,.97f,GRAPHITE);
+            ZenithPanel.BEARING.face(s, panels, face, x, y, z + .5f*face, .71f, .71f);
+            ZenithPanel.BEARING.face(s, panels, face, x-side*run, y-drop, z+.33f*face, .57f, .57f);
+            s.box(x-side*run, y-drop, z + .36f*face, .15f, .15f, .07f, lamp);
+        }
+    }
+
+    // A folding guide shoe on each face of the suspension. Even the twin MAX fins
+    // stay inside the 7.76 block throat when all decks are raised.
+    private void stabilizers(Scene s, float top, float power, VertexConsumer panels) {
+        float length = 1.86f + rank * .28f;
+        var pose = s.pose();
+        for (int i=0; i<4; i++) {
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotation(i * TAU / 4));
+            pose.translate(3.21f, top - .38f, 0);
+            s.box(0, 0, 0, 1.27f, .85f, 2.4f, INK);
+            pose.mulPose(Axis.ZP.rotation(1.48f - power * .91f));
+            s.box(length*.5f, 0, 0, length, .52f, 1.18f, DARK);
+            s.box(length*.42f, .19f, 0, length*.72f, .32f, 1.34f, IVORY);
+            s.box(length-.23f, 0, 0, .52f, .73f, 1.31f, GRAPHITE);
+            s.box(length, 0, 0, .15f, .48f, 1.13f, ice);
+            for (int b : SIDES) {
+                float span = .49f + .44f * power;
+                if (rank >= 5) s.box(length*.51f, 0, b*span, length*.92f, .36f, .33f, EDGE);
+                if (rank == 8) s.box(length*.58f, .06f, b*(span+.16f), length*.77f, .18f, .12f, SPECTRUM[2*i+(b+1)/2]);
+                if (s.detail() && s.opacity() == 1) {
+                    ZenithPanel.BEARING.face(s, panels, b, 0, 0, 1.22f*b, .76f, .76f);
+                    s.box(length*.75f, .34f, b*.46f, length*.21f, .14f, .17f, tint);
+                }
+            }
+            pose.popPose();
+        }
     }
 
     // Each telescoping upper deck carries up to four lines from this flight's manifest.
     // The main pair of cassettes share the first line. UIV+ also has a retracting top plate.
-    private float cargoTrain(Scene s, float t, int loads) {
+    private float cargoTrain(Scene s, float t, int loads, VertexConsumer panels) {
         float base = 12.16f;
         int decks = Math.max(rank >= 5 ? 1 : 0, (loads + 2) / 4);
         for (int deck = 0; deck < decks; deck++) {
@@ -423,7 +519,13 @@ final class ZenithAnimation {
                 s.box(x, y, 0, 1.82f, 4.32f * rise, 7.48f, INK);
                 s.box(x, y, 0, 1.53f, 3.78f * rise, 7.74f, IVORY);
                 s.box(x, y, 0, 1.2f, 3.24f * rise, 7.92f, DARK);
-                s.box(x, y, 0, .62f, 2.74f * rise, 8.1f, stripe);
+                if (s.detail() && s.opacity() == 1) {
+                    for (int face : SIDES) {
+                        ZenithPanel.POST.face(s, panels, face, x, y, face*3.99f, 1.47f, 3.59f*rise);
+                        s.box(x, y-1.66f*rise, face*4.02f, 1.13f, .21f*rise, .13f, stripe);
+                        s.box(x, y+1.66f*rise, face*4.02f, 1.13f, .21f*rise, .13f, stripe);
+                    }
+                } else s.box(x, y, 0, .62f, 2.74f * rise, 8.1f, stripe);
             }
             base = top;
         }
@@ -468,16 +570,24 @@ final class ZenithAnimation {
         pose.popPose();
     }
 
-    private void steam(Scene s, float seconds) {
-        int count = s.detail() ? 64 : 28;
+    private void steam(Scene s, Light fx, float seconds) {
+        float burst = ease(0, .28f, seconds) * (1 - ease(.51f, 1.81f, seconds));
+        if (burst > 0) for (int a : SIDES) for (int b : SIDES) {
+            float x = 3.4f*a, z = 4.87f*b;
+            fx.stripeAt(x, z, .74f, 3.58f, 5.92f, .83f*burst, ice);
+            fx.stripeAt(x, z, .26f, 3.49f, 5.31f, burst, FROST);
+        }
+        int count = s.detail() ? 80 : 24;
         for (int i = 0; i < count; i++) {
             float age = (seconds - (i * 13 % 61) * .044f) / 1.8f;
             if (age <= 0 || age >= 1) continue;
             float a = i * 2.4f, size = .22f + 1.45f * age;
-            float x = ((i & 1) == 0 ? 1 : -1) * (3.4f + 1.6f * age) + .66f * sin(a);
-            float z = ((i & 2) == 0 ? 1 : -1) * (4.87f + age) + .56f * cos(a);
-            s.box(x, 3.81f + age * (3.9f + 1.81f * cos(3 * a)), z, size, size, size, ice,
-                    (int) (121 * (1 - age)));
+            float x = ((i & 1) == 0 ? 1 : -1) * (3.4f + 2.6f * age) + .66f * sin(a);
+            float z = ((i & 2) == 0 ? 1 : -1) * (4.87f + 3.5f * age) + .56f * cos(a);
+            float y = 3.71f + age * (3.32f + 1.61f * cos(3 * a));
+            float opacity = 76 * (1-age) * (1-age);
+            s.box(x, y, z, size, size*.79f, size, FROST, (int)opacity);
+            if (s.detail()) s.box(x, y, z, size*1.52f, size*1.25f, size*1.52f, ice, (int)(opacity*.36f));
         }
     }
 

@@ -17,6 +17,7 @@ import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 
 import java.util.Collections;
 import java.util.Set;
@@ -26,8 +27,9 @@ import java.util.WeakHashMap;
 @Mod.EventBusSubscriber(modid = "cointcoregto", value = Dist.CLIENT)
 public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
     private static final ResourceLocation PIXEL = new ResourceLocation("cointcoregto", "textures/block/workshop/pixel.png");
+    private static final ResourceLocation FREIGHT = new ResourceLocation("cointcoregto", "textures/block/workshop/zenith_freight.png");
     private static final Set<ProjectWorks.Controller> LOADED = Collections.newSetFromMap(new WeakHashMap<>());
-    private static MultiBufferSource.BufferSource solids, effects;
+    private static MultiBufferSource.BufferSource solids, effects, panels;
 
     public ProjectWorksRenderer(ProjectWorks works) {
         super(new ResourceLocation("cointcoregto", "block/workshop/" + works.id),
@@ -65,12 +67,15 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
             drawChamber(machine, event.getPoseStack(), time, pos.getX()+.5-eye.x, pos.getY()-eye.y, pos.getZ()+.5-eye.z);
         }
         if (!ZenithVisuals.isEmpty()) {
+            if (panels == null) panels = MultiBufferSource.immediate(new BufferBuilder(32768));
             ZenithVisuals.render(event, time, solids.getBuffer(RenderType.entityCutout(PIXEL)),
-                    effects.getBuffer(RenderType.entityTranslucentEmissive(PIXEL)));
+                    effects.getBuffer(RenderType.entityTranslucentEmissive(PIXEL)),
+                    panels.getBuffer(RenderType.entityCutout(FREIGHT)));
         }
         // The large conveyor, pistons and trim need a depth pass. Sorting their faces by
         // distance like translucent particles hides parts of the belt and warning stripes.
         solids.endBatch();
+        if (panels != null) panels.endBatch();
         effects.endBatch();
         if (!ZenithVisuals.isEmpty()) ZenithLightLayer.finish();
     }
@@ -116,7 +121,12 @@ public final class ProjectWorksRenderer extends WorkableCasingMachineRenderer {
         Scene(PoseStack pose, VertexConsumer solid, VertexConsumer buffer, boolean active, float t, boolean detail) {
             this(pose, solid, buffer, active, t, detail, 1, false);
         }
-        Scene exterior() { return new Scene(pose, solid, buffer, active, t, detail, opacity, true); }
+        Scene exterior() {
+            // Edited lifts may scale the shaft and cabin independently. In that case
+            // transposing the rotation no longer gives a local camera position.
+            if ((pose.last().pose().properties() & Matrix4fc.PROPERTY_ORTHONORMAL) == 0) return this;
+            return new Scene(pose, solid, buffer, active, t, detail, opacity, true);
+        }
         Scene faded(float opacity) { return new Scene(pose, solid, buffer, active, t, detail, opacity, exteriorOnly); }
         static final int STEEL=0x7894b0, DARK=0x273b58, EDGE=0xb6d5e8, INK=0x0d182d;
         static final float TAU=(float)(2*Math.PI);

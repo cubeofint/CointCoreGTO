@@ -67,7 +67,7 @@ public final class ZenithVisuals {
     static void track(ZenithMachine machine) { LOADED.put(machine, new ZenithVisuals()); }
     static void untrack(ZenithMachine machine) { LOADED.remove(machine); }
 
-    static void render(RenderLevelStageEvent event, float time, VertexConsumer solid, VertexConsumer glow) {
+    static void render(RenderLevelStageEvent event, float time, VertexConsumer solid, VertexConsumer glow, VertexConsumer panels) {
         var eye=event.getCamera().getPosition();
         var level=Minecraft.getInstance().level;
         var pose=event.getPoseStack();
@@ -88,8 +88,12 @@ public final class ZenithVisuals {
                 pose.translate(center.getX()+fx.centerX-eye.x,center.getY()-eye.y,center.getZ()+fx.centerZ-eye.z);
                 pose.mulPose(Axis.YP.rotationDegrees(-fx.facing.toYRot()));
                 if (fx.radiusScale!=1 || fx.heightScale!=1) pose.scale(fx.radiusScale,fx.heightScale,fx.radiusScale);
-                var scene=new ProjectWorksRenderer.Scene(pose,solid,glow,fx.age>=0,time,distance<70*70);
-                ZenithAnimation.render(scene,seconds,fx.tier,fx.loads);
+                // Looking down on the moving carriage from a catwalk is also a close-up.
+                double dx = center.getX()+fx.centerX-eye.x, dz = center.getZ()+fx.centerZ-eye.z;
+                double dy = Math.max(0, Math.abs(center.getY()+35*fx.heightScale-eye.y)-35*fx.heightScale);
+                boolean detail = dx*dx+dy*dy+dz*dz < 56*56;
+                var scene=new ProjectWorksRenderer.Scene(pose,solid,glow,fx.age>=0,time,detail);
+                ZenithAnimation.render(scene,seconds,fx.tier,fx.loads,ZenithLightLayer.vertices(),panels);
                 if (fx.activation.tier()!=null)
                     ZenithAnimation.activation(scene,fx.activation.tier(),(fx.activation.age()+event.getPartialTick())/20f);
             } finally { pose.popPose(); }
