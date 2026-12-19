@@ -270,6 +270,7 @@ tasks.register('hubJar', com.github.jengelman.gradle.plugins.shadow.tasks.Shadow
                 'Crazer/cubeofinterest/cointcoregto/worldtravel/WorldTravelNetwork*.class',
                 'Crazer/cubeofinterest/cointcoregto/worldtravel/client/**',
                 'Crazer/cubeofinterest/cointcoregto/cards/**',
+                'Crazer/cubeofinterest/cointcoregto/invview/**',
                 'assets/cointcoregto/**/card_table.*',
                 'assets/cointcoregto/**/orbit_*',
                 'data/cointcoregto/loot_tables/blocks/orbit_*.json',

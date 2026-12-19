@@ -21,9 +21,8 @@ public final class InvViewCommands {
         event.getDispatcher().register(
                 Commands.literal("inv")
                         .then(Commands.literal("view")
-                                .requires(source -> source.hasPermission(2)
-                                        || source.getEntity() instanceof ServerPlayer player
-                                        && CointCoreGTO.hasPermissionNode(player, InvViewService.VIEW_PERMISSION))
+                                .requires(source -> source.getEntity() instanceof ServerPlayer player
+                                        && InvViewService.canView(player))
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((context, builder) -> {
                                             UUID viewerId = context.getSource().getEntity() instanceof ServerPlayer player

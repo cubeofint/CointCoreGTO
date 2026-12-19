@@ -90,7 +90,7 @@ final class HubPrivateChat {
         monitor.refresh();
     }
 
-    private List<Contact> current() {
+    List<Contact> current() {
         return System.nanoTime() - refreshed < TimeUnit.SECONDS.toNanos(20) ? contacts : List.of();
     }
 

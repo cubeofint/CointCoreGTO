@@ -17,6 +17,7 @@ final class HubChat {
     private final String prefix;
     private final HubChatRelay relay;
     private final HubPrivateChat privateChat;
+    final HubInvView inventoryView;
 
     // The lightweight jar has no CointCoreGTO class. Each entry point supplies its own renderer.
     static void bind(BiConsumer<MinecraftServer, HubChatRelay.Message> handler) {
@@ -49,6 +50,7 @@ final class HubChat {
                 failure -> LOGGER.warn("Hub chat unavailable on {}, retrying ({})",
                         settings.node(), failure.getClass().getSimpleName()));
         privateChat = new HubPrivateChat(server, settings, relay);
+        inventoryView = new HubInvView(server, settings, relay, privateChat);
     }
 
     static String label(HubConfig.Settings settings, String node) {
@@ -57,7 +59,12 @@ final class HubChat {
     }
 
     private void receiveDirect(HubChatRelay.Direct message) {
-        if (current == this) privateChat.receive(message);
+        if (current != this) return;
+        if (message.kind() == HubChatRelay.Kind.INV_REQUEST || message.kind() == HubChatRelay.Kind.INV_RESULT) {
+            inventoryView.receive(message);
+        } else {
+            privateChat.receive(message);
+        }
     }
 
     static HubChat forServer(MinecraftServer server) {

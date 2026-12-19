@@ -536,6 +536,7 @@ public class CointCoreGTO {
         Crazer.cubeofinterest.cointcoregto.recipe.GtoEarlyRecipeBootstrap.installGtoCorePreCommonSetupHook();
         HubChat.bind(CointCoreGTO::receiveHubChat);
         HubPrivateChat.bind(new GamePrivateChat());
+        KeepInventoryByPermission.registerCurios();
 
         IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
 

@@ -474,6 +474,7 @@
   "gui.cointcoregto.inventory_view.no_curios": "No Curios slots found",
   "gui.cointcoregto.inventory_view.own_inventory": "Your inventory",
   "gui.cointcoregto.inventory_view.read_only": "View only",
+  "gui.cointcoregto.inventory_view.snapshot": "Snapshot · view only",
   "gui.cointcoregto.landing.chapter": "in the “Let's Go” chapter.",
   "gui.cointcoregto.landing.denied": "You cannot land on this planet.",
   "gui.cointcoregto.landing.quest": "Complete the quest that unlocks this warp",

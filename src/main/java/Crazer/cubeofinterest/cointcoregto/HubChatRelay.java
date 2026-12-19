@@ -33,7 +33,7 @@ final class HubChatRelay implements AutoCloseable {
             return channel == Channel.ERA ? "§6[G] " + plain : plain;
         }
     }
-    enum Kind { TEXT, DELIVERED, UNAVAILABLE, LOG_SETTINGS, LOG_LOCAL, LOG_PM }
+    enum Kind { TEXT, DELIVERED, UNAVAILABLE, LOG_SETTINGS, LOG_LOCAL, LOG_PM, INV_REQUEST, INV_RESULT }
     record Direct(UUID id, String from, String to, UUID sender, UUID target, String name, String body, Kind kind) {
         Direct receipt(boolean delivered) {
             return new Direct(id, to, from, target, sender, "", "", delivered ? Kind.DELIVERED : Kind.UNAVAILABLE);
@@ -93,7 +93,8 @@ final class HubChatRelay implements AutoCloseable {
         // A busy log channel must leave room for conversations and delivery receipts.
         if (direct.target().equals(HubChatMonitor.INBOX) && queue.remainingCapacity() <= 32) return false;
         if (closed || !ready || !node.equals(direct.from()) || !peers.contains(direct.to())
-                || direct.target().equals(direct.sender()) || direct.body().length() > 8192
+                || direct.target().equals(direct.sender())
+                || direct.body().length() > (direct.kind() == Kind.INV_RESULT ? HubInvViewNetwork.MAX_ENCODED : 8192)
                 || direct.name().length() > 64 || (direct.kind() == Kind.TEXT
                 && (direct.body().isBlank() || direct.name().isBlank()))) return false;
         return queue.offer(new Pending(direct.id(), System.nanoTime(), null, direct));

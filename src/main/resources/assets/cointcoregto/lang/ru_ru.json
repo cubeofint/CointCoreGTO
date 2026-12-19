@@ -474,6 +474,7 @@
   "gui.cointcoregto.inventory_view.no_curios": "Curios-слоты не найдены",
   "gui.cointcoregto.inventory_view.own_inventory": "Ваш инвентарь",
   "gui.cointcoregto.inventory_view.read_only": "Только просмотр",
+  "gui.cointcoregto.inventory_view.snapshot": "Снимок · только просмотр",
   "gui.cointcoregto.landing.chapter": "на открытие варпа в ветке «Поехали».",
   "gui.cointcoregto.landing.denied": "Вы не можете приземлиться на данную планету.",
   "gui.cointcoregto.landing.quest": "Вы не выполнили необходимый квест",

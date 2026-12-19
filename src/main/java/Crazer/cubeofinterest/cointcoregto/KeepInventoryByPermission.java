@@ -3,12 +3,17 @@ package Crazer.cubeofinterest.cointcoregto;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
 import net.minecraftforge.event.entity.living.LivingExperienceDropEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
+import top.theillusivec4.curios.api.event.DropRulesEvent;
+import top.theillusivec4.curios.api.type.capability.ICurio;
 
 import java.util.Map;
 import java.util.UUID;
@@ -24,6 +29,24 @@ public final class KeepInventoryByPermission {
     private static final Map<UUID, Integer> SAVED_TOTAL_XP = new ConcurrentHashMap<>();
 
     private KeepInventoryByPermission() {
+    }
+
+    static void registerCurios() {
+        if (ModList.get().isLoaded("curios")) CuriosSupport.register();
+    }
+
+    private static final class CuriosSupport {
+        static void register() {
+            MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, DropRulesEvent.class,
+                    CuriosSupport::keepCurios);
+        }
+
+        private static void keepCurios(DropRulesEvent event) {
+            if (event.getEntity() instanceof ServerPlayer player && hasKeepInventory(player)) {
+                // Curios copies these slots on respawn. Keep them out of the death drops we clear.
+                event.addOverride(stack -> true, ICurio.DropRule.ALWAYS_KEEP);
+            }
+        }
     }
 
     @SubscribeEvent

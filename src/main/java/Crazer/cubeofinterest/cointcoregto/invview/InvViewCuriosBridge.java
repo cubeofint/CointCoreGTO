@@ -12,14 +12,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-final class InvViewCuriosBridge {
-    record SlotRef(IItemHandler handler, int index, String label) {
+public final class InvViewCuriosBridge {
+    public record SlotRef(IItemHandler handler, int index, String label) {
     }
 
     private InvViewCuriosBridge() {
     }
 
-    static List<SlotRef> collect(ServerPlayer player) {
+    public static List<SlotRef> collect(ServerPlayer player) {
         List<SlotRef> result = new ArrayList<>();
         try {
             Class<?> apiClass = Class.forName("top.theillusivec4.curios.api.CuriosApi");

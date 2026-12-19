@@ -1,6 +1,8 @@
 package Crazer.cubeofinterest.cointcoregto;
 
 import Crazer.cubeofinterest.cointcoregto.cards.CardTableRegistry;
+import Crazer.cubeofinterest.cointcoregto.invview.InvViewNetwork;
+import Crazer.cubeofinterest.cointcoregto.invview.InvViewRegistry;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
@@ -28,6 +30,8 @@ public final class CointHubBootstrap {
             throw new IllegalStateException("Install CointCoreGTO Hub on a dedicated lobby server");
         }
         CardTableRegistry.register(FMLJavaModLoadingContext.get().getModEventBus());
+        InvViewRegistry.register(FMLJavaModLoadingContext.get().getModEventBus());
+        InvViewNetwork.register();
         HubResonanceTool.register(FMLJavaModLoadingContext.get().getModEventBus());
         HubOrbitDecor.register(FMLJavaModLoadingContext.get().getModEventBus());
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, HubConfig.SPEC, HubConfig.FILE);

@@ -29,23 +29,22 @@ public final class InvViewScreen extends AbstractContainerScreen<InvViewMenu> {
         imageHeight = menu.showsViewerInventory() ? 226 : 144;
         super.init();
 
-        mainButton = addRenderableWidget(Button.builder(label("inventory_view.main"), button -> switchMode(InvViewMode.MAIN, 0))
-                .bounds(leftPos + 8, topPos + 20, 68, 20)
-                .build());
-        enderButton = addRenderableWidget(Button.builder(label("inventory_view.ender"), button -> switchMode(InvViewMode.ENDER, 0))
-                .bounds(leftPos + 78, topPos + 20, 58, 20)
-                .build());
-        curiosButton = addRenderableWidget(Button.builder(Component.literal("Curios"), button -> switchMode(InvViewMode.CURIOS, 0))
-                .bounds(leftPos + 138, topPos + 20, 54, 20)
-                .build());
+        mainButton = addRenderableWidget(InvViewStyle.button(leftPos + 8, topPos + 21, 68, 18,
+                label("inventory_view.main"), button -> switchMode(InvViewMode.MAIN, 0)));
+        enderButton = addRenderableWidget(InvViewStyle.button(leftPos + 78, topPos + 21, 64, 18,
+                label("inventory_view.ender"), button -> switchMode(InvViewMode.ENDER, 0)));
+        curiosButton = addRenderableWidget(InvViewStyle.button(leftPos + 144, topPos + 21, 68, 18,
+                Component.literal("Curios"), button -> switchMode(InvViewMode.CURIOS, 0)));
 
         if (menu.mode() == InvViewMode.CURIOS && menu.pageCount() > 1) {
-            previousButton = addRenderableWidget(Button.builder(Component.literal("<"), button -> changePage(-1))
-                    .bounds(leftPos + 174, topPos + 2, 18, 16)
-                    .build());
-            nextButton = addRenderableWidget(Button.builder(Component.literal(">"), button -> changePage(1))
-                    .bounds(leftPos + 194, topPos + 2, 18, 16)
-                    .build());
+            previousButton = addRenderableWidget(InvViewStyle.button(leftPos + 174, topPos + 2, 18, 16,
+                    Component.literal("<"), button -> changePage(-1)));
+            nextButton = addRenderableWidget(InvViewStyle.button(leftPos + 194, topPos + 2, 18, 16,
+                    Component.literal(">"), button -> changePage(1)));
+        }
+        if (menu.mode() != InvViewMode.CURIOS || menu.pageCount() <= 1) {
+            previousButton = null;
+            nextButton = null;
         }
         updateButtons();
     }
@@ -94,18 +93,10 @@ public final class InvViewScreen extends AbstractContainerScreen<InvViewMenu> {
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + imageHeight, 0xEE10151F);
-        graphics.fill(leftPos, topPos, leftPos + imageWidth, topPos + 2, 0xFF6DC8FF);
-        graphics.fill(leftPos + 7, topPos + 43, leftPos + 213, topPos + 140, 0xFF171F2C);
-        if (menu.showsViewerInventory()) {
-            graphics.fill(leftPos + 7, topPos + 140, leftPos + 175, topPos + 223, 0xFF151C28);
-        }
+        InvViewStyle.panel(graphics, leftPos, topPos, imageWidth, imageHeight);
 
         for (Slot slot : menu.slots) {
-            int x = leftPos + slot.x - 1;
-            int y = topPos + slot.y - 1;
-            graphics.fill(x, y, x + 18, y + 18, 0xFF5A6472);
-            graphics.fill(x + 1, y + 1, x + 17, y + 17, 0xFF202936);
+            InvViewStyle.slot(graphics, leftPos + slot.x, topPos + slot.y, slot == hoveredSlot);
         }
     }
 
@@ -113,9 +104,9 @@ public final class InvViewScreen extends AbstractContainerScreen<InvViewMenu> {
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
         String state = menu.offline() ? "OFFLINE" : "ONLINE";
         int stateColor = menu.offline() ? 0xFFB45F : 0x62FF85;
-        graphics.drawString(font, menu.targetName(), 9, 7, 0xFFFFFF, false);
-        graphics.drawString(font, state, 84, 7, stateColor, false);
-        graphics.drawString(font, menu.editable() ? text("inventory_view.editable") : text("inventory_view.read_only"), 9, 123,
+        graphics.drawString(font, font.plainSubstrByWidth(menu.targetName(), 91), 9, 7, InvViewStyle.TEXT, false);
+        graphics.drawString(font, state, 104, 7, stateColor, false);
+        graphics.drawString(font, menu.editable() ? text("inventory_view.editable") : text("inventory_view.read_only"), 9, 124,
                 menu.editable() ? 0x7DFF9A : 0xFFD36F, false);
         if (menu.showsViewerInventory()) {
             graphics.drawString(font, text("inventory_view.own_inventory"), 9, 135, 0xBFC9D8, false);
@@ -123,7 +114,7 @@ public final class InvViewScreen extends AbstractContainerScreen<InvViewMenu> {
 
         if (menu.mode() == InvViewMode.CURIOS) {
             if (menu.pageCount() > 1) {
-                graphics.drawString(font, (menu.page() + 1) + "/" + menu.pageCount(), 145, 7, 0xBFC9D8, false);
+                graphics.drawString(font, (menu.page() + 1) + "/" + menu.pageCount(), 153, 7, InvViewStyle.MUTED, false);
             }
             if (menu.targetSlotCount() == 0) {
                 graphics.drawString(font, text("inventory_view.no_curios"), 12, 54, 0xBFC9D8, false);
@@ -131,7 +122,7 @@ public final class InvViewScreen extends AbstractContainerScreen<InvViewMenu> {
                 int index = menu.slots.indexOf(hoveredSlot);
                 String label = menu.targetSlotLabel(index);
                 if (!label.isBlank()) {
-                    graphics.drawString(font, font.plainSubstrByWidth(label, 118), 88, 123, 0x8FD9FF, false);
+                    graphics.drawString(font, font.plainSubstrByWidth(label, 100), 112, 124, InvViewStyle.ACCENT, false);
                 }
             }
         }

@@ -1,10 +1,11 @@
 package Crazer.cubeofinterest.cointcoregto.invview;
 
-import Crazer.cubeofinterest.cointcoregto.CointCoreGTO;
+import Crazer.cubeofinterest.cointcoregto.HubInvView;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
+import net.luckperms.api.LuckPermsProvider;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
@@ -55,6 +56,8 @@ public final class InvViewService {
                 return true;
             }
 
+            if (HubInvView.openRemote(viewer, targetName)) return true;
+
             Optional<GameProfile> profile = resolveOfflineProfile(server, targetName);
             if (profile.isEmpty()) {
                 viewer.sendSystemMessage(Component.literal("§cНе найдены сохранённые данные игрока: " + targetName));
@@ -95,6 +98,7 @@ public final class InvViewService {
 
     static String[] getKnownPlayerNames(MinecraftServer server, UUID excludedId) {
         TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        names.addAll(HubInvView.onlineNames(server, excludedId));
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (excludedId == null || !excludedId.equals(player.getUUID())) {
                 names.add(player.getGameProfile().getName());
@@ -134,7 +138,7 @@ public final class InvViewService {
         return names.toArray(String[]::new);
     }
 
-    static boolean canView(ServerPlayer player) {
+    public static boolean canView(ServerPlayer player) {
         return has(player, VIEW_PERMISSION);
     }
 
@@ -223,6 +227,10 @@ public final class InvViewService {
             InvViewMode mode,
             int requestedPage
     ) {
+        if (!InvViewNetwork.supports(viewer)) {
+            viewer.sendSystemMessage(Component.literal("§cДля просмотра инвентаря установите CointCoreGTO на клиент."));
+            return;
+        }
         boolean editable = canEdit(viewer);
         List<InvViewCuriosBridge.SlotRef> allCurios = mode == InvViewMode.CURIOS
                 ? InvViewCuriosBridge.collect(target)
@@ -297,6 +305,13 @@ public final class InvViewService {
     }
 
     private static boolean has(ServerPlayer player, String permission) {
-        return player != null && (player.hasPermissions(2) || CointCoreGTO.hasPermissionNode(player, permission));
+        if (player == null) return false;
+        if (player.hasPermissions(2)) return true;
+        try {
+            var adapter = LuckPermsProvider.get().getPlayerAdapter(ServerPlayer.class);
+            return adapter.getPermissionData(player).checkPermission(permission).asBoolean();
+        } catch (IllegalStateException | IllegalArgumentException | LinkageError unavailable) {
+            return false;
+        }
     }
 }

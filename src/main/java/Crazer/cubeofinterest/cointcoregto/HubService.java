@@ -200,6 +200,7 @@ public final class HubService {
         Session session = session(event.getServer());
         HubPrivateChat chat = HubChat.direct(event.getServer());
         if (chat != null) chat.expire();
+        HubInvView.expire(event.getServer());
         if (session == null || session.refreshing) return;
         long now = System.currentTimeMillis();
         if (now < session.nextRefresh) return;
