@@ -7,6 +7,7 @@ import java.util.UUID;
 /** Adapt the already moderated shared chat and the public TAB snapshot to Discord. */
 final class HubDiscordFeed {
     private static final UUID SYSTEM = new UUID(0, 0);
+    static final String RESTARTING = "🔄 **Сервер уходит на плановый рестарт.**";
     static final Online WAITING = new Online("GTO · синхронизация",
             "🟡 **Cube Of Interest** — онлайн: ожидаем данные GTO");
     record Snapshot(HubRoster roster, long capturedAt) {}
@@ -75,6 +76,14 @@ final class HubDiscordFeed {
         String target = reply != null && reply.matches("[a-zA-Z0-9_]{1,16}") ? " §7→ §e" + reply : "";
         String plain = "§9[D] §f" + clean(author) + target + "§7: §f" + clean(message);
         return new HubChatRelay.Message(HubChatRelay.Channel.GLOBAL, SYSTEM, plain, null);
+    }
+
+    static String serverStatus(boolean started) {
+        return started ? "**Сервер включился!**" : "**Сервер выключился.**";
+    }
+
+    static String restartWarning(String time) {
+        return "⚠ Рестарт сервера через **" + time + "**!";
     }
 
     static HubChatRelay.Message announcement(String prefix, String text) {

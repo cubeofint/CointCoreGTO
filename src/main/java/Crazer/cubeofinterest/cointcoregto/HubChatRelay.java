@@ -94,12 +94,16 @@ final class HubChatRelay implements AutoCloseable {
         return queue.offer(new Pending(direct.id(), System.nanoTime(), null, direct));
     }
 
+    private boolean running() {
+        return !worker.isInterrupted() && (!closed || !queue.isEmpty());
+    }
+
     private void run() {
-        while (!closed) {
+        while (running()) {
             try (Connection db = database.open()) {
                 initialize(db);
                 ready = true;
-                while (!closed) {
+                while (running()) {
                     for (int n = 0; n < 32 && !queue.isEmpty(); n++) {
                         Pending pending = queue.element();
                         long age = System.nanoTime() - pending.queuedAt();
@@ -110,6 +114,7 @@ final class HubChatRelay implements AutoCloseable {
                         }
                         queue.remove();
                     }
+                    if (closed) continue; // Drain writes only. The server no longer accepts inbound chat.
                     for (String peer : peers) {
                         read(db, peer);
                         readDirect(db, peer);
@@ -303,6 +308,19 @@ final class HubChatRelay implements AutoCloseable {
 
     @Override public void close() {
         closed = true;
+        // Keep the single writer and FIFO order for the last countdown, restart and stop.
+        // Never block shutdown indefinitely if MySQL is unavailable.
+        if (!queue.isEmpty()) {
+            try {
+                worker.join(2000L);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        }
         worker.interrupt();
+        if (!queue.isEmpty()) {
+            org.apache.logging.log4j.LogManager.getLogger("CointCoreGTO:HubChat")
+                    .warn("Stopped {} with {} unconfirmed outgoing messages", node, queue.size());
+        }
     }
 }

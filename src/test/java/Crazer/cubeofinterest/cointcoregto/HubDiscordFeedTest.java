@@ -7,6 +7,23 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class HubDiscordFeedTest {
+    @Test void lifecycleNoticesIdentifyEachGameServerWithoutUsingAPlayerWebhook() {
+        var settings = new HubConfig.Settings("hub", "normal", "normal", "Normal", "", 30,
+                "expert", "normal", false, List.of(), false);
+        for (String id : List.of("normal", "expert")) {
+            String prefix = HubChat.label(settings, id);
+            String tag = id.equals("normal") ? "[Normal] " : "[Expert] ";
+            var start = HubDiscordFeed.announcement(prefix, HubDiscordFeed.serverStatus(true));
+            var stop = HubDiscordFeed.announcement(prefix, HubDiscordFeed.serverStatus(false));
+            assertEquals(tag + "**Сервер включился!**", start.plain());
+            assertEquals(tag + "**Сервер выключился.**", stop.plain());
+            for (var message : List.of(start, stop)) {
+                assertEquals(HubChatRelay.Channel.ANNOUNCE, message.channel());
+                assertNull(HubDiscordFeed.outbound(message));
+            }
+        }
+    }
+
     @Test void eraAnnouncementsKeepTheirNodeAndBypassThePlayerWebhook() {
         var settings = new HubConfig.Settings("hub", "normal", "normal", "Normal", "", 30,
                 "expert", "normal", false, List.of(), false);

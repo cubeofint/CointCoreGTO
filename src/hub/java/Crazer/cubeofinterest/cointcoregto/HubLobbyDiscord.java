@@ -16,7 +16,8 @@ public final class HubLobbyDiscord {
     private static final Logger LOG = LogManager.getLogger("CointCoreGTO:HubDiscord");
     private record Settings(boolean enabled, String bot_token, String webhook_url, String avatar_url_template,
                             String channel_id, String online_status_channel_id, int online_status_update_seconds,
-                            String log_channel_id, boolean send_local_chat, boolean send_private_chat) {}
+                            String log_channel_id, boolean send_local_chat, boolean send_private_chat,
+                            Boolean send_server_status) {}
     private boolean started;
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -51,7 +52,8 @@ public final class HubLobbyDiscord {
             started = true;
             CointCoreGTODiscordBridge.startLobby(event.getServer(), config.bot_token, config.webhook_url,
                     config.avatar_url_template, config.channel_id, logChannel, config.online_status_channel_id,
-                    Math.max(15, Math.min(3600, config.online_status_update_seconds)));
+                    Math.max(15, Math.min(3600, config.online_status_update_seconds)),
+                    !Boolean.FALSE.equals(config.send_server_status));
         } catch (Exception | LinkageError failure) {
             // Parser errors may contain private credentials.
             LOG.error("Could not start {} ({})", path.getFileName(), failure.getClass().getSimpleName());

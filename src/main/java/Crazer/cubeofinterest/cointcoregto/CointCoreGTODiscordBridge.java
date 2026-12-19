@@ -21,6 +21,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -56,11 +57,26 @@ public class CointCoreGTODiscordBridge {
     private static volatile String lastBotPresenceText = "";
     private static volatile long onlineStatusRetryNotBeforeMillis = 0L;
     private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
+    private record PendingAnnouncement(String text, long queuedAt) {}
+    private static final ArrayDeque<PendingAnnouncement> lobbyAnnouncements = new ArrayDeque<>();
 
     static void startLobby(MinecraftServer server, String token, String webhook, String avatar,
-                           String channel, String logChannelId, String onlineChannel, int interval) {
+                           String channel, String logChannelId, String onlineChannel, int interval, boolean statusMessages) {
         lobby = true;
-        start(server, true, token, webhook, avatar, channel, logChannelId, false, true, onlineChannel, interval);
+        start(server, true, token, webhook, avatar, channel, logChannelId, statusMessages, true, onlineChannel, interval);
+    }
+
+    // The relay can receive node startup announcements before JDA has resolved the channel.
+    static void sendLobbyAnnouncement(String message) {
+        synchronized (lobbyAnnouncements) {
+            if (!lobby || jda == null) return;
+            if (textChannel == null) {
+                if (lobbyAnnouncements.size() == 32) lobbyAnnouncements.removeFirst();
+                lobbyAnnouncements.addLast(new PendingAnnouncement(message, System.nanoTime()));
+            } else {
+                sendToDiscord(message);
+            }
+        }
     }
 
     public static void start(
@@ -128,7 +144,18 @@ public class CointCoreGTODiscordBridge {
                     connecting.awaitReady();
                     if (connecting != jda) return;
 
-                    textChannel = jda.getTextChannelById(channelId);
+                    synchronized (lobbyAnnouncements) {
+                        if (connecting != jda) return;
+                        textChannel = connecting.getTextChannelById(channelId);
+                        if (lobby && textChannel != null) {
+                            if (sendServerStatus) sendToDiscord("[Хаб] " + HubDiscordFeed.serverStatus(true));
+                            long now = System.nanoTime();
+                            while (!lobbyAnnouncements.isEmpty()) {
+                                PendingAnnouncement notice = lobbyAnnouncements.removeFirst();
+                                if (now - notice.queuedAt() < TimeUnit.SECONDS.toNanos(15)) sendToDiscord(notice.text());
+                            }
+                        }
+                    }
 
                     if (logChannelId != null
                             && !logChannelId.isBlank()
@@ -157,7 +184,7 @@ public class CointCoreGTODiscordBridge {
                     CointCoreGTOEmoji.refreshFromJda(jda);
                     CointCoreGTOEmoji.broadcastEmojiRegistry();
 
-                    if (sendServerStatus) {
+                    if (!lobby && sendServerStatus) {
                         sendToDiscord("**[A] сервер включился!**");
                     }
 
@@ -214,25 +241,35 @@ public class CointCoreGTODiscordBridge {
     public static void stop() {
         stopOnlineStatusUpdater();
 
-        JDA oldJda = jda;
-        TextChannel oldTextChannel = textChannel;
-
-        jda = null;
-        textChannel = null;
+        JDA oldJda;
+        TextChannel oldTextChannel;
+        boolean wasLobby;
+        synchronized (lobbyAnnouncements) {
+            oldJda = jda;
+            oldTextChannel = textChannel;
+            wasLobby = lobby;
+            jda = null;
+            textChannel = null;
+            lobby = false;
+            lobbyAnnouncements.clear();
+        }
         logChannel = null;
         server = null;
-        lobby = false;
         enabled = false;
         botToken = "";
         webhookUrl = "";
 
         if (sendServerStatus && oldTextChannel != null) {
             try {
-                oldTextChannel
-                        .sendMessage("**[A] сервер выключился**")
-                        .setAllowedMentions(java.util.Collections.emptyList())
-                        .complete(false);
-            } catch (Throwable ignored) {
+                var notice = oldTextChannel
+                        .sendMessage(wasLobby ? "[Хаб] " + HubDiscordFeed.serverStatus(false) : "**[A] сервер выключился**")
+                        .setAllowedMentions(java.util.Collections.emptyList());
+                if (wasLobby) notice.submit().get(2, TimeUnit.SECONDS);
+                else notice.complete(false);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            } catch (Exception failure) {
+                System.err.println("[CointDiscord] Could not confirm shutdown message: " + failure.getClass().getSimpleName());
             }
         }
 

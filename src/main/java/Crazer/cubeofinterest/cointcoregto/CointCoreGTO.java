@@ -56,6 +56,7 @@ import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
@@ -211,7 +212,7 @@ public class CointCoreGTO {
     private static String RESTART_REQUEST_KIND = "none";
     private static String CLUSTER_RESTART_CONFIRMATION_CODE;
     private static String RESTART_REASON;
-    private static final Set<Integer> SENT_RESTART_WARNINGS = ConcurrentHashMap.newKeySet();
+    private static final RestartWarnings SENT_RESTART_WARNINGS = new RestartWarnings();
 
     private static MinecraftServer CURRENT_SERVER;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
@@ -360,7 +361,7 @@ public class CointCoreGTO {
                 .define("log_channel_id", "LOG_CHANNEL_ID_HERE");
 
         DISCORD_SEND_SERVER_STATUS = builder
-                .comment("Send server start/stop messages to Discord.")
+                .comment("Send server start/stop messages to Discord, including via the shared hub when the local bot is disabled.")
                 .define("send_server_status", true);
 
         DISCORD_ONLINE_STATUS_ENABLED = builder
@@ -761,6 +762,27 @@ public class CointCoreGTO {
         startNetworkChatAndDiscord(CURRENT_SERVER);
 
         resetRestartSchedule();
+    }
+
+    // HubService opens and closes the shared chat at NORMAL priority. Bracket that lifetime
+    // without depending on the registration order of the mod and the Forge subscribers.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void announceHubStart(ServerStartedEvent event) {
+        announceHubStatus(event.getServer(), true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void announceHubStop(ServerStoppingEvent event) {
+        announceHubStatus(event.getServer(), false);
+    }
+
+    private static void announceHubStatus(MinecraftServer server, boolean started) {
+        HubChat chat = HubChat.forServer(server);
+        // A standalone bot already sends its own lifecycle notifications.
+        if (chat == null || HubService.isLobby(server) || DISCORD_ENABLED.get() || !DISCORD_SEND_SERVER_STATUS.get()) return;
+        if (!chat.announce(HubDiscordFeed.serverStatus(started))) {
+            DISCORD_CHAT_LOGGER.warn("Could not enqueue Discord server status (started={})", started);
+        }
     }
 
     @SubscribeEvent
@@ -1829,7 +1851,7 @@ public class CointCoreGTO {
         RESTART_REQUEST_KIND = "manual";
         CLUSTER_RESTART_CONFIRMATION_CODE = null;
         RESTART_REASON = "manual";
-        broadcastRestartWarning(Math.max(5, seconds), true);
+        checkRestartWarning(Math.max(5, seconds), true);
     }
 
     static synchronized ClusterRestartResult requestClusterRestart(
@@ -1884,7 +1906,7 @@ public class CointCoreGTO {
         RESTART_REQUEST_KIND = "cluster";
         CLUSTER_RESTART_CONFIRMATION_CODE = confirmationCode;
         RESTART_REASON = reason;
-        broadcastRestartWarning(safeSeconds, true);
+        checkRestartWarning(safeSeconds, true);
 
         return new ClusterRestartResult(
                 true,
@@ -1959,26 +1981,12 @@ public class CointCoreGTO {
             kickPlayersBeforeRestart(server);
         }
 
-        int countdownSeconds = RESTART_COUNTDOWN_SECONDS.get();
+        checkRestartWarning(secondsLeft, false);
+    }
 
-        if (countdownSeconds > 0 && secondsLeft <= countdownSeconds) {
-            int key = -secondsLeft;
-            if (SENT_RESTART_WARNINGS.add(key)) {
-                broadcastRestartWarning(secondsLeft, true);
-            }
-            return;
-        }
-
-        for (Integer minutes : RESTART_WARNING_MINUTES.get()) {
-            if (minutes == null || minutes <= 0) {
-                continue;
-            }
-
-            int warningSeconds = minutes * 60;
-            if (secondsLeft <= warningSeconds && secondsLeft > warningSeconds - 3 && SENT_RESTART_WARNINGS.add(warningSeconds)) {
-                broadcastRestartWarning(secondsLeft, true);
-                return;
-            }
+    private static void checkRestartWarning(int secondsLeft, boolean initial) {
+        if (SENT_RESTART_WARNINGS.due(secondsLeft, RESTART_COUNTDOWN_SECONDS.get(), RESTART_WARNING_MINUTES.get(), initial)) {
+            broadcastRestartWarning(secondsLeft, true);
         }
     }
 
@@ -2042,7 +2050,9 @@ public class CointCoreGTO {
         }
 
         System.out.println("[CointCoreGTO] Restart warning: " + stripColor(chatMessage));
-        CointCoreGTODiscordProxy.sendToDiscord("⚠ Рестарт сервера через **" + stripColor(timeText) + "**!");
+        if (!announceDiscord(server, HubDiscordFeed.restartWarning(stripColor(timeText)))) {
+            DISCORD_CHAT_LOGGER.warn("Could not enqueue Discord restart warning ({}s)", secondsLeft);
+        }
     }
 
 
@@ -2089,7 +2099,9 @@ public class CointCoreGTO {
             player.sendSystemMessage(Component.literal("§cСервер перезапускается. Зайдите через пару минут."));
         }
 
-        CointCoreGTODiscordProxy.sendToDiscord("🔄 **Сервер уходит на плановый рестарт.**");
+        if (!announceDiscord(server, HubDiscordFeed.RESTARTING)) {
+            DISCORD_CHAT_LOGGER.warn("Could not enqueue Discord restart announcement");
+        }
         System.out.println(
                 "[CointCoreGTO] Automatic restart started."
                         + (RESTART_REASON == null || RESTART_REASON.isBlank()
