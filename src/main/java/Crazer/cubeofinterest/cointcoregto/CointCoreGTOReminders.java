@@ -4,12 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.ChatFormatting;
 import net.minecraft.commands.Commands;
-import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.HoverEvent;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -35,8 +31,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @Mod.EventBusSubscriber(
         modid = CointCoreGTO.MODID,
@@ -57,7 +51,6 @@ public final class CointCoreGTOReminders {
 
     private static final long MILLIS_PER_MINUTE = 60_000L;
     private static final long CHECK_INTERVAL_MILLIS = 1_000L;
-    private static final Pattern URL_PATTERN = Pattern.compile("(?i)https?://[^\\s§]+");
 
     private static final Map<String, Long> NEXT_MESSAGE_SEND_AT = new HashMap<>();
     private static final Map<String, Long> NEXT_RANDOM_GROUP_SEND_AT = new HashMap<>();
@@ -698,81 +691,12 @@ public final class CointCoreGTOReminders {
             return 0;
         }
 
-        Component message = buildClickableMessage(rawText);
+        Component message = HubChatLinks.format(applyLegacyColors(rawText));
         List<ServerPlayer> players = server.getPlayerList().getPlayers();
         for (ServerPlayer player : players) {
             player.sendSystemMessage(message);
         }
         return players.size();
-    }
-
-    private static Component buildClickableMessage(String rawText) {
-        String formattedText = applyLegacyColors(rawText);
-        MutableComponent result = Component.empty();
-        Matcher matcher = URL_PATTERN.matcher(formattedText);
-        int previousEnd = 0;
-
-        while (matcher.find()) {
-            int urlStart = matcher.start();
-            int urlEnd = trimUrlEnd(formattedText, urlStart, matcher.end());
-
-            if (urlStart > previousEnd) {
-                result.append(Component.literal(formattedText.substring(previousEnd, urlStart)));
-            }
-
-            if (urlEnd > urlStart) {
-                String url = formattedText.substring(urlStart, urlEnd);
-                result.append(
-                        Component.literal(url)
-                                .withStyle(style -> style
-                                        .withColor(ChatFormatting.AQUA)
-                                        .withUnderlined(true)
-                                        .withClickEvent(new ClickEvent(
-                                                ClickEvent.Action.OPEN_URL,
-                                                url
-                                        ))
-                                        .withHoverEvent(new HoverEvent(
-                                                HoverEvent.Action.SHOW_TEXT,
-                                                Component.literal("Открыть ссылку")
-                                        )))
-                );
-            }
-
-            if (urlEnd < matcher.end()) {
-                result.append(Component.literal(formattedText.substring(urlEnd, matcher.end())));
-            }
-
-            previousEnd = matcher.end();
-        }
-
-        if (previousEnd < formattedText.length()) {
-            result.append(Component.literal(formattedText.substring(previousEnd)));
-        }
-
-        return result;
-    }
-
-    private static int trimUrlEnd(String text, int start, int end) {
-        int result = end;
-        while (result > start && isTrailingUrlPunctuation(text.charAt(result - 1))) {
-            result--;
-        }
-        return result;
-    }
-
-    private static boolean isTrailingUrlPunctuation(char character) {
-        return character == '.'
-                || character == ','
-                || character == '!'
-                || character == '?'
-                || character == ';'
-                || character == ':'
-                || character == ')'
-                || character == ']'
-                || character == '}'
-                || character == '"'
-                || character == '\''
-                || character == '»';
     }
 
     private static String applyLegacyColors(String text) {

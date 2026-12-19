@@ -47,7 +47,7 @@ final class HubPrivateChat {
             if (chat != null) chat.logPrivate(from, to, text);
         }
         void line(ServerPlayer viewer, String tag, String name, boolean outgoing, String text) {
-            viewer.sendSystemMessage(Component.literal(clock() + tag + "§d[PM] " + direction(name, outgoing) + text));
+            viewer.sendSystemMessage(HubChatLinks.format(clock() + tag + "§d[PM] " + direction(name, outgoing) + text));
         }
     }
 

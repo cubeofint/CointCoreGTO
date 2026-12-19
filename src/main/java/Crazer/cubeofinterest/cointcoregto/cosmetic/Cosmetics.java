@@ -26,6 +26,7 @@ import java.util.UUID;
 public final class Cosmetics {
     private static final GtoChatAppearance WEB_APPEARANCE = new GtoChatAppearance();
     private static volatile CosmeticStore store;
+    private static volatile GtoPrefixSync questPrefixes;
 
     private Cosmetics() {}
 
@@ -39,10 +40,14 @@ public final class Cosmetics {
             LogManager.getLogger("CointCoreGTO:Cosmetics").error("Cannot load cosmetics; keeping rank formatting", error);
         }
         TabDonorPrefix.register();
+        questPrefixes = GtoPrefixSync.start(event.getServer());
     }
 
     @SubscribeEvent
     public static void stopped(ServerStoppedEvent event) {
+        GtoPrefixSync sync = questPrefixes;
+        questPrefixes = null;
+        if (sync != null) sync.stop();
         WEB_APPEARANCE.clear();
         store = null;
     }
@@ -51,6 +56,8 @@ public final class Cosmetics {
     public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             WEB_APPEARANCE.tick(event.getServer());
+            GtoPrefixSync sync = questPrefixes;
+            if (sync != null) sync.tick();
         }
     }
 
@@ -92,7 +99,9 @@ public final class Cosmetics {
         CosmeticFormat.Rights rights = new CosmeticFormat.Rights(allowed(player, "prefix"), allowed(player, "prefix_color"),
                 allowed(player, "name_color"), allowed(player, "chat_color"));
         if (HubService.hasEvents(player)) staffTag += "§1[Ивенты]§r ";
-        return CosmeticFormat.identity(rankPrefix, staffTag, player.getGameProfile().getName(), donorPrefix(player.getUUID()),
+        GtoPrefixSync sync = questPrefixes;
+        String displayRank = sync == null ? rankPrefix : sync.format(player, rankPrefix);
+        return CosmeticFormat.identity(displayRank, staffTag, player.getGameProfile().getName(), donorPrefix(player.getUUID()),
                 displaySelection(player), rights);
     }
 

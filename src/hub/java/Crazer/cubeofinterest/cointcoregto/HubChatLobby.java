@@ -142,7 +142,7 @@ public final class HubChatLobby {
     }
 
     private void deliver(MinecraftServer server, View channel, String plain) {
-        Component line = Component.literal(HubPrivateChat.clock() + plain);
+        Component line = HubChatLinks.format(HubPrivateChat.clock() + plain);
         for (ServerPlayer target : server.getPlayerList().getPlayers()) {
             View view = views.getOrDefault(target.getUUID(), View.ALL);
             if (view == View.ALL || view == channel) target.sendSystemMessage(line);

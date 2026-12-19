@@ -43,7 +43,7 @@ public final class CointCoreGTOItemPreview {
     }
 
     public static Component buildMessage(ServerPlayer player, String prefix, String message) {
-        return Component.literal((prefix == null ? "" : prefix) + (message == null ? "" : message));
+        return HubChatLinks.format((prefix == null ? "" : prefix) + (message == null ? "" : message));
     }
 
     public static Component buildItemComponent(ItemStack stack) {

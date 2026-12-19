@@ -43,6 +43,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.contents.LiteralContents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -2749,7 +2750,7 @@ public class CointCoreGTO {
         @Override void line(ServerPlayer viewer, String tag, String name, boolean outgoing, String text) {
             String plain = timePrefix(viewer) + tag + color(PRIVATE_PREFIX.get())
                     + HubPrivateChat.direction(name, outgoing) + text;
-            Component component = Component.literal(plain);
+            Component component = HubChatLinks.format(plain);
             rememberChatMessage(viewer, ChatView.PRIVATE, plain, component);
             sendPrivateParticipantMessage(viewer, component);
         }
@@ -3333,7 +3334,10 @@ public class CointCoreGTO {
             }
         }
         if (bodyMessage == null) {
-            bodyMessage = Component.literal(plainText);
+            bodyMessage = HubChatLinks.format(plainText);
+        } else if (bodyMessage.getContents() instanceof LiteralContents literal
+                && bodyMessage.getSiblings().isEmpty() && bodyMessage.getStyle().isEmpty()) {
+            bodyMessage = HubChatLinks.format(literal.text());
         }
         for (ServerPlayer target : currentServer.getPlayerList().getPlayers()) {
             String targetTime = timePrefix(target);
