@@ -3,6 +3,10 @@ package Crazer.cubeofinterest.cointcoregto.client;
 import Crazer.cubeofinterest.cointcoregto.HubGuide;
 import Crazer.cubeofinterest.cointcoregto.HubStationBoard;
 import Crazer.cubeofinterest.cointcoregto.HubStationBoard.Pose;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -11,6 +15,29 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClientHubDisplayTest {
+    @Test void arrivalsBackingIsOpaqueBehindBothFacesAndLeavesTheCornersOpen() {
+        var display=new ClientHubDisplay(new AABB(-6.75,-3,-.1,6.75,3,.1),1/32f,Pose.DEFAULT);
+        var mesh=new BufferBuilder(256);
+        var format=DefaultVertexFormat.POSITION_COLOR;
+        for (int side : new int[]{-1,1}) {
+            var plane=display.plane(new Matrix4f(),new Vec3(0,0,10*side));
+            mesh.begin(VertexFormat.Mode.QUADS,format);
+            ClientHubBoard.backing(mesh,plane,display,true);
+            var rendered=mesh.end();
+            try {
+                var vertices=rendered.vertexBuffer();
+                assertEquals(12,rendered.drawState().vertexCount());
+                for (int i=0;i<12;i++) {
+                    int offset=i*format.getVertexSize();
+                    float y=vertices.getFloat(offset+4);
+                    assertEquals(Math.abs(y)==3f?6.5f:6.75f,Math.abs(vertices.getFloat(offset)));
+                    assertEquals(-9.9f-.5f/32,side*vertices.getFloat(offset+8),1e-5);
+                    assertEquals(255,vertices.get(offset+15)&255);
+                }
+            } finally { rendered.release(); }
+        }
+    }
+
     @Test void arrivalArchiveIsInReachButDoesNotInterceptTheCentralAisle() {
         var eye=new Vec3(.5,113.62,145.5);
         var center=new Vec3(-3.5,113.65,139.5);
@@ -22,13 +49,16 @@ class ClientHubDisplayTest {
         assertFalse(Double.isFinite(ClientHubArchiveTerminal.distance(center.add(0,0,9),forward)));
     }
 
-    @Test void liftGuideReservesSpaceForDepartureControlsOnShortScreens() {
-        for (int height : new int[]{200,240,270,350}) for (int rows=4;rows<=12;rows++) {
-            int h=Math.min(height-16,Math.max(202,132+12*rows));
-            float s=ClientHubLiftGuide.fitText(rows,h);
+    @Test void liftGuideKeepsTextAboveExpertPassAndDepartureControls() {
+        for (boolean expert : new boolean[]{false,true})
+        for (int height : new int[]{200,240,270,350}) for (int rows=3;rows<=12;rows++) {
+            int h=ClientHubLiftGuide.panelHeight(rows,height,expert);
+            float s=ClientHubLiftGuide.fitText(rows,h,expert);
+            int controlsTop=h-45-10-(expert?23:0);
+            assertTrue(h<=height-16);
             assertTrue(s>0 && s<=1);
-            assertTrue(70+(12*rows+6)*s<=h-45-10);
-            if (132+12*rows<=h) assertEquals(1f,s);
+            assertTrue(70+(12*rows+6)*s<=controlsTop-(expert?8:0));
+            if (132+12*rows+(expert?31:0)<=h) assertEquals(1f,s);
         }
     }
 

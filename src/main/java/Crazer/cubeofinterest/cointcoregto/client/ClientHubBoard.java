@@ -10,6 +10,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -122,22 +123,42 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
         art.plane.set(display.plane(event.getPoseStack().last().pose(),eye));
         art.interference=preview<0 ? ClientHubEcho.age(HubEchoClock.Event.BOARD,event.getPartialTick()) : -1;
         art.coordinates=ClientHubArrival.stage()>=5;
-        art.draw(current,now,null,0,0);
+        art.draw(current,now,null,display);
     }
 
     static void worldPanel(RenderLevelStageEvent event,ClientHubDisplay display,ClientHubPanel panel) {
         if (art==null) art=new ClientHubBoard();
         art.plane.set(display.plane(event.getPoseStack().last().pose(),event.getCamera().getPosition()));
-        art.draw(null,0,panel,display.width,display.height);
+        art.draw(null,0,panel,display);
     }
 
     static void panel(Matrix4f plane,ClientHubPanel panel) {
         if (art==null) art=new ClientHubBoard();
         art.plane.set(plane);
-        art.draw(null,0,panel,0,0);
+        art.draw(null,0,panel,null);
     }
 
-    private void draw(Frame frame,long now,ClientHubPanel panel,float width,float height) {
+    // Both faces use negative local Z behind the glass. Leave the clipped corners open.
+    static void backing(VertexConsumer out,Matrix4f plane,ClientHubDisplay display,boolean arrivals) {
+        float w=display.width,h=display.height;
+        if (arrivals) {
+            strip(out,plane,w,0,8,8,0,0xff040f21);
+            strip(out,plane,w,8,0,h-8,0,0xff040f21);
+            strip(out,plane,w,h-8,0,h,8,0xff040f21);
+        } else {
+            strip(out,plane,w,0,0,h,0,0xff06101f);
+        }
+    }
+
+    private static void strip(VertexConsumer out,Matrix4f plane,float width,float top,float insetTop,
+                              float bottom,float insetBottom,int color) {
+        out.vertex(plane,insetTop,top,-.5f).color(color).endVertex();
+        out.vertex(plane,insetBottom,bottom,-.5f).color(color).endVertex();
+        out.vertex(plane,width-insetBottom,bottom,-.5f).color(color).endVertex();
+        out.vertex(plane,width-insetTop,top,-.5f).color(color).endVertex();
+    }
+
+    private void draw(Frame frame,long now,ClientHubPanel panel,ClientHubDisplay display) {
         var shader=RenderSystem.getShader();
         var color=RenderSystem.getShaderColor();
         float r=color[0],g=color[1],b=color[2],a=color[3];
@@ -148,15 +169,12 @@ public final class ClientHubBoard extends ClientHubBoardArt implements ClientHub
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.disableCull();
-            if (width>0) {
+            if (display!=null) {
                 // Only the backing writes depth. Coplanar glass details must not fight each
                 // other, while emissive objects behind a screen must fail the depth test.
                 RenderSystem.depthMask(true);
                 mesh.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_COLOR);
-                mesh.vertex(plane,0,0,-.5f).color(0xff06101f).endVertex();
-                mesh.vertex(plane,0,height,-.5f).color(0xff06101f).endVertex();
-                mesh.vertex(plane,width,height,-.5f).color(0xff06101f).endVertex();
-                mesh.vertex(plane,width,0,-.5f).color(0xff06101f).endVertex();
+                backing(mesh,plane,display,panel==null);
                 BufferUploader.drawWithShader(mesh.end());
             }
             RenderSystem.depthMask(false);

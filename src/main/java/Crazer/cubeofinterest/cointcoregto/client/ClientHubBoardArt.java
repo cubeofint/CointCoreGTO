@@ -50,11 +50,7 @@ abstract class ClientHubBoardArt {
 
     void glass(Frame f,long now) {
         float t=now%600_000/1000f;
-        int base=0xec040f21;
-        // Chamfered corners and thin edge rails. Keep the centre clear of bright scan lines.
-        rect(0,8,WIDTH,HEIGHT-16,base);
-        quad(8,0,0,8,WIDTH,8,WIDTH-8,0,base);
-        quad(0,HEIGHT-8,8,HEIGHT,WIDTH-8,HEIGHT,WIDTH,HEIGHT-8,base);
+        // Thin edge rails follow the chamfered backing.
         for (int j=0;j<2;j++) {
             int x=j*WIDTH,k=1-2*j;
             rect(x-j,8,1,HEIGHT-16,0xba418db7);

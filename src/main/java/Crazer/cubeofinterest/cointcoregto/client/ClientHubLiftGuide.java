@@ -2,8 +2,11 @@ package Crazer.cubeofinterest.cointcoregto.client;
 
 import Crazer.cubeofinterest.cointcoregto.HubNetwork;
 import Crazer.cubeofinterest.cointcoregto.HubOrbitLift;
+import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
@@ -15,6 +18,10 @@ import static Crazer.cubeofinterest.cointcoregto.HubOrbitLift.Guide;
 
 /** Inspecting a planet never selects a server remotely. Boarding still requires standing on its pad. */
 final class ClientHubLiftGuide extends Screen {
+    private static final String EXPERT_PASSES_URL = "https://cubeofinterest.ru/shop/catalog/servers/4/expert-passes";
+    private static final int PASS_HEIGHT = 23;
+    private static final int PASS_ROW = PASS_HEIGHT + 8;
+
     private final Connection origin;
     private final ClientHubDestination route;
     private List<FormattedCharSequence> description, path;
@@ -40,8 +47,13 @@ final class ClientHubLiftGuide extends Screen {
         return p != null && route.pad.inside(p.getX(),p.getY(),p.getZ());
     }
 
-    static float fitText(int lines,int panelHeight) {
-        return Math.min(1f, Math.max(1,panelHeight-132)/(12f*Math.max(1,lines)));
+    static int panelHeight(int lines,int screenHeight,boolean expert) {
+        return Math.min(screenHeight-16, Math.max(202,132+lines*12+(expert ? PASS_ROW : 0)));
+    }
+
+    static float fitText(int lines,int panelHeight,boolean expert) {
+        int available = panelHeight-132-(expert ? PASS_ROW : 0);
+        return Math.min(1f, Math.max(1,available)/(12f*Math.max(1,lines)));
     }
 
     @Override protected void init() {
@@ -53,11 +65,12 @@ final class ClientHubLiftGuide extends Screen {
         description = font.split(body(route.description),limit);
         path = font.split(body(route.path),limit);
         int lines = description.size()+path.size();
-        int h = Math.min(height-16, Math.max(202,132+lines*12));
+        boolean expert = route == ClientHubDestination.DEEP;
+        int h = panelHeight(lines,height,expert);
         // Wrap again as we shrink, so longer translations still use the full column.
         textScale = 1;
-        while (textScale>fitText(lines,h)) {
-            textScale = Math.max(textScale-.05f,fitText(lines,h));
+        while (textScale>fitText(lines,h,expert)) {
+            textScale = Math.max(textScale-.05f,fitText(lines,h,expert));
             int wrap = Math.max(1,(int)(limit/textScale));
             description = font.split(body(route.description),wrap);
             path = font.split(body(route.path),wrap);
@@ -65,9 +78,39 @@ final class ClientHubLiftGuide extends Screen {
         }
         top = (height-h)/2;
         bottom = top+h;
+        if (expert) addPassButton(limit);
         close = action("Закрыть",right-107,false);
         depart = action("Начать рейс",right-107,true);
         refreshButtons();
+    }
+
+    private void addPassButton(int limit) {
+        Component label = body("Купить пропуск");
+        int w = Math.min(limit, Math.max(110,font.width(label)+36));
+        Button pass = addRenderableWidget(new Button(column,bottom-55-PASS_HEIGHT,w,PASS_HEIGHT,label,
+                b -> confirmPassLink(),narration -> narration.get()) {
+            @Override protected void renderWidget(GuiGraphics g,int mx,int my,float partial) {
+                int x = getX(), y = getY(), end = x+getWidth();
+                boolean hot = isHoveredOrFocused();
+                int ink = hot ? 0xff071322 : route.light;
+                g.fill(x,y,end,y+getHeight(),route.accent);
+                if (!hot) g.fill(x+1,y+1,end-1,y+getHeight()-1,route.tint);
+                g.drawString(font,getMessage(),x+(getWidth()-14-font.width(getMessage()))/2,y+7,ink,false);
+                // Draw the external-link arrow even when the selected font lacks that glyph.
+                g.fill(end-15,y+8,end-9,y+9,ink);
+                g.fill(end-10,y+8,end-9,y+14,ink);
+                for (int i=1;i<=6;i++) g.fill(end-10-i,y+8+i,end-9-i,y+9+i,ink);
+            }
+        });
+        pass.setTooltip(Tooltip.create(body("GTO Expert · cubeofinterest.ru")));
+    }
+
+    private void confirmPassLink() {
+        // Replacing the guide would call removed() and send Guide.STAY to the hub.
+        minecraft.pushGuiLayer(new ConfirmLinkScreen(confirmed -> {
+            minecraft.popGuiLayer();
+            if (confirmed) Util.getPlatform().openUri(EXPERT_PASSES_URL);
+        },EXPERT_PASSES_URL,true));
     }
 
     private Button action(String text, int x, boolean launch) {
