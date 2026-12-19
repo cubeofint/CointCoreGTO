@@ -91,6 +91,10 @@ final class HubDiscordFeed {
         return new HubChatRelay.Message(HubChatRelay.Channel.ANNOUNCE, SYSTEM, plain, null);
     }
 
+    static HubChatRelay.Message eraAnnouncement(String prefix, String text) {
+        return new HubChatRelay.Message(HubChatRelay.Channel.ERA, SYSTEM, prefix + text, null);
+    }
+
     private static String clean(String value) {
         return value.replace("§", "").replaceAll("[\\p{Cntrl}\\u2028\\u2029]+", " ")
                 .replace("@everyone", "@\u200Beveryone").replace("@here", "@\u200Bhere").trim();

@@ -27,11 +27,15 @@ class HubDiscordFeedTest {
     @Test void eraAnnouncementsKeepTheirNodeAndBypassThePlayerWebhook() {
         var settings = new HubConfig.Settings("hub", "normal", "normal", "Normal", "", 30,
                 "expert", "normal", false, List.of(), false);
-        String text = "Поздравляем Player_1 с переходом в эпоху Каменный век!";
+        String text = "§6Поздравляем §ePlayer_1 §6с переходом в эпоху §bКаменный век§6!";
         for (String id : List.of("normal", "expert")) {
-            var message = HubDiscordFeed.announcement(HubChat.label(settings, id), text);
-            assertEquals(HubChatRelay.Channel.ANNOUNCE, message.channel());
-            assertEquals((id.equals("normal") ? "[Normal] " : "[Expert] ") + text, message.plain());
+            var message = HubDiscordFeed.eraAnnouncement(HubChat.label(settings, id), text);
+            assertEquals(HubChatRelay.Channel.ERA, message.channel());
+            String tag = id.equals("normal") ? "[Normal] " : "[Expert] ";
+            String expected = tag + "Поздравляем Player_1 с переходом в эпоху Каменный век!";
+            assertEquals(expected, message.plain().replaceAll("§.", ""));
+            assertEquals("[G] " + expected, message.gameLine().replaceAll("§.", ""));
+            assertTrue(message.gameLine().endsWith(text));
             assertNull(message.json());
             assertNull(HubDiscordFeed.outbound(message));
         }
@@ -39,10 +43,11 @@ class HubDiscordFeedTest {
         assertEquals("[Normal] Steam! @\u200Beveryone", safe.plain());
     }
 
-    @Test void onlyLobbyConsumesDiscordAnnouncements() {
+    @Test void bothGameNodesAndLobbyConsumeEraAnnouncements() {
         assertEquals(HubChatRelay.Channel.ANNOUNCE, HubChatRelay.Channel.incoming("ANNOUNCE", true));
         assertNull(HubChatRelay.Channel.incoming("ANNOUNCE", false));
         for (boolean lobby : List.of(false, true)) {
+            assertEquals(HubChatRelay.Channel.ERA, HubChatRelay.Channel.incoming("ERA", lobby));
             assertEquals(HubChatRelay.Channel.GLOBAL, HubChatRelay.Channel.incoming("GLOBAL", lobby));
             assertEquals(HubChatRelay.Channel.TRADE, HubChatRelay.Channel.incoming("TRADE", lobby));
             assertNull(HubChatRelay.Channel.incoming("LOG_PM", lobby));

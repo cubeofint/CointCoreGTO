@@ -186,10 +186,10 @@ final class RankSync {
 
     private void announce(ServerPlayer player, String title) {
         String name = player.getGameProfile().getName();
-        server.getPlayerList().broadcastSystemMessage(Component.literal(
-                "§6Поздравляем §e" + name + "§6 с переходом в эпоху §b" + title + "§6!"), false);
-        if (!CointCoreGTO.announceDiscord(server, "Поздравляем " + name + " с переходом в эпоху " + title + "!"))
-            LOG.warn("Could not enqueue Discord era announcement for {}", player.getUUID());
+        String message = "§6Поздравляем §e" + name + "§6 с переходом в эпоху §b" + title + "§6!";
+        server.getPlayerList().broadcastSystemMessage(Component.literal(message), false);
+        if (!CointCoreGTO.announceEra(server, message))
+            LOG.warn("Could not enqueue era announcement for {}", player.getUUID());
     }
 
     // LP can still expose a just-expired ancestor until its next scheduled cleanup.

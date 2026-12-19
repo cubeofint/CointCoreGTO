@@ -87,6 +87,10 @@ final class HubChat {
         return relay.publish(HubDiscordFeed.announcement(prefix, plain));
     }
 
+    boolean announceEra(String message) {
+        return relay.publish(HubDiscordFeed.eraAnnouncement(prefix, message));
+    }
+
     static boolean fromDiscord(MinecraftServer server, HubChatRelay.Message message) {
         HubChat chat = current;
         if (chat == null || chat.server != server || !HubService.isLobby(server)) return false;

@@ -16,18 +16,23 @@ import java.util.function.Consumer;
 /** One single-writer node per Hub ID and node ID. No JDBC work runs on the tick thread. */
 final class HubChatRelay implements AutoCloseable {
     enum Channel {
-        GLOBAL, TRADE, ANNOUNCE;
+        GLOBAL, TRADE, ANNOUNCE, ERA;
 
         static Channel incoming(String name, boolean lobby) {
             return switch (name) {
                 case "GLOBAL" -> GLOBAL;
                 case "TRADE" -> TRADE;
                 case "ANNOUNCE" -> lobby ? ANNOUNCE : null;
+                case "ERA" -> ERA;
                 default -> null;
             };
         }
     }
-    record Message(Channel channel, UUID sender, String plain, String json) {}
+    record Message(Channel channel, UUID sender, String plain, String json) {
+        String gameLine() {
+            return channel == Channel.ERA ? "§6[G] " + plain : plain;
+        }
+    }
     enum Kind { TEXT, DELIVERED, UNAVAILABLE, LOG_SETTINGS, LOG_LOCAL, LOG_PM }
     record Direct(UUID id, String from, String to, UUID sender, UUID target, String name, String body, Kind kind) {
         Direct receipt(boolean delivered) {

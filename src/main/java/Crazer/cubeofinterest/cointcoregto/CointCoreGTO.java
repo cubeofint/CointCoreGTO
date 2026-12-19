@@ -3320,7 +3320,7 @@ public class CointCoreGTO {
         if (server != CURRENT_SERVER || ClusterNetworkChat.isActive()) return;
         MuteData mute = MUTED_PLAYERS.get(message.sender());
         if (mute != null && mute.untilMillis() > System.currentTimeMillis()) return;
-        receiveSharedChat(server, message.channel().name(), message.plain(), message.json(), "MINECRAFT");
+        receiveSharedChat(server, message.channel().name(), message.gameLine(), message.json(), "MINECRAFT");
     }
 
     private static void receiveSharedChat(MinecraftServer currentServer, String channel, String plain, String json, String origin) {
@@ -4742,6 +4742,11 @@ public class CointCoreGTO {
         }
 
         return false;
+    }
+
+    public static boolean announceEra(MinecraftServer server, String message) {
+        HubChat chat = HubChat.forServer(server);
+        return chat != null ? chat.announceEra(message) : announceDiscord(server, message);
     }
 
     public static boolean announceDiscord(MinecraftServer server, String message) {

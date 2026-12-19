@@ -131,14 +131,16 @@ public final class HubChatLobby {
     }
 
     void receive(MinecraftServer server, HubChatRelay.Message message) {
-        // The game node already handles in-game announcements, including the countdown.
-        if (message.channel() == HubChatRelay.Channel.ANNOUNCE) {
-            CointCoreGTODiscordBridge.sendLobbyAnnouncement(message.plain());
-            return;
+        var channel = message.channel();
+        if (channel != HubChatRelay.Channel.ANNOUNCE) {
+            // The lite server does not have the item or quest registries of the two modpacks.
+            deliver(server, channel == HubChatRelay.Channel.TRADE ? View.TRADE : View.GLOBAL, message.gameLine());
         }
-        // The lite server does not have the item or quest registries of the two modpacks.
-        deliver(server, message.channel() == HubChatRelay.Channel.TRADE ? View.TRADE : View.GLOBAL, message.plain());
-        HubLobbyDiscord.forward(message);
+        if (channel == HubChatRelay.Channel.ANNOUNCE || channel == HubChatRelay.Channel.ERA) {
+            CointCoreGTODiscordBridge.sendLobbyAnnouncement(message.plain());
+        } else {
+            HubLobbyDiscord.forward(message);
+        }
     }
 
     private void deliver(MinecraftServer server, View channel, String plain) {
