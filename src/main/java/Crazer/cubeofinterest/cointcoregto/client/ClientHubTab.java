@@ -38,7 +38,7 @@ public final class ClientHubTab {
     private static Column[] columns;
     private static Component title, empty, footer;
     private static int footerStart, footerLines;
-    private static int measuredWidth, measuredRows;
+    private static int measuredTableWidth, measuredRows;
     private static double measuredScale;
     private static Connection origin;
     private static List<HubRoster.Node> nodes = List.of();
@@ -95,10 +95,10 @@ public final class ClientHubTab {
     }
 
     // Measure the styled text once per roster or GUI change. Keep the same font when clipping.
-    private static void measure(Font font, int width, int maxRows, double scale) {
+    private static void measure(Font font, int tableWidth, int maxRows, double scale) {
         int count = nodes.size(), total = 0;
         int[] sizes = nodes.stream().mapToInt(node -> node.rows().size()).toArray();
-        int[] lanes = ClientHubTabLayout.lanes(sizes, width - 10, maxRows);
+        int[] lanes = ClientHubTabLayout.lanes(sizes, tableWidth, maxRows);
         int[] widths = new int[Arrays.stream(lanes).sum()];
         int index = 0;
         Component[] labels = new Component[count], online = new Component[count];
@@ -120,7 +120,7 @@ public final class ClientHubTab {
                 widths[index++] = wanted;
             }
         }
-        ClientHubTabLayout.fit(widths, width - 10 - GAP * (widths.length - 1));
+        ClientHubTabLayout.fit(widths, tableWidth - GAP * (widths.length - 1));
         Column[] result = new Column[count];
         index = 0;
         for (int i = 0; i < count; i++) {
@@ -144,7 +144,7 @@ public final class ClientHubTab {
         title = heading("COINT  GTO   §b•   §f" + total);
         empty = body("—");
         columns = result;
-        measuredWidth = width;
+        measuredTableWidth = tableWidth;
         measuredRows = maxRows;
         measuredScale = scale;
     }
@@ -175,17 +175,33 @@ public final class ClientHubTab {
         // Jade and other HUDs check the vanilla flag even when our overlay replaces the list.
         mc.gui.getTabList().setVisible(visible);
         if (!visible) {
-            offset = 0;
+            offset = limit = 0;
             return;
         }
         var g = event.getGuiGraphics();
-        var font = mc.font;
-        int count = nodes.size(), width = g.guiWidth();
-        double scale = mc.getWindow().getGuiScale();
+        var window = mc.getWindow();
+        if (window.getWidth() <= 0 || window.getHeight() <= 0) return;
+        double guiScale = window.getGuiScale();
         var chat = mc.gui.getChat();
-        int maxRows = ClientHubTabLayout.visibleRows(g.guiHeight(), Mth.ceil(chat.getHeight() * chat.getScale()));
-        if (columns == null || measuredWidth != width || measuredRows != maxRows || measuredScale != scale)
-            measure(font, width, maxRows, scale);
+        var viewport = ClientHubTabLayout.viewport(window.getWidth(), window.getHeight(), guiScale,
+                Mth.ceil(chat.getHeight() * chat.getScale()));
+        if (columns == null || measuredTableWidth != viewport.tableWidth()
+                || measuredRows != viewport.rows() || measuredScale != guiScale) {
+            measure(mc.font, viewport.tableWidth(), viewport.rows(), guiScale);
+        }
+
+        g.pose().pushPose();
+        try {
+            g.pose().scale(viewport.scale(), viewport.scale(), 1);
+            renderTable(g, mc, viewport.width(), viewport.rows());
+        } finally {
+            g.pose().popPose();
+        }
+    }
+
+    private static void renderTable(GuiGraphics g, Minecraft mc, int width, int maxRows) {
+        var font = mc.font;
+        int count = nodes.size();
         int span = GAP * (count - 1);
         int longest = 1;
         for (Column column : columns) {
